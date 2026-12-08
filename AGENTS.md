@@ -1,10 +1,10 @@
-# Grapples Fun — agent notes
+# Scrapline Arena — agent notes
 
 First-person pointer-lock robot arena shooter (static three.js, no build/tests/package.json).
 Player + all 5 enemy units are robots; no living creatures. Files: `index.html`, `css/style.css`, `js/main.js`, `README.md`.
 
 ## Run / deploy
-- Local: `python3 -m http.server 8000 --directory /home/omar/programming/grapples-fun` → http://localhost:8000
+- Local: `python3 -m http.server 8000 --directory /home/omar/programming/scrapline-arena` → http://localhost:8000
 - GitHub Pages: deploy from branch `main`, root `/`. Push is manual (no remote configured yet).
 - Verify: `node --check js/main.js` (exit 0 = parses; no test suite — don't invent one).
 

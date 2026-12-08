@@ -1,4 +1,4 @@
-// Grapples Fun - Grapples Galore-inspired 3D first-person physics arena shooter
+// Scrapline Arena - 3D first-person robot physics arena shooter
 // Uses global THREE (r160 UMD) from CDN three.min.js (no modules, works from file:// and GitHub Pages)
 // v2: robot units (no living creatures), class-based smarter bots, Pulse weapon,
 // grapple battery, sequential quests, shadows/trim/minimap/killfeed/hitmarker/vignette.

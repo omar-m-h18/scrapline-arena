@@ -1,6 +1,6 @@
-# Grapples Fun
+# Scrapline Arena
 
-A first-person robot arena shooter inspired by **Grapples Galore**, built with Three.js.
+Scrapline Arena is a first-person robot arena shooter built with Three.js.
 You pilot a combat chassis with twin grappling hooks against five rival robot units in a
 48×48 neon arena. Everything in the game is a robot — no living creatures anywhere.
 
@@ -75,7 +75,7 @@ ammo, and the classic speed/score readouts — hints in the status line.
 ## Run
 
 ```bash
-python3 -m http.server 8000 --directory /home/omar/programming/grapples-fun
+python3 -m http.server 8000 --directory /home/omar/programming/scrapline-arena
 # → http://localhost:8000
 ```
 
@@ -108,7 +108,7 @@ chromium --headless --no-sandbox --use-angle=swiftshader --enable-unsafe-swiftsh
 ## Structure
 
 ```
-grapples-fun/
+scrapline-arena/
 ├── index.html      # canvas + HUD/overlay DOM contract
 ├── css/style.css
 └── js/main.js      # whole game: physics, bots, weapons, quests, HUD wiring
