@@ -2,21 +2,158 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Grapples Fun</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Grapples Galore — Robot Arena</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
   <header class="header">
-    <h1>Grapples Fun</h1>
-    <button id="menuBtn" class="btn">Start Game</button>
+    <h1>Grapples Galore</h1>
+    <button id="menuBtn" class="btn">Reset</button>
   </header>
   <main>
     <section class="arena">
       <canvas id="gameCanvas"></canvas>
+
+      <div id="damageVignette" aria-hidden="true"></div>
+
+      <div class="left-stack">
+        <div id="ui" class="hud-panel">
+          <p id="status">Unit standby — awaiting deployment</p>
+        </div>
+        <div id="minimapPanel" class="hud-panel">
+          <div class="panel-label">TACTICAL</div>
+          <canvas id="minimap" width="140" height="140" aria-label="Tactical minimap"></canvas>
+        </div>
+      </div>
+
+      <div class="right-stack">
+        <section id="questPanel" class="hud-panel" aria-live="polite">
+          <div class="panel-label quest-label">Objective</div>
+          <h3 id="questTitle">Boot sequence</h3>
+          <p id="questDesc">Deploy your unit and make first contact.</p>
+          <div class="quest-progress-head">
+            <span>Progress</span>
+            <span id="questProgressText">0 / 0</span>
+          </div>
+          <div class="bar-track quest-track">
+            <div id="questProgressFill" class="bar-fill quest-fill"></div>
+          </div>
+          <p id="questReward">Reward: +250 salvage</p>
+        </section>
+        <div id="killfeed" aria-live="polite"></div>
+      </div>
+
+      <div id="toast" role="status" aria-live="polite"></div>
+
+      <div id="hitmarker" aria-hidden="true">
+        <span class="hm-line hm-a"></span>
+        <span class="hm-line hm-b"></span>
+      </div>
+
+      <div id="crosshair" aria-hidden="true">
+        <span class="hook-dot left"></span>
+        <span class="ch-center"></span>
+        <span class="hook-dot right"></span>
+      </div>
+
+      <div id="hud">
+        <div class="hud-group hud-left vitals-panel">
+          <div class="vital-row">
+            <span class="hud-label">HULL</span>
+            <span id="hudHealth" class="hud-value">100</span>
+          </div>
+          <div class="bar-track">
+            <div id="healthFill" class="bar-fill health-fill"></div>
+          </div>
+          <div class="vital-row">
+            <span class="hud-label">CHARGE</span>
+            <span class="vital-note">Grapple energy</span>
+          </div>
+          <div class="bar-track">
+            <div id="batteryFill" class="bar-fill battery-fill"></div>
+          </div>
+          <div class="weapon-readout">
+            <span class="hud-label">Weapon</span>
+            <span id="hudWeapon" class="hud-value">Pistol (12)</span>
+          </div>
+        </div>
+
+        <div id="weaponSlots" aria-label="Weapon slots">
+          <div class="weapon-slot active" data-weapon="pistol">
+            <span class="slot-key">1</span>
+            <span class="slot-name">Pistol</span>
+            <span class="slot-ammo">12</span>
+          </div>
+          <div class="weapon-slot" data-weapon="pulse">
+            <span class="slot-key">2</span>
+            <span class="slot-name">Pulse</span>
+            <span class="slot-ammo">50</span>
+          </div>
+          <div class="weapon-slot" data-weapon="shotgun">
+            <span class="slot-key">3</span>
+            <span class="slot-name">Shotgun</span>
+            <span class="slot-ammo">6</span>
+          </div>
+          <div class="weapon-slot" data-weapon="railgun">
+            <span class="slot-key">4</span>
+            <span class="slot-name">Railgun</span>
+            <span class="slot-ammo">8</span>
+          </div>
+          <div class="weapon-slot" data-weapon="rpg">
+            <span class="slot-key">5</span>
+            <span class="slot-name">RPG</span>
+            <span class="slot-ammo">4</span>
+          </div>
+        </div>
+
+        <div class="hud-group hud-right">
+          <div class="hud-stat">
+            <span class="hud-label">Spd</span>
+            <span id="hudSpeed" class="hud-value">0 m/s</span>
+          </div>
+          <div class="hud-stat">
+            <span class="hud-label">Score</span>
+            <span id="hudScore" class="hud-value">0</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="overlay">
+        <div class="overlay-card">
+          <p class="overlay-kicker">Robot Arena // Unit Combat</p>
+          <h2>Grapples Galore</h2>
+          <p class="overlay-sub">Pilot a combat chassis. Grapple, boost and scrap rival units to complete contracts.</p>
+          <ul class="controls-list">
+            <li><kbd>WASD</kbd><span>Move</span></li>
+            <li class="control-wide"><kbd class="key-mouse">Mouse</kbd><span>Look (click Play for pointer lock)</span></li>
+            <li><kbd class="key-left">LMB</kbd><span>Left Grapple</span></li>
+            <li><kbd class="key-right">RMB</kbd><span>Right Grapple</span></li>
+            <li><kbd>F</kbd><kbd>E</kbd><kbd>Shift</kbd><span>Fire (hold)</span></li>
+            <li><kbd>1–5</kbd><kbd>Wheel</kbd><span>Switch Weapon</span></li>
+            <li><kbd>Space</kbd><span>Jump / Hook-Boost</span></li>
+            <li><kbd>R</kbd><span>Release Hooks</span></li>
+            <li><kbd>Esc</kbd><span>Pause</span></li>
+          </ul>
+          <div class="settings-group">
+            <h3 class="settings-heading">Settings</h3>
+            <div class="setting-row">
+              <label for="sensRange">Mouse sensitivity</label>
+              <input type="range" id="sensRange" min="0.5" max="2" step="0.1" value="1">
+              <span id="sensVal" class="setting-val">1.0×</span>
+            </div>
+            <div class="setting-row">
+              <label for="fovRange">Field of view</label>
+              <input type="range" id="fovRange" min="60" max="100" step="1" value="78">
+              <span id="fovVal" class="setting-val">78°</span>
+            </div>
+            <label class="setting-check"><input type="checkbox" id="qualityToggle" checked> High quality (shadows)</label>
+          </div>
+          <button id="playBtn" class="btn">Click to Play</button>
+          <p class="overlay-foot">No pilots. No crews. Just chassis, charge and scrap.</p>
+        </div>
+      </div>
     </section>
-    <div id="ui" class="ui">
-      <p id="status">Ready to play</p>
-    </div>
   </main>
   <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
   <script src="js/main.js"></script>
