@@ -44,6 +44,14 @@
         <div id="killfeed" aria-live="polite"></div>
       </div>
 
+      <div id="runHud" aria-label="Gauntlet run status">
+        <div id="runTimer">0:00.00</div>
+        <div id="runCheckpoint" class="run-pill">CHECKPOINT 1/6</div>
+        <div id="runSplit" class="run-pill"></div>
+        <div id="runCores" class="run-pill">CORES 0/4</div>
+        <div id="runBest" class="run-pill">BEST --:--</div>
+      </div>
+
       <div id="toast" role="status" aria-live="polite"></div>
 
       <div id="hitmarker" aria-hidden="true">
@@ -135,6 +143,10 @@
           <p class="overlay-kicker">Robot Arena // Unit Combat</p>
           <h2>SCRAPLINE ARENA</h2>
           <p class="overlay-sub">Pilot a combat chassis. Grapple, boost and scrap rival units to complete contracts.</p>
+          <div class="mode-select" role="group" aria-label="Game mode">
+            <button id="modeArenaBtn" class="mode-card active">ARENA COMBAT<span>Dual grapples · rival units · quests</span></button>
+            <button id="modeRunBtn" class="mode-card">GAUNTLET RUN<span>Timed factory course · husk cores · beat the clock</span></button>
+          </div>
           <ul class="controls-list">
             <li><span class="control-name">Move</span><span class="control-keys"><kbd>WASD</kbd></span></li>
             <li><span class="control-name">Look</span><span class="control-keys"><kbd class="key-mouse">Mouse</kbd><span class="control-note">— click Play</span></span></li>
@@ -144,6 +156,7 @@
             <li><span class="control-name">Switch</span><span class="control-keys"><span class="control-note">Wheel or</span><kbd>1–5</kbd></span></li>
             <li><span class="control-name">Release</span><span class="control-keys"><kbd>R</kbd><span class="control-note">/</span><kbd>Space</kbd></span></li>
             <li><span class="control-name">Pause</span><span class="control-keys"><kbd>Esc</kbd></span></li>
+            <li><span class="control-name">Gauntlet</span><span class="control-keys"><kbd>R</kbd><span class="control-note">Restart run ·</span><kbd>C</kbd><span class="control-note">Slide ·</span><kbd>F</kbd><span class="control-note">or smart-LMB shoot cores</span></span></li>
           </ul>
           <div class="settings-group">
             <h3 class="settings-heading">Settings</h3>
@@ -162,6 +175,23 @@
           </div>
           <button id="playBtn" class="btn">Click to Play</button>
           <p class="overlay-foot">No pilots. No crews. Just chassis, charge and scrap.</p>
+        </div>
+      </div>
+
+      <div id="runResults" role="dialog" aria-modal="true" aria-label="Run results">
+        <div class="run-results-card">
+          <p class="overlay-kicker">Gauntlet Run // Factory Course</p>
+          <h2>RUN COMPLETE</h2>
+          <div id="runResultGrade">—</div>
+          <div id="runResultTime">0:00.00</div>
+          <div class="run-result-lines">
+            <span id="runResultCores">CORES 0/4</span>
+            <span id="runResultBest">BEST --:--</span>
+          </div>
+          <div class="run-results-actions">
+            <button id="runRetryBtn" class="btn">RUN AGAIN (R)</button>
+            <button id="runArenaBtn" class="btn run-arena-btn">ARENA MODE</button>
+          </div>
         </div>
       </div>
     </section>

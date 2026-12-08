@@ -6,7 +6,8 @@ You pilot a combat chassis with twin grappling hooks against three rival robot u
 
 ## How to play
 
-Click **Play** to capture the mouse (pointer lock); the overlay only hides once the lock
+Pick a mode card on the overlay — **Arena Combat** (default) or **Gauntlet Run** (below) —
+then click **Play** to capture the mouse (pointer lock); the overlay only hides once the lock
 is confirmed. **Esc** releases the lock, shows the overlay, and **really pauses** the
 simulation (the scene still renders, but nothing moves). Settings on the overlay:
 mouse sensitivity, FOV, shadow quality, and **Easy controls** (smart click, on by default).
@@ -22,7 +23,8 @@ mouse sensitivity, FOV, shadow quality, and **Easy controls** (smart click, on b
 | Hold `LMB` / `F` / `E` / `Shift` | Hold-to-fire for **all** weapons (cooldown gates the rate) |
 | `RMB` | Right grapple hook (always) |
 | Release `LMB`/`RMB` | Detach that hook |
-| `Space` | Jump; while hooked, release hooks and hook-boost upward |
+| `Space` | Jump; while hooked, release and hook-boost upward keeping swing momentum. **Hold** Space to bunny-hop on landing |
+| `C` / `Ctrl` (hold) | Slide while grounded and moving fast: lower camera, less friction, 35% accel |
 | `R` | Release both hooks |
 | `1`–`5` | Equip weapon (must be unlocked via pickup first) |
 | Mouse wheel | Cycle owned weapons |
@@ -80,6 +82,28 @@ Boot Sequence (3 grapples) → Air Superiority (2 airborne kills) → Pad Dream
 (2 pad launches) → Scrap Collector (2 pickups) → Juggernaut Down → Long Shot
 (railgun kill beyond 22m) → Rocket Surgeon (rocket-jump) → Robot Rampage
 (10 total kills). After that: freeplay.
+
+### Gauntlet Run
+
+A timed factory course over the same arena (pick the **Gauntlet Run** card, then Play).
+**Hooks are free** in run mode — no charge cost, battery pinned at 100% — and you start
+with every weapon unlocked. Bots and pickups are hidden; instead, shoot the four orange
+**husk cores** scattered along the route (30 hull each; a fast kill while moving flings
+you forward).
+
+Route (6 checkpoints, only the current ring counts): **Pad Launch → Beam Swing →
+Pillar Slalom → Center Platform → North Perch → Core Gate (finish)**. The timer starts
+on your first move or hook shot, and freezes while paused. Each split shows its delta
+against your best. Get properly stuck (grounded, near-stationary, far from the next
+checkpoint for 2s) and you reboot at the last checkpoint with a **+3s penalty** — the
+clock keeps running.
+
+Finish grades: **S** under 45s with all 4 cores, **A** under 60s, **B** under 85s, else
+**C**. Best time + splits persist in `localStorage` under `scraplineGauntletBest.v1`.
+The HUD shows timer, checkpoint n/6, last split, cores n/4, and best; the minimap marks
+the next ring with a magenta diamond. Press **R** at any point in a run (even on the
+results screen) to instantly restart; the results card offers **Run Again (R)** or
+**Arena Mode**. Speed also kicks your FOV out a little in run mode.
 
 ### HUD
 

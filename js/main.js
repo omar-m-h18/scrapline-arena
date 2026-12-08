@@ -44,6 +44,20 @@
   var touchControlsEl = document.getElementById('touchControls');
   var touchStickEl = document.getElementById('touchStick');
   var touchStickKnobEl = document.getElementById('touchStickKnob');
+  var modeArenaBtnEl = document.getElementById('modeArenaBtn');
+  var modeRunBtnEl = document.getElementById('modeRunBtn');
+  var runTimerEl = document.getElementById('runTimer');
+  var runCheckpointEl = document.getElementById('runCheckpoint');
+  var runSplitEl = document.getElementById('runSplit');
+  var runCoresEl = document.getElementById('runCores');
+  var runBestEl = document.getElementById('runBest');
+  var runResultsEl = document.getElementById('runResults');
+  var runResultTimeEl = document.getElementById('runResultTime');
+  var runResultGradeEl = document.getElementById('runResultGrade');
+  var runResultCoresEl = document.getElementById('runResultCores');
+  var runResultBestEl = document.getElementById('runResultBest');
+  var runRetryBtnEl = document.getElementById('runRetryBtn');
+  var runArenaBtnEl = document.getElementById('runArenaBtn');
 
   // Cache weapon slot elements once (updateHUD used to querySelectorAll every tick)
   var cachedWeaponSlots = [];
@@ -286,6 +300,26 @@
   createHoloRing(-10, 9.5, -10, 2.2, 0xa855f7);
   createHoloRing(10, 9.5, 10, 2.2, 0xf97316);
 
+  // Gauntlet Run checkpoint rings (route over existing arena geometry)
+  var RUN_RING_COLOR = 0xff2fd6;
+  var RUN_CPS = [
+    { label: 'PAD LAUNCH', pos: new THREE.Vector3(10, 6, 10) },
+    { label: 'BEAM SWING', pos: new THREE.Vector3(0, 11, 0) },
+    { label: 'PILLAR SLALOM', pos: new THREE.Vector3(16, 6, -16) },
+    { label: 'CENTER PLATFORM', pos: new THREE.Vector3(0, 8, 0) },
+    { label: 'NORTH PERCH', pos: new THREE.Vector3(0, 10.5, -18) },
+    { label: 'CORE GATE', pos: new THREE.Vector3(0, 3.5, -22), isFinish: true }
+  ];
+  var runRingGeom = new THREE.TorusGeometry(2.2, 0.12, 10, 40);
+  for (var rpi = 0; rpi < RUN_CPS.length; rpi++) {
+    var rdef = RUN_CPS[rpi];
+    rdef.ringMat = new THREE.MeshStandardMaterial({ color: 0x1a0b16, emissive: RUN_RING_COLOR, emissiveIntensity: 0.9, roughness: 0.4 });
+    rdef.ringMesh = new THREE.Mesh(runRingGeom, rdef.ringMat);
+    rdef.ringMesh.position.copy(rdef.pos);
+    rdef.ringMesh.visible = false;
+    scene.add(rdef.ringMesh);
+  }
+
   // 2 Glowing Jump Pads
   function createJumpPad(x, z) {
     var padGroup = new THREE.Group();
@@ -370,6 +404,36 @@
   var paused = true; // overlay visible at load; recomputed every frame in animate
   var touchMoveX = 0;
   var touchMoveY = 0;
+
+  // --- Gauntlet Run mode state ---
+  var gameMode = 'arena'; // 'arena' | 'run'
+  var GAUNTLET_BEST_KEY = 'scraplineGauntletBest.v1';
+  var GRADE_S_TIME = 45;
+  var GRADE_A_TIME = 60;
+  var GRADE_B_TIME = 85;
+  var RUN_PENALTY_SECS = 3;
+  var runStarted = false;
+  var runFinished = false;
+  var runTime = 0;
+  var runPenalty = 0;
+  var runSplits = [];
+  var runCoresDown = 0;
+  var currentCP = 0;
+  var stuckTimerRun = 0;
+  var settingsFov = 78;
+  var spaceHeld = false;
+  var isSliding = false;
+  var slideHintShown = false;
+  var eyeOff = EYE_OFFSET;
+  var lastPassedCenter = new THREE.Vector3(0, PLAYER_HALF_H + 0.15, 16);
+  var bestRun = { total: null, splits: [], cores: 0 };
+  try {
+    var storedBest = (window.localStorage ? window.localStorage.getItem(GAUNTLET_BEST_KEY) : null);
+    if (storedBest) {
+      var parsedBest = JSON.parse(storedBest);
+      if (parsedBest && typeof parsedBest.total === 'number') bestRun = parsedBest;
+    }
+  } catch (eBestLoad) { /* best time is cosmetic */ }
 
   // --- Quests ---
   var stats = { grapples: 0, airKills: 0, padLaunches: 0, pickups: 0, juggernautKills: 0, railLongKills: 0, rocketJumps: 0, kills: 0 };
@@ -906,6 +970,74 @@
     bots.push(createBot(bi));
   }
 
+  // --- Gauntlet husk cores (shared geometry, per-core glow material) ---
+  var coreChassisGeom = new THREE.BoxGeometry(1.15, 1.15, 1.15);
+  var coreGlowGeom = new THREE.BoxGeometry(0.55, 0.55, 0.55);
+  var coreDarkMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.6, metalness: 0.4 });
+  var huskCores = [];
+  var coreMeshes = [];
+  var CORE_POSITIONS = [[10, 7, 4], [0, 12.5, -2], [13, 8, -13], [0, 11, -14]];
+  for (var cci = 0; cci < CORE_POSITIONS.length; cci++) {
+    var cpPos = CORE_POSITIONS[cci];
+    var cGroup = new THREE.Group();
+    cGroup.position.set(cpPos[0], cpPos[1], cpPos[2]);
+    var glowMat = new THREE.MeshStandardMaterial({ color: 0x2a1206, emissive: 0xff7722, emissiveIntensity: 1.4, roughness: 0.35 });
+    var chassisMesh = new THREE.Mesh(coreChassisGeom, coreDarkMat);
+    chassisMesh.castShadow = true;
+    chassisMesh.receiveShadow = true;
+    var glowMesh = new THREE.Mesh(coreGlowGeom, glowMat);
+    glowMesh.rotation.set(0.6, 0.6, 0);
+    cGroup.add(chassisMesh);
+    cGroup.add(glowMesh);
+    var coreObj = {
+      idx: cci,
+      group: cGroup,
+      glowMesh: glowMesh,
+      glowMat: glowMat,
+      pos: new THREE.Vector3(cpPos[0], cpPos[1], cpPos[2]),
+      baseY: cpPos[1],
+      hp: 30,
+      alive: true,
+      flashTimer: 0
+    };
+    chassisMesh.userData.coreRef = coreObj;
+    glowMesh.userData.coreRef = coreObj;
+    cGroup.visible = false;
+    scene.add(cGroup);
+    huskCores.push(coreObj);
+    coreMeshes.push(chassisMesh);
+    coreMeshes.push(glowMesh);
+  }
+
+  // Weapon raycasts hit bots, world AND cores; grapple raycasts stay grappleTargets-only
+  var weaponTargets = [];
+  function refreshWeaponTargets() {
+    weaponTargets = grappleTargets.concat(coreMeshes);
+  }
+  refreshWeaponTargets();
+
+  function damageCore(core, dmg) {
+    if (!core || !core.alive || gameMode !== 'run') return;
+    core.hp -= dmg;
+    core.flashTimer = 0.15;
+    core.glowMat.emissiveIntensity = 3.2;
+    showHitmarker();
+    if (core.hp > 0) return;
+    core.alive = false;
+    runCoresDown += 1;
+    core.glowMat.color.setHex(0x2b2b2b);
+    core.glowMat.emissive.setHex(0x000000);
+    core.glowMat.emissiveIntensity = 0.05;
+    core.group.rotation.z += 0.4;
+    core.group.position.y = core.baseY - 0.3;
+    if (velocity.length() > 8) {
+      var surgeDir = velocity.clone().normalize();
+      velocity.addScaledVector(surgeDir, 4.5);
+    }
+    setText(runCoresEl, 'CORES ' + runCoresDown + '/4');
+    setStatus('HUSK CORE DOWN ' + runCoresDown + '/4');
+  }
+
   function resetBot(bot) {
     var sp = BOT_SPAWNS[bot.id % BOT_SPAWNS.length];
     bot.pos.copy(sp);
@@ -1027,6 +1159,8 @@
     heldFiring = false;
     mouseFiring = false;
     touchFiring = false;
+    spaceHeld = false;
+    isSliding = false;
   }
 
   function tryRequestPointerLock() {
@@ -1053,7 +1187,9 @@
       paused = true;
       releaseAllHooks();
       heldFiring = false;
-      if (overlayEl) overlayEl.classList.remove('hidden');
+      // Finishing a run exits pointer lock on purpose: keep the overlay hidden under results
+      var runResultsOpen = (gameMode === 'run' && runFinished && runResultsEl && runResultsEl.classList && runResultsEl.classList.contains('show'));
+      if (overlayEl && !runResultsOpen) overlayEl.classList.remove('hidden');
       clearKeys();
     }
   });
@@ -1142,8 +1278,11 @@
       var fv = parseFloat(fovRangeEl.value);
       if (!isNaN(fv)) {
         var fov = Math.max(55, Math.min(120, fv));
-        camera.fov = fov;
-        camera.updateProjectionMatrix();
+        settingsFov = fov;
+        if (gameMode !== 'run') {
+          camera.fov = fov;
+          camera.updateProjectionMatrix();
+        }
         setText(fovValEl, String(Math.round(fov)));
       }
     }
@@ -1192,7 +1331,7 @@
   // First alive hit from the camera centre (shared by hooks, crosshair, smart click)
   function centreHit() {
     raycaster.setFromCamera(centerNDC, camera);
-    var hits = raycaster.intersectObjects(grappleTargets, false);
+    var hits = raycaster.intersectObjects((weaponTargets && weaponTargets.length) ? weaponTargets : grappleTargets, false);
     for (var i = 0; i < hits.length; i++) {
       var hObj = hits[i].object;
       if (hObj.userData && hObj.userData.botRef && !hObj.userData.botRef.alive) {
@@ -1204,7 +1343,7 @@
   }
 
   function shootHook(hookIndex, clientX, clientY, preHit) {
-    if (playerBattery < HOOK_COST) {
+    if (gameMode !== 'run' && playerBattery < HOOK_COST) {
       setStatus('CHARGE LOW');
       return;
     }
@@ -1234,7 +1373,7 @@
       return;
     }
 
-    playerBattery = Math.max(0, playerBattery - HOOK_COST);
+    if (gameMode !== 'run') playerBattery = Math.max(0, playerBattery - HOOK_COST);
     var hook = hooks[hookIndex];
     hook.active = true;
     hook.anchor.copy(hit.point);
@@ -1258,6 +1397,7 @@
       hook.anchorMesh = null;
     }
     incrementStat('grapples', 1);
+    if (gameMode === 'run') startRunTimer();
     updateHUD();
   }
 
@@ -1266,7 +1406,7 @@
     if (isEasyControls()) {
       var ch = centreHit();
       lastCentreHit = ch;
-      if (ch && !(ch.object.userData && ch.object.userData.botRef) && playerPos.distanceTo(ch.point) <= MAX_HOOK_DIST) {
+      if (ch && !(ch.object.userData && (ch.object.userData.botRef || ch.object.userData.coreRef)) && playerPos.distanceTo(ch.point) <= MAX_HOOK_DIST) {
         shootHook(hookIndex, undefined, undefined, ch);
       } else {
         if (useTouch) { touchFiring = true; } else { mouseFiring = true; }
@@ -1279,6 +1419,13 @@
 
   function doJumpOrBoost() {
     if (hooks[0].active || hooks[1].active) {
+      // Tangential release: keep some horizontal swing momentum as a forward boost
+      var hsNow = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
+      if (hsNow > 0.5) {
+        var tangBoost = Math.min(hsNow * 0.35, 6) / hsNow;
+        velocity.x += velocity.x * tangBoost;
+        velocity.z += velocity.z * tangBoost;
+      }
       releaseAllHooks();
       velocity.y = Math.max(velocity.y + HOOK_JUMP_BOOST, HOOK_JUMP_BOOST);
     } else if (grounded) {
@@ -1394,7 +1541,7 @@
           dir.normalize();
         }
         raycaster.set(camera.position, dir);
-        var hits = raycaster.intersectObjects(grappleTargets, false);
+        var hits = raycaster.intersectObjects((weaponTargets && weaponTargets.length) ? weaponTargets : grappleTargets, false);
         var endPt = endPtTmp;
         endPt.copy(camera.position).addScaledVector(dir, 90);
         for (var hi = 0; hi < hits.length; hi++) {
@@ -1404,6 +1551,10 @@
             lastKillWeapon = currentWeapon;
             lastKillDist = camera.position.distanceTo(hits[hi].point);
             damageBot(obj.userData.botRef, w.damage, dir, w.knockback);
+            endPt.copy(hits[hi].point);
+            break;
+          } else if (obj.userData && obj.userData.coreRef) {
+            damageCore(obj.userData.coreRef, w.damage);
             endPt.copy(hits[hi].point);
             break;
           } else {
@@ -1418,6 +1569,9 @@
           currentWeapon === 'railgun' ? 0.065 : 0.024,
           currentWeapon === 'railgun' ? 0.28 : 0.11
         );
+      }
+      if (currentWeapon === 'shotgun') {
+        velocity.addScaledVector(lookDir, -3.2);
       }
     }
 
@@ -1435,8 +1589,19 @@
       e.preventDefault();
     }
     keys[k] = true;
+    if (k === ' ') spaceHeld = true;
+
+    // Gauntlet restart works even while paused/results are up
+    if (gameMode === 'run' && k === 'r' && (runStarted || runFinished)) {
+      restartRunKey();
+      return;
+    }
 
     if (paused) return;
+
+    if (gameMode === 'run' && !runStarted && (k === 'w' || k === 'a' || k === 's' || k === 'd' || k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright')) {
+      startRunTimer();
+    }
 
     if (k === ' ') {
       doJumpOrBoost();
@@ -1469,6 +1634,7 @@
     if (typeof e.key !== 'string') return;
     var k = e.key.toLowerCase();
     keys[k] = false;
+    if (k === ' ') spaceHeld = false;
     if (k === 'f' || k === 'e' || k === 'shift') {
       if (!keys['f'] && !keys['e'] && !keys['shift']) heldFiring = false;
     }
@@ -1699,6 +1865,16 @@
       }
     }
 
+    // Splash also damages husk cores (Gauntlet Run)
+    for (var hci2 = 0; hci2 < huskCores.length; hci2++) {
+      var hcore3 = huskCores[hci2];
+      if (!hcore3.alive) continue;
+      var cDist = hcore3.pos.distanceTo(pos);
+      if (cDist < w.splashRadius && hasLOS(pos, hcore3.pos)) {
+        damageCore(hcore3, w.damage * (1 - cDist / w.splashRadius));
+      }
+    }
+
     // Rocket-jump knockback for player (a real self-hit counts for the quest)
     var pDist = playerPos.distanceTo(pos);
     if (pDist < w.splashRadius && hasLOS(pos, playerPos)) {
@@ -1726,7 +1902,7 @@
   function updateHUD() {
     setText(hudHealthEl, String(Math.max(0, Math.ceil(playerHealth))));
     if (healthFillEl) healthFillEl.style.width = Math.max(0, Math.min(100, playerHealth)) + '%';
-    if (batteryFillEl) batteryFillEl.style.width = Math.max(0, Math.min(100, playerBattery)) + '%';
+    if (batteryFillEl) batteryFillEl.style.width = (gameMode === 'run' ? 100 : Math.max(0, Math.min(100, playerBattery))) + '%';
     if (damageVignetteEl && damageVignetteEl.classList) {
       try { damageVignetteEl.classList.toggle('low', playerHealth <= 30); } catch (e2) {}
     }
@@ -1769,7 +1945,7 @@
     var inRange = false;
     var isBot = false;
     if (hit) {
-      var bRef = hit.object.userData && hit.object.userData.botRef;
+      var bRef = hit.object.userData && (hit.object.userData.botRef || hit.object.userData.coreRef);
       isBot = !!bRef;
       inRange = playerPos.distanceTo(hit.point) <= MAX_HOOK_DIST;
     }
@@ -1780,7 +1956,9 @@
       else crosshairEl.classList.remove('target-bot');
     }
     var hintTxt;
-    if (!isEasyControls()) {
+    if (gameMode === 'run') {
+      hintTxt = 'Gauntlet: first move starts timer · shoot husk cores · R restart';
+    } else if (!isEasyControls()) {
       hintTxt = 'Hold LMB/RMB grapple · F fire';
     } else if (hit && !isBot && inRange) {
       hintTxt = 'Hold LMB — grappling · RMB second hook';
@@ -1825,12 +2003,35 @@
         ctx.fill();
       }
       for (j = 0; j < pickups.length; j++) {
-        if (pickups[j].respawnTimer > 0) continue;
+        if (gameMode === 'run' || pickups[j].respawnTimer > 0) continue;
         ctx.fillStyle = PICKUP_CSS[pickups[j].type] || '#ffffff';
         ctx.fillRect(mapV(pickups[j].pos.x) - 3, mapV(pickups[j].pos.z) - 3, 6, 6);
       }
+      if (gameMode === 'run') {
+        for (j = 0; j < RUN_CPS.length; j++) {
+          var cpx = mapV(RUN_CPS[j].pos.x);
+          var cpy = mapV(RUN_CPS[j].pos.z);
+          if (j < currentCP) {
+            ctx.fillStyle = '#8a2a77';
+            ctx.fillRect(cpx - 2.5, cpy - 2.5, 5, 5);
+          } else if (j === currentCP) {
+            ctx.fillStyle = '#ff2fd6';
+            ctx.beginPath();
+            ctx.moveTo(cpx, cpy - 6);
+            ctx.lineTo(cpx + 6, cpy);
+            ctx.lineTo(cpx, cpy + 6);
+            ctx.lineTo(cpx - 6, cpy);
+            ctx.closePath();
+            ctx.fill();
+          } else {
+            ctx.strokeStyle = '#ff2fd6';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(cpx - 3, cpy - 3, 6, 6);
+          }
+        }
+      }
       for (j = 0; j < bots.length; j++) {
-        if (!bots[j].alive) continue;
+        if (gameMode === 'run' || !bots[j].alive) continue;
         ctx.fillStyle = bots[j].classCss || '#ff4455';
         ctx.beginPath();
         ctx.arc(mapV(bots[j].pos.x), mapV(bots[j].pos.z), 3.5, 0, Math.PI * 2);
@@ -1943,6 +2144,275 @@
     return best;
   }
 
+  // --- Gauntlet Run mode logic ---
+  function fmtTime(t) {
+    if (t === null || t === undefined || isNaN(t)) return '0:00.00';
+    var total = Math.max(0, t);
+    var m = Math.floor(total / 60);
+    var ss = (total - m * 60).toFixed(2);
+    if (parseInt(ss, 10) < 10) ss = '0' + ss;
+    return m + ':' + ss;
+  }
+
+  function saveBestRun() {
+    try {
+      if (window.localStorage) window.localStorage.setItem(GAUNTLET_BEST_KEY, JSON.stringify(bestRun));
+    } catch (eSaveBest) { /* best time is cosmetic */ }
+  }
+
+  function updateRunBestHUD() {
+    setText(runBestEl, (bestRun && typeof bestRun.total === 'number') ? 'BEST ' + fmtTime(bestRun.total) : 'BEST --:--');
+  }
+
+  function startRunTimer() {
+    if (gameMode !== 'run' || runStarted || runFinished) return;
+    runStarted = true;
+    setStatus('Gauntlet running - go!');
+  }
+
+  function setupRun() {
+    runStarted = false;
+    runFinished = false;
+    runTime = 0;
+    runPenalty = 0;
+    runSplits = [];
+    runCoresDown = 0;
+    currentCP = 0;
+    stuckTimerRun = 0;
+    isSliding = false;
+    spaceHeld = false;
+    mouseFiring = false;
+    touchFiring = false;
+    heldFiring = false;
+    pistolReloadLeft = 0;
+    fireCooldown = 0;
+    reloadTimer = 0;
+    releaseAllHooks();
+    clearKeys();
+    resetPools();
+    playerPos.set(0, PLAYER_HALF_H + 0.15, 16);
+    velocity.set(0, 0, 0);
+    yaw = 0;
+    pitch = 0;
+    playerHealth = 100;
+    playerBattery = 100;
+    vignetteAmt = 0;
+    camera.fov = settingsFov;
+    camera.updateProjectionMatrix();
+    ownedWeapons = { pistol: true, pulse: true, shotgun: true, railgun: true, rpg: true };
+    ammoStore = { pistol: WEAPONS.pistol.maxAmmo, pulse: WEAPONS.pulse.maxAmmo, shotgun: WEAPONS.shotgun.maxAmmo, railgun: WEAPONS.railgun.maxAmmo, rpg: WEAPONS.rpg.maxAmmo };
+    prevWeapon = 'pistol';
+    currentWeapon = 'pistol';
+    weaponAmmo = WEAPONS.pistol.maxAmmo;
+    equipWeapon('pistol');
+    lastPassedCenter.set(0, PLAYER_HALF_H + 0.15, 16);
+    for (var sbi = 0; sbi < bots.length; sbi++) {
+      bots[sbi].group.visible = false;
+      bots[sbi].grappleActive = false;
+      if (bots[sbi].ropeMesh) bots[sbi].ropeMesh.visible = false;
+      if (bots[sbi].teleMesh) bots[sbi].teleMesh.visible = false;
+    }
+    for (var spi = 0; spi < pickups.length; spi++) {
+      pickups[spi].mesh.visible = false;
+    }
+    for (var rci2 = 0; rci2 < RUN_CPS.length; rci2++) {
+      var rdef2 = RUN_CPS[rci2];
+      if (rdef2.ringMat) {
+        rdef2.ringMat.emissive.setHex(RUN_RING_COLOR);
+        rdef2.ringMat.emissiveIntensity = 0.9;
+      }
+      if (rdef2.ringMesh) {
+        rdef2.ringMesh.scale.set(1, 1, 1);
+        rdef2.ringMesh.visible = true;
+      }
+    }
+    for (var hci = 0; hci < huskCores.length; hci++) {
+      var hcore2 = huskCores[hci];
+      hcore2.alive = true;
+      hcore2.hp = 30;
+      hcore2.flashTimer = 0;
+      hcore2.glowMat.color.setHex(0x2a1206);
+      hcore2.glowMat.emissive.setHex(0xff7722);
+      hcore2.glowMat.emissiveIntensity = 1.4;
+      hcore2.group.rotation.z = 0;
+      hcore2.group.position.y = hcore2.baseY;
+      hcore2.group.visible = true;
+    }
+    if (runResultsEl && runResultsEl.classList) runResultsEl.classList.remove('show');
+    setText(runTimerEl, '0:00.00');
+    setText(runCheckpointEl, 'CHECKPOINT 1/6');
+    setText(runSplitEl, '');
+    setText(runCoresEl, 'CORES 0/4');
+    updateRunBestHUD();
+    setText(controlHintEl, 'Gauntlet: first move starts timer · shoot husk cores · R restart');
+    setStatus('Gauntlet Run - first move starts the timer!');
+    updateHUD();
+  }
+
+  function switchMode(mode) {
+    gameMode = (mode === 'run') ? 'run' : 'arena';
+    if (modeArenaBtnEl && modeArenaBtnEl.classList) {
+      if (gameMode === 'arena') modeArenaBtnEl.classList.add('active');
+      else modeArenaBtnEl.classList.remove('active');
+    }
+    if (modeRunBtnEl && modeRunBtnEl.classList) {
+      if (gameMode === 'run') modeRunBtnEl.classList.add('active');
+      else modeRunBtnEl.classList.remove('active');
+    }
+    try {
+      if (document.body && document.body.classList) {
+        document.body.classList.toggle('run-mode', gameMode === 'run');
+      }
+    } catch (eBodyRun) { /* cosmetic */ }
+    if (runResultsEl && runResultsEl.classList && gameMode === 'arena') {
+      runResultsEl.classList.remove('show');
+    }
+    if (gameMode === 'run') {
+      setupRun();
+      tryRequestPointerLock();
+    } else {
+      for (var rci3 = 0; rci3 < RUN_CPS.length; rci3++) {
+        if (RUN_CPS[rci3].ringMesh) RUN_CPS[rci3].ringMesh.visible = false;
+      }
+      for (var hci3 = 0; hci3 < huskCores.length; hci3++) {
+        huskCores[hci3].group.visible = false;
+      }
+      camera.fov = settingsFov;
+      camera.updateProjectionMatrix();
+      resetGame();
+      for (var sbi2 = 0; sbi2 < bots.length; sbi2++) {
+        bots[sbi2].group.visible = true;
+      }
+      if (overlayEl) overlayEl.classList.remove('hidden');
+    }
+  }
+
+  function restartRunKey() {
+    if (runResultsEl && runResultsEl.classList) runResultsEl.classList.remove('show');
+    setupRun();
+    tryRequestPointerLock();
+  }
+
+  function passCheckpoint() {
+    var cp = RUN_CPS[currentCP];
+    if (!cp) return;
+    var splitT = runTime + runPenalty;
+    runSplits[currentCP] = splitT;
+    var bestSplit = (bestRun && bestRun.splits) ? bestRun.splits[currentCP] : undefined;
+    var deltaTxt = '';
+    if (typeof bestSplit === 'number') {
+      var dd = splitT - bestSplit;
+      deltaTxt = (dd <= 0 ? '-' : '+') + Math.abs(dd).toFixed(2);
+    }
+    setText(runSplitEl, 'SPLIT ' + fmtTime(splitT) + (deltaTxt ? '  ' + deltaTxt : ''));
+    if (cp.ringMat) {
+      cp.ringMat.emissive.setHex(0x22c55e);
+      cp.ringMat.emissiveIntensity = 0.35;
+    }
+    if (cp.ringMesh) cp.ringMesh.scale.set(1, 1, 1);
+    lastPassedCenter.copy(cp.pos);
+    var passedLabel = cp.label;
+    currentCP += 1;
+    if (currentCP >= RUN_CPS.length) {
+      setStatus(passedLabel + ' split ' + fmtTime(splitT) + (deltaTxt ? ' (' + deltaTxt + ')' : ''));
+      finishRun();
+    } else {
+      setText(runCheckpointEl, 'CHECKPOINT ' + (currentCP + 1) + '/6');
+      setStatus(passedLabel + ' split ' + fmtTime(splitT) + (deltaTxt ? ' (' + deltaTxt + ')' : '') + ' - next: ' + RUN_CPS[currentCP].label);
+    }
+  }
+
+  function finishRun() {
+    runFinished = true;
+    mouseFiring = false;
+    touchFiring = false;
+    heldFiring = false;
+    releaseAllHooks();
+    var finalTime = runTime + runPenalty;
+    var grade;
+    if (finalTime < GRADE_S_TIME && runCoresDown >= 4) { grade = 'S'; }
+    else if (finalTime < GRADE_A_TIME) { grade = 'A'; }
+    else if (finalTime < GRADE_B_TIME) { grade = 'B'; }
+    else { grade = 'C'; }
+    var isNewBest = (typeof bestRun.total !== 'number' || finalTime < bestRun.total);
+    if (isNewBest) {
+      bestRun = { total: finalTime, splits: runSplits.slice(), cores: runCoresDown };
+      saveBestRun();
+    }
+    setText(runResultTimeEl, fmtTime(finalTime));
+    setText(runResultGradeEl, grade);
+    setText(runResultCoresEl, 'CORES ' + runCoresDown + '/4');
+    setText(runResultBestEl, isNewBest ? 'NEW BEST!' : 'BEST ' + fmtTime(bestRun.total));
+    setText(runTimerEl, fmtTime(finalTime));
+    updateRunBestHUD();
+    if (runResultsEl && runResultsEl.classList) runResultsEl.classList.add('show');
+    if (overlayEl) overlayEl.classList.add('hidden');
+    try { if (document.exitPointerLock) document.exitPointerLock(); } catch (eExitLock) {}
+    setStatus('Run complete - ' + grade + ' in ' + fmtTime(finalTime));
+  }
+
+  function updateRunMode(dt, now) {
+    if (gameMode !== 'run') return;
+    if (runStarted && !runFinished) runTime += dt;
+    var rci4;
+    for (rci4 = 0; rci4 < RUN_CPS.length; rci4++) {
+      var rdef4 = RUN_CPS[rci4];
+      if (rdef4.ringMesh && rci4 === currentCP && !runFinished) {
+        if (rdef4.ringMat) rdef4.ringMat.emissiveIntensity = 1.25 + 0.65 * Math.sin(now * 0.006);
+        var rScale = 1 + 0.05 * Math.sin(now * 0.006);
+        rdef4.ringMesh.scale.set(rScale, rScale, rScale);
+      }
+    }
+    for (rci4 = 0; rci4 < huskCores.length; rci4++) {
+      var hcore4 = huskCores[rci4];
+      if (hcore4.alive) {
+        hcore4.glowMesh.rotation.y += dt * 1.6;
+        if (hcore4.flashTimer > 0) {
+          hcore4.flashTimer -= dt;
+          if (hcore4.flashTimer <= 0) hcore4.glowMat.emissiveIntensity = 1.4;
+        }
+      }
+    }
+    // Run-mode FOV kick with speed (settings FOV is the base; restored in arena)
+    var spdNow = velocity.length();
+    var targetFov = settingsFov + Math.max(0, Math.min(10, spdNow * 0.3));
+    if (Math.abs(camera.fov - targetFov) > 0.05) {
+      camera.fov += (targetFov - camera.fov) * Math.min(1, 8 * dt);
+      camera.updateProjectionMatrix();
+    }
+    if (runFinished) return;
+    if (currentCP < RUN_CPS.length && playerPos.distanceTo(RUN_CPS[currentCP].pos) < 2.6) {
+      passCheckpoint();
+      if (runFinished) return;
+    }
+    // Stuck reboot: grounded, barely moving, far from the next checkpoint for 2s
+    if (runStarted && currentCP < RUN_CPS.length) {
+      var nextCp = RUN_CPS[currentCP];
+      var hSpeed2 = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
+      var cpDx = nextCp.pos.x - playerPos.x;
+      var cpDz = nextCp.pos.z - playerPos.z;
+      var cpDistH = Math.sqrt(cpDx * cpDx + cpDz * cpDz);
+      if (grounded && hSpeed2 < 1 && cpDistH > 8) {
+        stuckTimerRun += dt;
+        if (stuckTimerRun >= 2) {
+          playerPos.copy(lastPassedCenter);
+          playerPos.y += 1;
+          velocity.set(0, 0, 0);
+          runPenalty += RUN_PENALTY_SECS;
+          stuckTimerRun = 0;
+          setStatus('REBOOTED AT CHECKPOINT +3s');
+        }
+      } else {
+        stuckTimerRun = 0;
+      }
+    }
+  }
+
+  if (modeRunBtnEl) modeRunBtnEl.addEventListener('click', function () { switchMode('run'); });
+  if (modeArenaBtnEl) modeArenaBtnEl.addEventListener('click', function () { if (gameMode !== 'arena') switchMode('arena'); });
+  if (runRetryBtnEl) runRetryBtnEl.addEventListener('click', function () { restartRunKey(); });
+  if (runArenaBtnEl) runArenaBtnEl.addEventListener('click', function () { switchMode('arena'); });
+
   var lastTime = performance.now();
   var hudTick = 0;
   var minimapTick = 0;
@@ -1953,8 +2423,9 @@
     lastTime = now;
     if (dt <= 0) return;
 
-    // Paused while the overlay is visible (Esc / pre-play): render only, no simulation
-    paused = overlayEl ? !overlayEl.classList.contains('hidden') : false;
+    // Paused while the overlay OR run results are visible: render only, no simulation
+    var resultsOpen = (runResultsEl && runResultsEl.classList && runResultsEl.classList.contains('show'));
+    paused = (overlayEl ? !overlayEl.classList.contains('hidden') : false) || !!resultsOpen;
     if (paused) {
       renderer.render(scene, camera);
       return;
@@ -2026,6 +2497,18 @@
 
     var anyHooked = hooks[0].active || hooks[1].active;
     var accel = grounded && !anyHooked ? GROUND_ACCEL : AIR_ACCEL;
+    // Slide: C / Control while grounded and fast; exempts ground damping, drops accel, lowers camera
+    var horizSpeedNow = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
+    var slideKey = keys['c'] || keys['control'];
+    if (!isSliding && slideKey && grounded && horizSpeedNow > 3) {
+      isSliding = true;
+      if (!slideHintShown) {
+        slideHintShown = true;
+        setStatus('Sliding! Release C to stand - Space jumps out of a slide');
+      }
+    }
+    if (isSliding && (!slideKey || !grounded || horizSpeedNow < 2.5)) isSliding = false;
+    if (isSliding) accel *= 0.35;
     velocity.x += moveX * accel * dt;
     velocity.z += moveZ * accel * dt;
 
@@ -2081,13 +2564,18 @@
     }
 
     // Frame-rate independent damping
-    var xzDamp = grounded && !anyHooked ? Math.exp(-9.5 * dt) : Math.exp(-0.55 * dt);
+    var xzDamp = grounded && !anyHooked && !isSliding ? Math.exp(-9.5 * dt) : Math.exp(-0.55 * dt);
     velocity.x *= xzDamp;
     velocity.z *= xzDamp;
 
     // Integrate player & resolve AABB collisions
     playerPos.addScaledVector(velocity, dt);
     grounded = resolveEntityAABB(playerPos, velocity, PLAYER_HALF_W, PLAYER_HALF_H, PLAYER_HALF_D);
+    // Bhop: holding Space re-jumps on landing (keydown path handles the initial jump/boost)
+    if (spaceHeld && grounded && !anyHooked) {
+      velocity.y = JUMP_SPEED;
+      grounded = false;
+    }
 
     // Jump pads (player)
     for (var jpi = 0; jpi < jumpPads.length; jpi++) {
@@ -2105,8 +2593,9 @@
       jp.glowMesh.material.emissiveIntensity = 0.65 + 0.35 * Math.sin(now * 0.006);
     }
 
-    // Pickups
+    // Pickups (arena mode only; run mode fields every weapon and hides them)
     for (var pki = 0; pki < pickups.length; pki++) {
+      if (gameMode === 'run') break;
       var pk = pickups[pki];
       if (pk.respawnTimer > 0) {
         pk.respawnTimer -= dt;
@@ -2128,8 +2617,10 @@
       }
     }
 
-    // Update camera & viewmodel
-    camera.position.set(playerPos.x, playerPos.y + EYE_OFFSET, playerPos.z);
+    // Update camera & viewmodel (eye height dips while sliding)
+    var targetEyeOff = EYE_OFFSET - (isSliding ? 0.28 : 0);
+    eyeOff += (targetEyeOff - eyeOff) * Math.min(1, 10 * dt);
+    camera.position.set(playerPos.x, playerPos.y + eyeOff, playerPos.z);
     camera.rotation.y = yaw;
     camera.rotation.x = pitch;
     camera.rotation.z = 0;
@@ -2140,6 +2631,8 @@
 
     updateHookVisual(hooks[0], -1);
     updateHookVisual(hooks[1], 1);
+
+    updateRunMode(dt, now);
 
     // Update rockets
     for (var ri = rockets.length - 1; ri >= 0; ri--) {
@@ -2177,6 +2670,7 @@
 
     // Update enemy bots (robot units)
     for (var bIdx = 0; bIdx < bots.length; bIdx++) {
+      if (gameMode === 'run') continue;
       var bot = bots[bIdx];
       if (!bot.alive) {
         bot.ragdollTimer -= dt;
@@ -2441,6 +2935,7 @@
       hudTick = 0;
       updateHUD();
       updateCrosshairRange();
+      if (gameMode === 'run') setText(runTimerEl, fmtTime(runTime + runPenalty));
     }
     minimapTick += dt;
     if (minimapTick >= 0.1) {
@@ -2471,6 +2966,9 @@
     }
   }
 
+  if (modeArenaBtnEl && modeArenaBtnEl.classList) modeArenaBtnEl.classList.add('active');
+  if (modeRunBtnEl && modeRunBtnEl.classList) modeRunBtnEl.classList.remove('active');
+  updateRunBestHUD();
   applySettingsFromDOM();
   resize();
   updateQuestHUD();

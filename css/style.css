@@ -880,6 +880,224 @@ canvas { display: block; }
   color: var(--text-muted);
 }
 
+/* Gauntlet Run: mode select cards */
+.mode-select {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin: 1.15rem 0 0;
+  text-align: left;
+}
+
+.mode-card {
+  padding: 0.8rem 0.9rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: var(--panel-bg-soft);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease, transform 0.12s ease;
+}
+
+.mode-card span {
+  display: block;
+  margin-top: 0.35rem;
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.mode-card:hover { border-color: rgba(255, 255, 255, 0.4); }
+.mode-card:active { transform: translateY(1px); }
+
+.mode-card:focus-visible {
+  outline: 2px solid var(--hook-left);
+  outline-offset: 2px;
+}
+
+#modeArenaBtn.active {
+  border-color: rgba(0, 229, 255, 0.75);
+  background: rgba(0, 60, 80, 0.45);
+  box-shadow: 0 0 16px rgba(0, 229, 255, 0.28);
+}
+
+#modeRunBtn.active {
+  border-color: rgba(255, 176, 32, 0.8);
+  background: rgba(80, 55, 5, 0.45);
+  box-shadow: 0 0 16px rgba(255, 176, 32, 0.3);
+}
+
+/* Gauntlet Run: HUD (arena-only panels hide in run mode) */
+#runHud {
+  display: none;
+  position: absolute;
+  top: 0.9rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 18;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  max-width: min(94vw, 46rem);
+  pointer-events: none;
+}
+
+body.run-mode #runHud { display: flex; }
+
+body.run-mode #questPanel,
+body.run-mode #killfeed { display: none; }
+
+#runTimer {
+  padding: 0.5rem 0.85rem;
+  background: var(--panel-bg);
+  border: 1px solid rgba(255, 176, 32, 0.55);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 18px rgba(255, 176, 32, 0.18);
+  font-family: var(--mono);
+  font-size: 1.9rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  color: var(--quest);
+  text-shadow: 0 0 12px rgba(255, 176, 32, 0.35);
+}
+
+.run-pill {
+  padding: 0.45rem 0.7rem;
+  background: var(--panel-bg);
+  border: 1px solid rgba(255, 176, 32, 0.3);
+  border-radius: 999px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+  color: var(--text-main);
+}
+
+#runSplit:empty { display: none; }
+
+/* Gauntlet Run: results panel */
+#runResults {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  align-items: center;
+  justify-content: center;
+  padding: 1.25rem;
+  background: radial-gradient(circle at center, rgba(10, 15, 24, 0.66), rgba(4, 7, 12, 0.88));
+}
+
+#runResults.show { display: flex; }
+
+.run-results-card {
+  width: min(480px, 100%);
+  padding: 2rem 2.1rem 1.7rem;
+  text-align: center;
+  background:
+    linear-gradient(rgba(255, 176, 32, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 176, 32, 0.04) 1px, transparent 1px),
+    rgba(11, 17, 27, 0.96);
+  background-size: 28px 28px, 28px 28px, auto;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-top: 3px solid var(--quest);
+  border-bottom: 3px solid var(--quest);
+  border-radius: 12px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 24px rgba(255, 176, 32, 0.15);
+}
+
+#runResults.show .run-results-card { animation: runCardIn 0.35s ease both; }
+
+@keyframes runCardIn {
+  from { opacity: 0; transform: translateY(12px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.run-results-card h2 {
+  margin: 0;
+  font-size: 1.9rem;
+  font-weight: 900;
+  letter-spacing: 0.09em;
+  color: #ffffff;
+  text-shadow: 0 0 20px rgba(255, 176, 32, 0.3);
+}
+
+#runResultGrade {
+  margin-top: 1rem;
+  font-size: 4.6rem;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  color: var(--quest);
+  text-shadow: 0 0 22px rgba(255, 176, 32, 0.45);
+}
+
+#runResultTime {
+  margin-top: 0.55rem;
+  font-family: var(--mono);
+  font-size: 1.7rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+}
+
+.run-result-lines {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-main);
+}
+
+.run-result-lines span {
+  padding: 0.45rem 0.75rem;
+  background: rgba(255, 176, 32, 0.08);
+  border: 1px solid rgba(255, 176, 32, 0.35);
+  border-radius: 999px;
+}
+
+.run-results-actions {
+  display: flex;
+  gap: 0.65rem;
+  margin-top: 1.5rem;
+}
+
+.run-results-actions .btn {
+  flex: 1;
+  padding: 0.8rem 1rem;
+}
+
+.btn.run-arena-btn {
+  background: rgba(0, 229, 255, 0.08);
+  border-color: rgba(0, 229, 255, 0.55);
+  color: var(--hook-left);
+  box-shadow: none;
+}
+
+.btn.run-arena-btn:hover {
+  background: rgba(0, 229, 255, 0.18);
+  border-color: var(--hook-left);
+  box-shadow: 0 0 16px rgba(0, 229, 255, 0.25);
+}
+
 /* Responsive: stack the bottom HUD, shrink corner panels */
 @media (max-width: 1020px) {
   #hud {
@@ -948,6 +1166,10 @@ canvas { display: block; }
 
   #controlHint { bottom: 5.15rem; white-space: normal; }
 
+  #runHud { top: 0.6rem; gap: 0.4rem; max-width: 96vw; }
+  #runTimer { font-size: 1.35rem; padding: 0.4rem 0.65rem; }
+  .run-pill { font-size: 0.6rem; padding: 0.38rem 0.55rem; letter-spacing: 0.08em; }
+
   #overlay { padding: 0.8rem; }
   .overlay-card { padding: 1.35rem 1.1rem 1.15rem; }
   .overlay-card h2 { font-size: 1.55rem; }
@@ -961,6 +1183,11 @@ canvas { display: block; }
   .control-keys { justify-content: flex-start; text-align: left; }
   .control-name { padding-top: 0.18rem; }
   #controlHint { bottom: 4.7rem; font-size: 0.68rem; }
+  .mode-select { grid-template-columns: minmax(0, 1fr); }
+  #runResults { padding: 0.8rem; }
+  .run-results-card { width: 100%; padding: 1.4rem 1.1rem 1.2rem; }
+  #runResultGrade { font-size: 3.4rem; }
+  .run-results-actions { flex-direction: column; }
   .setting-row { grid-template-columns: 108px 1fr 40px; gap: 0.55rem; }
 
   .weapon-slot { min-width: 50px; }
