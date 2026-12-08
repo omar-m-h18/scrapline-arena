@@ -167,7 +167,14 @@ tiers the select wins and the checkbox is ignored. Choice + resolved tier persis
 
 Note: antialiasing and shadow-map *size* are init-time renderer settings and do
 **not** change when tiers switch — tiers change pixel ratio, shadow casting on/off,
-fog distance, and update rates only.
+camera far plane, fog distance, and update rates only. (If you switch to Low
+mid-session you'll see `· restart for full Low` — antialias was already created.)
+
+Older Safari without pointer lock: if the lock request is missing or fails, the game
+drops into a drag-look fallback automatically (hold middle mouse or use arrow keys to
+look; everything else plays the same). In Auto, a short menu frame probe at launch can
+also nudge the starting tier down on very slow devices, and paused menus render at a
+reduced rate on Balanced/Low to save battery.
 
 ## Structure
 

@@ -96,9 +96,20 @@
     return;
   }
 
+  // Antialias is init-time only: read the saved resolved tier once, before creating the renderer
+  var savedAaTier = null;
+  try {
+    var rawAaPref = window.localStorage ? window.localStorage.getItem('scraplineQuality.v1') : null;
+    if (rawAaPref) {
+      var parsedAaPref = JSON.parse(rawAaPref);
+      if (parsedAaPref && parsedAaPref.resolved) savedAaTier = parsedAaPref.resolved;
+    }
+  } catch (eAaPref) { /* default AA on */ }
+  var rendererAntialiasCreated = !(savedAaTier === 'low' || savedAaTier === 'low075');
+
   var renderer;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+    renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: rendererAntialiasCreated });
   } catch (err) {
     setStatus('WebGL is unavailable in this browser.');
     return;
@@ -126,6 +137,7 @@
     var h = canvas.clientHeight || window.innerHeight;
     if (w <= 0 || h <= 0) return;
     renderer.setSize(w, h, false);
+    resizePendingRender = true;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   }
@@ -173,10 +185,10 @@
   // --- Adaptive quality tiers (low-end performance) ---
   var QUALITY_STORAGE_KEY = 'scraplineQuality.v1';
   var QUALITY_TIERS = {
-    high: { pixelRatioCap: 1.5, shadows: true, botPartsCastShadow: true, fogFar: 110, crosshairRate: 0.08, minimapRate: 0.10, label: 'High' },
-    balanced: { pixelRatioCap: 1.25, shadows: true, botPartsCastShadow: false, fogFar: 90, crosshairRate: 0.12, minimapRate: 0.15, label: 'Balanced' },
-    low: { pixelRatioCap: 1.0, shadows: false, botPartsCastShadow: false, fogFar: 70, crosshairRate: 0.20, minimapRate: 0.25, label: 'Low' },
-    low075: { pixelRatioCap: 0.75, shadows: false, botPartsCastShadow: false, fogFar: 70, crosshairRate: 0.20, minimapRate: 0.25, label: 'Low emergency' }
+    high: { pixelRatioCap: 1.5, shadows: true, botPartsCastShadow: true, fogFar: 110, far: 220, crosshairRate: 0.08, minimapRate: 0.10, label: 'High' },
+    balanced: { pixelRatioCap: 1.25, shadows: true, botPartsCastShadow: false, fogFar: 90, far: 180, crosshairRate: 0.12, minimapRate: 0.15, label: 'Balanced' },
+    low: { pixelRatioCap: 1.0, shadows: false, botPartsCastShadow: false, fogFar: 70, far: 140, crosshairRate: 0.20, minimapRate: 0.25, label: 'Low' },
+    low075: { pixelRatioCap: 0.75, shadows: false, botPartsCastShadow: false, fogFar: 70, far: 140, crosshairRate: 0.20, minimapRate: 0.25, label: 'Low emergency' }
   };
   var QUALITY_LADDER = ['high', 'balanced', 'low', 'low075'];
   var currentTier = 'high';
@@ -189,6 +201,16 @@
   var govAccum = 0;
   var govUpVotes = 0;
   var lastGovStepAt = 0;
+  var lockFallback = false;
+  var lockRequestAt = 0;
+  var probeFrameCount = 0;
+  var probeDts = [];
+  var probeDone = false;
+  var lastProbeNow = 0;
+  var pausedFrameCount = 0;
+  var resizePendingRender = false;
+  var lastHealthWidthPct = -1;
+  var lastBatteryWidthPct = -1;
 
   // Arena geometry & colliders
   var colliders = [];
@@ -973,7 +995,9 @@
       sniperState: 0,
       sniperTimer: 0,
       sniperCooldown: 1.5,
-      sniperTarget: new THREE.Vector3()
+      sniperTarget: new THREE.Vector3(),
+      losCacheAt: -9999,
+      losCacheOk: false
     };
 
     for (var i = 0; i < parts.length; i++) {
@@ -1084,6 +1108,8 @@
     bot.sniperState = 0;
     bot.sniperTimer = 0;
     bot.sniperCooldown = 1.5;
+    bot.losCacheAt = -9999;
+    bot.losCacheOk = false;
     if (bot.ropeMesh) bot.ropeMesh.visible = false;
     if (bot.teleMesh) bot.teleMesh.visible = false;
     bot.armorMat.color.setHex(bot.baseColor);
@@ -1186,21 +1212,44 @@
     isSliding = false;
   }
 
+  function enterLockFallback(reason) {
+    lockFallback = true;
+    paused = false;
+    if (overlayEl) overlayEl.classList.add('hidden');
+    try { applySettingsFromDOM(); } catch (eFbApply) {}
+    setStatus('Pointer lock unavailable — drag to look (hold middle mouse / arrows) · LMB/RMB grapple · F fire · Esc pause');
+  }
+
   function tryRequestPointerLock() {
-    if (!canvas.requestPointerLock) return;
+    var reqFn = canvas.requestPointerLock || canvas.webkitRequestPointerLock || null;
+    if (!reqFn) {
+      enterLockFallback('unavailable');
+      return;
+    }
+    lockRequestAt = performance.now();
+    var issuedAt = lockRequestAt;
     try {
-      var res = canvas.requestPointerLock();
+      var res = reqFn.call(canvas);
       if (res && typeof res.catch === 'function') {
-        res.catch(function () {});
+        res.catch(function () {
+          if (!isPointerLocked) enterLockFallback('rejected');
+        });
       }
     } catch (err) {
-      // Fallback drag-look remains active
+      if (!isPointerLocked) enterLockFallback('threw');
     }
+    // Watchdog: silently-failing requests (old Safari) fall back after ~600ms
+    setTimeout(function () {
+      if (!isPointerLocked && lockRequestAt === issuedAt && performance.now() - lockRequestAt >= 550) {
+        enterLockFallback('timeout');
+      }
+    }, 650);
   }
 
   document.addEventListener('pointerlockchange', function () {
     isPointerLocked = (document.pointerLockElement === canvas);
     if (isPointerLocked) {
+      lockFallback = false;
       paused = false;
       clearKeys();
       if (overlayEl) overlayEl.classList.add('hidden');
@@ -1212,23 +1261,30 @@
       heldFiring = false;
       // Finishing a run exits pointer lock on purpose: keep the overlay hidden under results
       var runResultsOpen = (gameMode === 'run' && runFinished && runResultsEl && runResultsEl.classList && runResultsEl.classList.contains('show'));
-      if (overlayEl && !runResultsOpen) overlayEl.classList.remove('hidden');
+      if (lockFallback) {
+        paused = false;
+      } else if (overlayEl && !runResultsOpen) {
+        overlayEl.classList.remove('hidden');
+      }
       clearKeys();
     }
   });
 
   document.addEventListener('pointerlockerror', function () {
     isPointerLocked = false;
-    paused = true;
-    if (overlayEl) overlayEl.classList.remove('hidden');
+    // A failed request that was supposed to start play drops into drag-look fallback
+    // instead of trapping the player on the menu (older Safari has no unprefixed API).
+    enterLockFallback('error');
   });
 
   if (playBtn) {
     playBtn.addEventListener('click', function () {
       applySettingsFromDOM();
-      // Overlay hides only when pointerlockchange confirms the lock (see handler above)
+      // Overlay hides on confirmed lock; if lock is unavailable it drops to drag-look fallback instead
       tryRequestPointerLock();
-      setStatus('Smart click: LMB grapple/fire - RMB hook - Hold F/E fire - 1-5/Q/Wheel weapons - Space boost - Esc pause');
+      if (!lockFallback) {
+        setStatus('Smart click: LMB grapple/fire - RMB hook - Hold F/E fire - 1-5/Q/Wheel weapons - Space boost - Esc pause');
+      }
     });
   }
 
@@ -1465,7 +1521,7 @@
       lastMouseY = e.clientY;
       return;
     }
-    if (paused || !isPointerLocked) {
+    if (paused || (!isPointerLocked && !lockFallback)) {
       tryRequestPointerLock();
       return;
     }
@@ -1924,8 +1980,20 @@
 
   function updateHUD() {
     setText(hudHealthEl, String(Math.max(0, Math.ceil(playerHealth))));
-    if (healthFillEl) healthFillEl.style.width = Math.max(0, Math.min(100, playerHealth)) + '%';
-    if (batteryFillEl) batteryFillEl.style.width = (gameMode === 'run' ? 100 : Math.max(0, Math.min(100, playerBattery))) + '%';
+    if (healthFillEl) {
+      var hpctW = Math.max(0, Math.min(100, Math.round(playerHealth)));
+      if (hpctW !== lastHealthWidthPct) {
+        healthFillEl.style.width = hpctW + '%';
+        lastHealthWidthPct = hpctW;
+      }
+    }
+    if (batteryFillEl) {
+      var bpctW = (gameMode === 'run' ? 100 : Math.max(0, Math.min(100, Math.round(playerBattery))));
+      if (bpctW !== lastBatteryWidthPct) {
+        batteryFillEl.style.width = bpctW + '%';
+        lastBatteryWidthPct = bpctW;
+      }
+    }
     if (damageVignetteEl && damageVignetteEl.classList) {
       try { damageVignetteEl.classList.toggle('low', playerHealth <= 30); } catch (e2) {}
     }
@@ -2083,6 +2151,15 @@
   var botAimTmp = new THREE.Vector3();
   var botPelletDirTmp = new THREE.Vector3();
 
+  // Per-bot LOS cache (150ms TTL) so burst/sniper starts don't raycast every frame
+  function botHasLOS(bot, target, now) {
+    if ((now - bot.losCacheAt) < 150) return bot.losCacheOk;
+    var ok = hasLOS(botMuzzle(bot), target);
+    bot.losCacheAt = now;
+    bot.losCacheOk = ok;
+    return ok;
+  }
+
   function botMuzzle(bot, out) {
     var m = out || muzzleScratch;
     m.copy(bot.pos);
@@ -2207,11 +2284,34 @@
     for (var bpi = 0; bpi < botPartMeshes.length; bpi++) {
       botPartMeshes[bpi].castShadow = def.botPartsCastShadow;
     }
+    camera.far = def.far;
     resize();
     var statusTxt = def.label + ' · ' + scale.toFixed(2) + 'x';
     if (def.shadows && !shadowsOn) statusTxt += ' · shadows off';
+    if (rendererAntialiasCreated && (tierName === 'low' || tierName === 'low075')) statusTxt += ' · restart for full Low';
     setText(qualityStatusEl, statusTxt);
     persistQuality();
+  }
+
+  function finishMenuProbe() {
+    probeDone = true;
+    if (!probeDts.length) return;
+    var sorted = probeDts.slice().sort(function (a, b) { return a - b; });
+    var medianMs = sorted[Math.floor(sorted.length / 2)];
+    if (!medianMs || medianMs <= 0) return;
+    var probeFps = 1000 / medianMs;
+    var detIdx = QUALITY_LADDER.indexOf(detectedTier);
+    if (detIdx < 0) detIdx = 0;
+    var targetIdx = detIdx;
+    if (probeFps < 20) {
+      targetIdx = QUALITY_LADDER.indexOf('low');
+    } else if (probeFps < 30) {
+      targetIdx = Math.min(QUALITY_LADDER.indexOf('low'), detIdx + 1);
+    }
+    if (targetIdx > detIdx) {
+      detectedTier = QUALITY_LADDER[targetIdx];
+      applyTier(detectedTier, 'probe');
+    }
   }
 
   function detectInitialTier() {
@@ -2573,10 +2673,32 @@
     // Paused while the overlay OR run results are visible: render only, no simulation
     var resultsOpen = (runResultsEl && runResultsEl.classList && runResultsEl.classList.contains('show'));
     paused = (overlayEl ? !overlayEl.classList.contains('hidden') : false) || !!resultsOpen;
+
+    // Menu frame probe (Auto only): first ~75 paused rAF frames, skip 15 warmup, median fps
+    if (!probeDone && paused && qualityMode === 'auto' && !document.hidden) {
+      if (lastProbeNow > 0) {
+        var probeDtMs = now - lastProbeNow;
+        probeFrameCount += 1;
+        if (probeFrameCount > 15 && probeDtMs > 0 && probeDtMs < 1000) {
+          probeDts.push(probeDtMs);
+        }
+        if (probeFrameCount >= 75) finishMenuProbe();
+      }
+      lastProbeNow = now;
+    }
+
     if (paused) {
       govAccum = 0;
       govUpVotes = 0;
+      // Paused render decimation on lower tiers (probe above still sees every rAF timestamp)
+      if (currentTier === 'balanced' || currentTier === 'low' || currentTier === 'low075') {
+        if (!resizePendingRender) {
+          pausedFrameCount += 1;
+          if (pausedFrameCount % 3 !== 0) return;
+        }
+      }
       renderer.render(scene, camera);
+      resizePendingRender = false;
       return;
     }
 
@@ -2634,12 +2756,14 @@
       playerBattery = Math.min(100, playerBattery + battRate * dt);
     }
 
-    // Holo rings idle motion
-    for (var hri = 0; hri < holoRings.length; hri++) {
-      var ring = holoRings[hri];
-      ring.mesh.rotation.z += dt * 0.45;
-      ring.mesh.rotation.x += dt * 0.18;
-      ring.mesh.position.y = ring.baseY + Math.sin(now * 0.0012 + ring.phase) * 0.35;
+    // Holo rings idle motion (static on low tiers: leave last values)
+    if (currentTier !== 'low' && currentTier !== 'low075') {
+      for (var hri = 0; hri < holoRings.length; hri++) {
+        var ring = holoRings[hri];
+        ring.mesh.rotation.z += dt * 0.45;
+        ring.mesh.rotation.x += dt * 0.18;
+        ring.mesh.position.y = ring.baseY + Math.sin(now * 0.0012 + ring.phase) * 0.35;
+      }
     }
 
     // Arrow-key look when unlocked (harmless fallback, drag-look is primary unlocked mode)
@@ -2767,7 +2891,9 @@
         setStatus('Jump Pad Boost!');
         incrementStat('padLaunches', 1);
       }
-      jp.glowMesh.material.emissiveIntensity = 0.65 + 0.35 * Math.sin(now * 0.006);
+      if (currentTier !== 'low' && currentTier !== 'low075') {
+        jp.glowMesh.material.emissiveIntensity = 0.65 + 0.35 * Math.sin(now * 0.006);
+      }
     }
 
     // Pickups (arena mode only; run mode fields every weapon and hides them)
@@ -3033,7 +3159,7 @@
           if (bot.sniperCooldown <= 0 && flatDist < 38 && flatDist > 4) {
             bot.sniperTarget.copy(playerPos).addScaledVector(velocity, 0.5 * 0.85);
             bot.sniperTarget.y += 0.1;
-            if (hasLOS(botMuzzle(bot), bot.sniperTarget)) {
+            if (botHasLOS(bot, bot.sniperTarget, now)) {
               bot.sniperState = 1;
               bot.sniperTimer = 0.5;
             }
@@ -3063,7 +3189,7 @@
           // Only start a burst with line-of-sight to the predicted aim point
           botAimTmp.copy(playerPos).addScaledVector(velocity, flatDist / cls.boltSpeed * 0.75);
           botAimTmp.y += 0.15;
-          if (hasLOS(botMuzzle(bot), botAimTmp)) {
+          if (botHasLOS(bot, botAimTmp, now)) {
             bot.burstLeft = cls.burst;
             bot.burstTimer = 0;
           }
@@ -3120,6 +3246,7 @@
       drawMinimap();
     }
 
+    resizePendingRender = false;
     renderer.render(scene, camera);
   }
 
