@@ -39,6 +39,37 @@
   var fovRangeEl = document.getElementById('fovRange');
   var fovValEl = document.getElementById('fovVal');
   var qualityToggleEl = document.getElementById('qualityToggle');
+  var easyControlsToggleEl = document.getElementById('easyControlsToggle');
+  var controlHintEl = document.getElementById('controlHint');
+  var touchControlsEl = document.getElementById('touchControls');
+  var touchStickEl = document.getElementById('touchStick');
+  var touchStickKnobEl = document.getElementById('touchStickKnob');
+
+  // Cache weapon slot elements once (updateHUD used to querySelectorAll every tick)
+  var cachedWeaponSlots = [];
+  try {
+    if (weaponSlotsEl && weaponSlotsEl.querySelectorAll) {
+      var slotNodes = weaponSlotsEl.querySelectorAll('.weapon-slot');
+      for (var csi = 0; csi < slotNodes.length; csi++) {
+        cachedWeaponSlots.push({
+          el: slotNodes[csi],
+          weapon: slotNodes[csi].getAttribute ? slotNodes[csi].getAttribute('data-weapon') : null,
+          ammoEl: slotNodes[csi].querySelector ? slotNodes[csi].querySelector('.slot-ammo') : null
+        });
+      }
+    }
+  } catch (eSlot) { cachedWeaponSlots = []; }
+
+  function isEasyControls() {
+    return easyControlsToggleEl ? !!easyControlsToggleEl.checked : true;
+  }
+
+  function setText(el, txt) {
+    if (el && el._lastText !== txt) {
+      el.textContent = txt;
+      el._lastText = txt;
+    }
+  }
 
   function setStatus(msg) {
     if (statusEl) statusEl.textContent = msg;
@@ -56,7 +87,7 @@
     setStatus('WebGL is unavailable in this browser.');
     return;
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   // --- Graphics upgrade: color space, tone mapping, soft shadows ---
   if (THREE.SRGBColorSpace !== undefined && renderer.outputColorSpace !== undefined) {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -84,12 +115,12 @@
   }
   window.addEventListener('resize', resize);
 
-  // Lighting (dir light casts the one 2048 shadow map over the 48x48 arena)
+  // Lighting (dir light casts the one 1024 shadow map over the 48x48 arena)
   scene.add(new THREE.HemisphereLight(0xaecbff, 0x262b44, 1.05));
   var dirLight = new THREE.DirectionalLight(0xffffff, 1.15);
   dirLight.position.set(18, 32, 14);
   dirLight.castShadow = true;
-  dirLight.shadow.mapSize.set(2048, 2048);
+  dirLight.shadow.mapSize.set(1024, 1024);
   dirLight.shadow.camera.left = -32;
   dirLight.shadow.camera.right = 32;
   dirLight.shadow.camera.top = 32;
@@ -231,6 +262,13 @@
   addBoxBlock(-10, 12.2, -10, 1.2, 1.2, 10, 0xa855f7, true, 0xd8b4fe);
   addBoxBlock(10, 12.2, 10, 1.2, 1.2, 10, 0xa855f7, true, 0xd8b4fe);
 
+  // Collider meshes for LOS raycasts (built once all blocks exist; excludes bot grapple parts)
+  var colliderMeshes = [];
+  for (var cli = 0; cli < colliders.length; cli++) {
+    colliderMeshes.push(colliders[cli].mesh);
+  }
+  colliderMeshes.push(floorMesh);
+
   // Floating holo rings over the arena center (decorative, animated in animate)
   var holoRings = [];
   function createHoloRing(x, y, z, radius, colorHex) {
@@ -323,9 +361,15 @@
   var playerBattery = 100;
   var score = 0;
   var vignetteAmt = 0;
+  var lastVignetteStr = '';
   var toastTimer = 0;
   var hitmarkerTimer = 0;
   var heldFiring = false;
+  var mouseFiring = false;
+  var touchFiring = false;
+  var paused = true; // overlay visible at load; recomputed every frame in animate
+  var touchMoveX = 0;
+  var touchMoveY = 0;
 
   // --- Quests ---
   var stats = { grapples: 0, airKills: 0, padLaunches: 0, pickups: 0, juggernautKills: 0, railLongKills: 0, rocketJumps: 0, kills: 0 };
@@ -376,28 +420,39 @@
 
   function updateQuestHUD() {
     if (questIndex >= QUESTS.length) {
-      if (questTitleEl) questTitleEl.textContent = 'ALL QUESTS COMPLETE';
-      if (questDescEl) questDescEl.textContent = 'Freeplay - chase your score, Unit.';
-      if (questProgressTextEl) questProgressTextEl.textContent = QUESTS.length + '/' + QUESTS.length;
-      if (questProgressFillEl) questProgressFillEl.style.width = '100%';
-      if (questRewardEl) questRewardEl.textContent = '';
+      setText(questTitleEl, 'ALL QUESTS COMPLETE');
+      setText(questDescEl, 'Freeplay - chase your score, Unit.');
+      setText(questProgressTextEl, QUESTS.length + '/' + QUESTS.length);
+      if (questProgressFillEl && questProgressFillEl._lastW !== '100%') {
+        questProgressFillEl.style.width = '100%';
+        questProgressFillEl._lastW = '100%';
+      }
+      setText(questRewardEl, '');
       return;
     }
     var q = QUESTS[questIndex];
     var cur = Math.min(stats[q.stat] || 0, q.target);
-    if (questTitleEl) questTitleEl.textContent = q.title;
-    if (questDescEl) questDescEl.textContent = q.desc;
-    if (questProgressTextEl) questProgressTextEl.textContent = cur + '/' + q.target;
-    if (questProgressFillEl) questProgressFillEl.style.width = Math.round(100 * cur / q.target) + '%';
-    if (questRewardEl) questRewardEl.textContent = '+' + q.reward + ' SCORE';
+    setText(questTitleEl, q.title);
+    setText(questDescEl, q.desc);
+    setText(questProgressTextEl, cur + '/' + q.target);
+    if (questProgressFillEl) {
+      var pctW = Math.round(100 * cur / q.target) + '%';
+      if (questProgressFillEl._lastW !== pctW) {
+        questProgressFillEl.style.width = pctW;
+        questProgressFillEl._lastW = pctW;
+      }
+    }
+    setText(questRewardEl, '+' + q.reward + ' SCORE');
   }
 
   function checkQuestComplete() {
-    if (questIndex >= QUESTS.length) return;
-    var q = QUESTS[questIndex];
-    if ((stats[q.stat] || 0) >= q.target) {
+    var completedAny = false;
+    while (questIndex < QUESTS.length) {
+      var q = QUESTS[questIndex];
+      if ((stats[q.stat] || 0) < q.target) break;
       score += q.reward;
       questIndex += 1;
+      completedAny = true;
       if (questIndex >= QUESTS.length) {
         showToast('ALL QUESTS COMPLETE - freeplay');
         setStatus('All quests complete! Freeplay - hull ' + Math.ceil(playerHealth) + ' | Score: ' + score);
@@ -405,6 +460,8 @@
         showToast('QUEST COMPLETE: ' + q.title + ' +' + q.reward);
         setStatus('Quest complete: ' + q.title + ' (+' + q.reward + ') | Score: ' + score);
       }
+    }
+    if (completedAny) {
       updateQuestHUD();
       updateHUD();
     }
@@ -422,6 +479,7 @@
     if (playerHealth <= 0) {
       playerHealth = 100;
       playerBattery = 100;
+      vignetteAmt = 0;
       playerPos.set(0, PLAYER_HALF_H + 0.05, 16);
       velocity.set(0, 0, 0);
       releaseAllHooks();
@@ -451,8 +509,7 @@
       knockback: 5,
       color: 0xfacc15,
       vmColor: 0xeab308,
-      infinite: false,
-      auto: true
+      infinite: false
     },
     shotgun: {
       name: 'Shotgun',
@@ -497,17 +554,21 @@
   var weaponAmmo = 12;
   var fireCooldown = 0;
   var reloadTimer = 0;
+  var pistolReloadLeft = 0;
 
   function equipWeapon(type) {
     var w = WEAPONS[type] || WEAPONS.pistol;
     if (!WEAPONS[type]) type = 'pistol';
+    if (currentWeapon === 'pistol') pistolReloadLeft = reloadTimer;
     if (type !== currentWeapon) {
       ammoStore[currentWeapon] = weaponAmmo;
       prevWeapon = currentWeapon;
       currentWeapon = type;
+      reloadTimer = 0;
     }
     weaponAmmo = (ammoStore[type] !== undefined ? ammoStore[type] : w.maxAmmo);
-    reloadTimer = 0;
+    if (type === 'pistol') reloadTimer = pistolReloadLeft;
+    fireCooldown = 0;
     vmBarrel.material.color.setHex(w.vmColor);
     vmBarrel.material.emissive.setHex(w.color);
     updateHUD();
@@ -573,6 +634,8 @@
       anchor: new THREE.Vector3(),
       attachedBot: null,
       localOffset: new THREE.Vector3(),
+      anchorMesh: null,
+      anchorLocal: new THREE.Vector3(),
       restLength: 10,
       ropeMesh: ropeMesh,
       tipMesh: tipMesh
@@ -589,6 +652,7 @@
     if (!h) return;
     h.active = false;
     h.attachedBot = null;
+    h.anchorMesh = null;
     h.ropeMesh.visible = false;
     h.tipMesh.visible = false;
   }
@@ -598,71 +662,104 @@
     releaseHook(1);
   }
 
-  // Projectiles, Enemy Bolts, and Visual Effects
+  // Projectiles, Enemy Bolts, and Visual Effects — pooled (no per-shot allocation)
   var rockets = [];
   var enemyBolts = [];
   var fxList = [];
 
-  function spawnTracer(start, end, colorHex, radius, life) {
-    var diff = new THREE.Vector3().subVectors(end, start);
-    var len = diff.length();
-    if (len < 0.05) return;
-    var geom = new THREE.CylinderGeometry(radius, radius, len, 6);
-    var mat = new THREE.MeshBasicMaterial({
-      color: colorHex,
-      transparent: true,
-      opacity: 0.9
-    });
-    var mesh = new THREE.Mesh(geom, mat);
-    mesh.position.copy(start).addScaledVector(diff, 0.5);
-    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), diff.normalize());
+  var boltGeom = new THREE.SphereGeometry(0.16, 8, 6);
+  var rocketGeom = new THREE.SphereGeometry(0.22, 10, 8);
+  var unitCylGeom = new THREE.CylinderGeometry(1, 1, 1, 6);
+  var explosionGeom = new THREE.SphereGeometry(1, 14, 10);
+  var boltPool = { free: [], made: 0 };
+  var rocketPool = { free: [], made: 0 };
+  var tracerPool = { free: [], made: 0 };
+  var explosionPool = { free: [], made: 0 };
+
+  function poolAcquire(pool, factory) {
+    if (pool.free.length) {
+      var reused = pool.free.pop();
+      reused.visible = true;
+      return reused;
+    }
+    if (pool.made >= 32) return null;
+    pool.made += 1;
+    var mesh = factory();
+    mesh.visible = true;
     scene.add(mesh);
-    fxList.push({ mesh: mesh, life: life, maxLife: life, expand: false });
+    return mesh;
+  }
+
+  function poolRelease(pool, mesh) {
+    if (!mesh) return;
+    mesh.visible = false;
+    pool.free.push(mesh);
+  }
+
+  function releaseFxEntry(fx) {
+    poolRelease(fx.kind === 'tracer' ? tracerPool : explosionPool, fx.mesh);
+  }
+
+  function resetPools() {
+    var i;
+    for (i = 0; i < rockets.length; i++) poolRelease(rocketPool, rockets[i].mesh);
+    rockets.length = 0;
+    for (i = 0; i < enemyBolts.length; i++) poolRelease(boltPool, enemyBolts[i].mesh);
+    enemyBolts.length = 0;
+    for (i = 0; i < fxList.length; i++) releaseFxEntry(fxList[i]);
+    fxList.length = 0;
+  }
+
+  function spawnTracer(start, end, colorHex, radius, life) {
+    if (start.distanceTo(end) < 0.05) return;
+    var mesh = poolAcquire(tracerPool, function () {
+      return new THREE.Mesh(unitCylGeom, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.9 }));
+    });
+    if (!mesh) return;
+    mesh.material.color.setHex(colorHex);
+    mesh.material.opacity = 0.9;
+    setBeam(mesh, start, end, radius);
+    fxList.push({ mesh: mesh, kind: 'tracer', life: life, maxLife: life, expand: false });
   }
 
   function spawnExplosion(pos, colorHex, maxRadius) {
-    var mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(1, 14, 10),
-      new THREE.MeshBasicMaterial({
-        color: colorHex,
-        transparent: true,
-        opacity: 0.75
-      })
-    );
+    var mesh = poolAcquire(explosionPool, function () {
+      return new THREE.Mesh(explosionGeom, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.75 }));
+    });
+    if (!mesh) return;
+    mesh.material.color.setHex(colorHex);
+    mesh.material.opacity = 0.75;
     mesh.position.copy(pos);
-    scene.add(mesh);
-    fxList.push({ mesh: mesh, life: 0.32, maxLife: 0.32, expand: true, maxRadius: maxRadius });
+    mesh.scale.set(1, 1, 1);
+    fxList.push({ mesh: mesh, kind: 'explosion', life: 0.32, maxLife: 0.32, expand: true, maxRadius: maxRadius });
   }
 
   // Position a unit-height cylinder beam between two world points (unit Y axis scaled to length)
   var beamUp = new THREE.Vector3(0, 1, 0);
   var beamDirTmp = new THREE.Vector3();
-  function setBeam(mesh, start, end) {
+  function setBeam(mesh, start, end, radius) {
+    var r = radius || 1;
     beamDirTmp.subVectors(end, start);
     var len = beamDirTmp.length();
     if (len < 0.05) return;
     mesh.position.copy(start).addScaledVector(beamDirTmp, 0.5);
-    mesh.scale.set(1, len, 1);
+    mesh.scale.set(r, len, r);
     mesh.quaternion.setFromUnitVectors(beamUp, beamDirTmp.divideScalar(len));
   }
 
   // --- Robot unit classes (spawn index -> class). No living creatures. ---
   var BOT_CLASSES = [
-    { name: 'Scout', hp: 70, speedMul: 1.35, range: 6, css: '#22d3ee', color: 0x22d3ee, weapon: 'pistol', boltSpeed: 27, boltDamage: 6, burst: 3, burstInterval: 0.18, burstPause: 1.15, spread: 0.035, strafe: 6.0, scale: 0.95, grappleMin: 4, grappleMax: 8 },
     { name: 'Juggernaut', hp: 230, speedMul: 0.62, range: 7, css: '#f97316', color: 0xf97316, weapon: 'shotgun', boltSpeed: 22, boltDamage: 5, pellets: 4, burst: 1, burstInterval: 0.1, burstPause: 1.7, spread: 0.09, strafe: 2.6, scale: 1.3, grappleMin: 7, grappleMax: 12 },
     { name: 'Sniper', hp: 90, speedMul: 0.85, range: 20, css: '#a855f7', color: 0xa855f7, weapon: 'railgun', boltSpeed: 60, boltDamage: 22, burst: 1, burstInterval: 0.1, burstPause: 2.2, spread: 0, strafe: 3.4, scale: 1.0, grappleMin: 6, grappleMax: 11 },
-    { name: 'Assault', hp: 130, speedMul: 1.0, range: 10, css: '#facc15', color: 0xfacc15, weapon: 'pulse', boltSpeed: 26, boltDamage: 5, burst: 5, burstInterval: 0.11, burstPause: 0.9, spread: 0.028, strafe: 5.0, scale: 1.05, grappleMin: 5, grappleMax: 9 },
-    { name: 'Repairer', hp: 110, speedMul: 0.95, range: 9, css: '#22c55e', color: 0x22c55e, weapon: 'pistol', boltSpeed: 25, boltDamage: 6, burst: 2, burstInterval: 0.2, burstPause: 1.8, spread: 0.04, strafe: 4.4, scale: 1.0, grappleMin: 6, grappleMax: 10 }
+    { name: 'Assault', hp: 130, speedMul: 1.0, range: 10, css: '#facc15', color: 0xfacc15, weapon: 'pulse', boltSpeed: 26, boltDamage: 5, burst: 5, burstInterval: 0.11, burstPause: 0.9, spread: 0.028, strafe: 5.0, scale: 1.05, grappleMin: 5, grappleMax: 9 }
   ];
 
-  // AI Enemy Robot Units
+  // AI Enemy Robot Units (3-unit roster; Repairer heal code kept for future classes)
   var bots = [];
   var BOT_SPAWNS = [
-    new THREE.Vector3(-12, 1.5, -12),
     new THREE.Vector3(12, 1.5, -12),
     new THREE.Vector3(0, 7.5, 0),
-    new THREE.Vector3(-14, 1.5, 8),
-    new THREE.Vector3(14, 1.5, 8)
+    new THREE.Vector3(-14, 1.5, 8)
   ];
 
   function createBot(spawnIdx) {
@@ -770,7 +867,6 @@
       maxHp: cls.hp,
       alive: true,
       ragdollTimer: 0,
-      fireTimer: 1.2 + Math.random() * 1.5,
       burstLeft: 0,
       burstTimer: 0,
       burstPause: 0.8 + Math.random() * 1.2,
@@ -806,7 +902,7 @@
     return bot;
   }
 
-  for (var bi = 0; bi < 5; bi++) {
+  for (var bi = 0; bi < 3; bi++) {
     bots.push(createBot(bi));
   }
 
@@ -818,10 +914,12 @@
     bot.alive = true;
     bot.ragdollTimer = 0;
     bot.flashTimer = 0;
-    bot.fireTimer = 1.0 + Math.random() * 1.5;
     bot.burstLeft = 0;
     bot.burstTimer = 0;
     bot.burstPause = 0.8 + Math.random() * 1.2;
+    bot.strafeDir = Math.random() < 0.5 ? -1 : 1;
+    bot.strafeTimer = 1.5 + Math.random() * 2;
+    bot.jumpTimer = 1.0 + Math.random() * 3;
     bot.evadeCooldown = 0;
     bot.stuckTimer = 0;
     bot.healTimer = 3 + Math.random() * 3;
@@ -829,6 +927,7 @@
     bot.grappleActive = false;
     bot.grappleTime = 0;
     bot.sniperState = 0;
+    bot.sniperTimer = 0;
     bot.sniperCooldown = 1.5;
     if (bot.ropeMesh) bot.ropeMesh.visible = false;
     if (bot.teleMesh) bot.teleMesh.visible = false;
@@ -926,6 +1025,8 @@
     keys = Object.create(null);
     middleDragging = false;
     heldFiring = false;
+    mouseFiring = false;
+    touchFiring = false;
   }
 
   function tryRequestPointerLock() {
@@ -943,10 +1044,13 @@
   document.addEventListener('pointerlockchange', function () {
     isPointerLocked = (document.pointerLockElement === canvas);
     if (isPointerLocked) {
+      paused = false;
+      clearKeys();
       if (overlayEl) overlayEl.classList.add('hidden');
       applySettingsFromDOM();
-      setStatus('Grapple: LMB/RMB | Fire: F/E hold (Pulse) | Weapons: 1-5/Q/Wheel | Release: R/Space');
+      setStatus('Smart click: LMB grapple/fire - RMB hook - Hold F/E fire - 1-5/Q/Wheel weapons - Space boost - Esc pause');
     } else {
+      paused = true;
       releaseAllHooks();
       heldFiring = false;
       if (overlayEl) overlayEl.classList.remove('hidden');
@@ -956,20 +1060,30 @@
 
   document.addEventListener('pointerlockerror', function () {
     isPointerLocked = false;
+    paused = true;
+    if (overlayEl) overlayEl.classList.remove('hidden');
   });
 
   if (playBtn) {
     playBtn.addEventListener('click', function () {
       applySettingsFromDOM();
-      if (overlayEl) overlayEl.classList.add('hidden');
+      // Overlay hides only when pointerlockchange confirms the lock (see handler above)
       tryRequestPointerLock();
-      setStatus('Grapple: LMB/RMB | Fire: F/E hold (Pulse) | Weapons: 1-5/Q/Wheel | Release: R/Space');
+      setStatus('Smart click: LMB grapple/fire - RMB hook - Hold F/E fire - 1-5/Q/Wheel weapons - Space boost - Esc pause');
     });
   }
 
   function resetGame() {
     releaseAllHooks();
     heldFiring = false;
+    mouseFiring = false;
+    touchFiring = false;
+    touchMoveX = 0;
+    touchMoveY = 0;
+    if (touchStickKnobEl) touchStickKnobEl.style.transform = '';
+    pistolReloadLeft = 0;
+    fireCooldown = 0;
+    lastCentreHit = null;
     playerPos.set(0, PLAYER_HALF_H + 0.05, 16);
     velocity.set(0, 0, 0);
     yaw = 0;
@@ -997,14 +1111,7 @@
       pickups[j].respawnTimer = 0;
       pickups[j].mesh.visible = true;
     }
-    for (var k = rockets.length - 1; k >= 0; k--) {
-      scene.remove(rockets[k].mesh);
-    }
-    rockets.length = 0;
-    for (var m = enemyBolts.length - 1; m >= 0; m--) {
-      scene.remove(enemyBolts[m].mesh);
-    }
-    enemyBolts.length = 0;
+    resetPools();
 
     setStatus('Game reset! Click Play or canvas to grapple.');
     updateQuestHUD();
@@ -1026,23 +1133,18 @@
     if (sensRangeEl) {
       var sv = parseFloat(sensRangeEl.value);
       if (!isNaN(sv)) {
-        var mult;
-        if (sv > 6) { mult = (sv >= 50 ? sv / 100 : sv / 50); }
-        else { mult = sv; }
-        mult = Math.max(0.2, Math.min(3.5, mult));
+        var mult = Math.max(0.2, Math.min(3.5, sv));
         lookSens = LOOK_SENS_BASE * mult;
-        if (sensValEl) sensValEl.textContent = mult.toFixed(2);
+        setText(sensValEl, mult.toFixed(2));
       }
     }
     if (fovRangeEl) {
       var fv = parseFloat(fovRangeEl.value);
       if (!isNaN(fv)) {
-        var fov;
-        if (fv < 3) { fov = 78 * fv; } else { fov = fv; }
-        fov = Math.max(55, Math.min(120, fov));
+        var fov = Math.max(55, Math.min(120, fv));
         camera.fov = fov;
         camera.updateProjectionMatrix();
-        if (fovValEl) fovValEl.textContent = String(Math.round(fov));
+        setText(fovValEl, String(Math.round(fov)));
       }
     }
     if (qualityToggleEl) {
@@ -1054,13 +1156,26 @@
   if (sensRangeEl) sensRangeEl.addEventListener('input', applySettingsFromDOM);
   if (fovRangeEl) fovRangeEl.addEventListener('input', applySettingsFromDOM);
   if (qualityToggleEl) qualityToggleEl.addEventListener('change', applySettingsFromDOM);
+  if (easyControlsToggleEl) {
+    easyControlsToggleEl.addEventListener('change', function () {
+      try { updateCrosshairRange(); } catch (eEasy) {}
+    });
+  }
 
   // Raycast helper
   var raycaster = new THREE.Raycaster();
+  var centerNDC = new THREE.Vector2(0, 0);
   var tmpVecA = new THREE.Vector3();
   var tmpVecB = new THREE.Vector3();
   var tmpVecC = new THREE.Vector3();
   var tmpVecD = new THREE.Vector3();
+  var tmpAnchor = new THREE.Vector3();
+  var tmpMid = new THREE.Vector3();
+  var muzzleTmp = new THREE.Vector3();
+  var lookDirTmp = new THREE.Vector3();
+  var pelletDirTmp = new THREE.Vector3();
+  var endPtTmp = new THREE.Vector3();
+  var lastCentreHit = null;
 
   function getAimNDC(clientX, clientY) {
     if (isPointerLocked || clientX === undefined) {
@@ -1074,24 +1189,42 @@
     );
   }
 
-  function shootHook(hookIndex, clientX, clientY) {
-    if (playerBattery < HOOK_COST) {
-      setStatus('CHARGE LOW');
-      return;
-    }
-    var ndc = getAimNDC(clientX, clientY);
-    raycaster.setFromCamera(ndc, camera);
+  // First alive hit from the camera centre (shared by hooks, crosshair, smart click)
+  function centreHit() {
+    raycaster.setFromCamera(centerNDC, camera);
     var hits = raycaster.intersectObjects(grappleTargets, false);
-    if (!hits.length) return;
-
-    var hit = null;
     for (var i = 0; i < hits.length; i++) {
       var hObj = hits[i].object;
       if (hObj.userData && hObj.userData.botRef && !hObj.userData.botRef.alive) {
         continue;
       }
-      hit = hits[i];
-      break;
+      return hits[i];
+    }
+    return null;
+  }
+
+  function shootHook(hookIndex, clientX, clientY, preHit) {
+    if (playerBattery < HOOK_COST) {
+      setStatus('CHARGE LOW');
+      return;
+    }
+    var hit = preHit || null;
+    if (!hit) {
+      if (clientX !== undefined) {
+        var ndc = getAimNDC(clientX, clientY);
+        raycaster.setFromCamera(ndc, camera);
+        var hits = raycaster.intersectObjects(grappleTargets, false);
+        for (var i = 0; i < hits.length; i++) {
+          var hObj = hits[i].object;
+          if (hObj.userData && hObj.userData.botRef && !hObj.userData.botRef.alive) {
+            continue;
+          }
+          hit = hits[i];
+          break;
+        }
+      } else {
+        hit = centreHit();
+      }
     }
     if (!hit) return;
 
@@ -1112,11 +1245,46 @@
     if (hit.object.userData && hit.object.userData.botRef) {
       hook.attachedBot = hit.object.userData.botRef;
       hook.localOffset.copy(hit.point).sub(hook.attachedBot.pos);
+      hook.anchorMesh = hit.object;
+      try {
+        hit.object.updateWorldMatrix(true, false);
+        tmpAnchor.copy(hit.point);
+        hook.anchorLocal.copy(hit.object.worldToLocal(tmpAnchor));
+      } catch (eAnchor) {
+        hook.anchorLocal.copy(hook.localOffset);
+      }
     } else {
       hook.attachedBot = null;
+      hook.anchorMesh = null;
     }
     incrementStat('grapples', 1);
     updateHUD();
+  }
+
+  // Easy mode: grapple a world surface in range, otherwise fire. Legacy: always hook.
+  function smartClick(hookIndex, useTouch) {
+    if (isEasyControls()) {
+      var ch = centreHit();
+      lastCentreHit = ch;
+      if (ch && !(ch.object.userData && ch.object.userData.botRef) && playerPos.distanceTo(ch.point) <= MAX_HOOK_DIST) {
+        shootHook(hookIndex, undefined, undefined, ch);
+      } else {
+        if (useTouch) { touchFiring = true; } else { mouseFiring = true; }
+        fireWeapon();
+      }
+    } else {
+      shootHook(hookIndex);
+    }
+  }
+
+  function doJumpOrBoost() {
+    if (hooks[0].active || hooks[1].active) {
+      releaseAllHooks();
+      velocity.y = Math.max(velocity.y + HOOK_JUMP_BOOST, HOOK_JUMP_BOOST);
+    } else if (grounded) {
+      velocity.y = JUMP_SPEED;
+      grounded = false;
+    }
   }
 
   canvas.addEventListener('mousedown', function (e) {
@@ -1127,17 +1295,14 @@
       lastMouseY = e.clientY;
       return;
     }
-    if (!isPointerLocked && overlayEl && !overlayEl.classList.contains('hidden')) {
+    if (paused || !isPointerLocked) {
       tryRequestPointerLock();
       return;
     }
-    if (!isPointerLocked && canvas.requestPointerLock && e.button === 0) {
-      tryRequestPointerLock();
-    }
     if (e.button === 0) {
-      shootHook(0, e.clientX, e.clientY);
+      smartClick(0, false);
     } else if (e.button === 2) {
-      shootHook(1, e.clientX, e.clientY);
+      shootHook(1);
     }
   });
 
@@ -1145,6 +1310,7 @@
     if (e.button === 1) {
       middleDragging = false;
     } else if (e.button === 0) {
+      mouseFiring = false;
       releaseHook(0);
     } else if (e.button === 2) {
       releaseHook(1);
@@ -1169,9 +1335,9 @@
 
   // Weapon firing
   function getMuzzleWorldPos() {
-    tmpVecA.set(0.28, -0.2, -0.75);
-    tmpVecA.applyMatrix4(camera.matrixWorld);
-    return tmpVecA.clone();
+    muzzleTmp.set(0.28, -0.2, -0.75);
+    muzzleTmp.applyMatrix4(camera.matrixWorld);
+    return muzzleTmp;
   }
 
   function fireWeapon() {
@@ -1199,27 +1365,28 @@
     }
 
     var muzzle = getMuzzleWorldPos();
-    var lookDir = new THREE.Vector3();
+    var lookDir = lookDirTmp;
     camera.getWorldDirection(lookDir);
 
     if (currentWeapon === 'rpg') {
-      var rMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(0.22, 10, 8),
-        new THREE.MeshBasicMaterial({ color: 0xff4444 })
-      );
-      rMesh.position.copy(camera.position).addScaledVector(lookDir, 0.9);
-      scene.add(rMesh);
-      rockets.push({
-        mesh: rMesh,
-        pos: rMesh.position.clone(),
-        vel: lookDir.clone().multiplyScalar(38),
-        life: 3.5
+      var rMesh = poolAcquire(rocketPool, function () {
+        return new THREE.Mesh(rocketGeom, new THREE.MeshBasicMaterial({ color: 0xff4444 }));
       });
+      if (rMesh) {
+        rMesh.position.copy(camera.position).addScaledVector(lookDir, 0.9);
+        rockets.push({
+          mesh: rMesh,
+          pos: rMesh.position.clone(),
+          vel: lookDir.clone().multiplyScalar(38),
+          life: 3.5
+        });
+      }
     } else {
       var pellets = w.pellets || 1;
       var spread = w.spread || 0;
       for (var p = 0; p < pellets; p++) {
-        var dir = lookDir.clone();
+        var dir = pelletDirTmp;
+        dir.copy(lookDir);
         if (spread > 0) {
           dir.x += (Math.random() - 0.5) * spread;
           dir.y += (Math.random() - 0.5) * spread;
@@ -1228,13 +1395,14 @@
         }
         raycaster.set(camera.position, dir);
         var hits = raycaster.intersectObjects(grappleTargets, false);
-        var endPt = camera.position.clone().addScaledVector(dir, 90);
+        var endPt = endPtTmp;
+        endPt.copy(camera.position).addScaledVector(dir, 90);
         for (var hi = 0; hi < hits.length; hi++) {
           var obj = hits[hi].object;
           if (obj.userData && obj.userData.botRef) {
             if (!obj.userData.botRef.alive) continue;
             lastKillWeapon = currentWeapon;
-            lastKillDist = camera.position.distanceTo(obj.userData.botRef.pos);
+            lastKillDist = camera.position.distanceTo(hits[hi].point);
             damageBot(obj.userData.botRef, w.damage, dir, w.knockback);
             endPt.copy(hits[hi].point);
             break;
@@ -1268,16 +1436,10 @@
     }
     keys[k] = true;
 
-    if (e.repeat && k !== 'f' && k !== 'e' && k !== 'shift') return;
+    if (paused) return;
 
     if (k === ' ') {
-      if (hooks[0].active || hooks[1].active) {
-        releaseAllHooks();
-        velocity.y = Math.max(velocity.y + HOOK_JUMP_BOOST, HOOK_JUMP_BOOST);
-      } else if (grounded) {
-        velocity.y = JUMP_SPEED;
-        grounded = false;
-      }
+      doJumpOrBoost();
     } else if (k === 'r') {
       releaseAllHooks();
     } else if (k === 'f' || k === 'e' || k === 'shift') {
@@ -1285,7 +1447,11 @@
       fireWeapon();
     } else if (k === 'q') {
       if (prevWeapon && ownedWeapons[prevWeapon] && prevWeapon !== currentWeapon) {
-        equipWeapon(prevWeapon);
+        if (!WEAPONS[prevWeapon].infinite && ammoStore[prevWeapon] <= 0) {
+          setStatus(WEAPONS[prevWeapon].name + ' empty - previous weapon skipped');
+        } else {
+          equipWeapon(prevWeapon);
+        }
       }
     } else if (k >= '1' && k <= '5') {
       var target = WEAPON_ORDER[parseInt(k, 10) - 1];
@@ -1313,6 +1479,121 @@
     if (e.deltaY > 0) { cycleWeapon(1); }
     else if (e.deltaY < 0) { cycleWeapon(-1); }
   }, { passive: true });
+
+  // --- Touch controls (guarded; desktop unaffected) ---
+  document.addEventListener('touchstart', function () {
+    if (document.body && document.body.classList) {
+      try { document.body.classList.add('touch-ui'); } catch (eTouchUi) {}
+    }
+  }, { passive: true });
+
+  var stickPointerId = null;
+  function stickHandle(e) {
+    if (!touchStickEl) return;
+    var rect = touchStickEl.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    var cx = rect.left + rect.width * 0.5;
+    var cy = rect.top + rect.height * 0.5;
+    var dx = e.clientX - cx;
+    var dy = e.clientY - cy;
+    var r = Math.max(10, rect.width * 0.5 - 10);
+    var len = Math.sqrt(dx * dx + dy * dy);
+    if (len > r) { dx = dx / len * r; dy = dy / len * r; }
+    touchMoveX = dx / r;
+    touchMoveY = dy / r;
+    if (touchStickKnobEl) {
+      touchStickKnobEl.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+    }
+  }
+  function stickRelease() {
+    stickPointerId = null;
+    touchMoveX = 0;
+    touchMoveY = 0;
+    if (touchStickKnobEl) touchStickKnobEl.style.transform = '';
+  }
+  if (touchStickEl) {
+    touchStickEl.addEventListener('pointerdown', function (e) {
+      stickPointerId = e.pointerId;
+      try { touchStickEl.setPointerCapture(e.pointerId); } catch (eCap) {}
+      stickHandle(e);
+      e.preventDefault();
+    });
+    touchStickEl.addEventListener('pointermove', function (e) {
+      if (e.pointerId === stickPointerId) stickHandle(e);
+    });
+    touchStickEl.addEventListener('pointerup', function (e) {
+      if (e.pointerId === stickPointerId) stickRelease();
+    });
+    touchStickEl.addEventListener('pointercancel', function (e) {
+      if (e.pointerId === stickPointerId) stickRelease();
+    });
+  }
+
+  var canvasTouchId = null;
+  var lastCanvasTouchX = 0;
+  var lastCanvasTouchY = 0;
+  canvas.addEventListener('touchstart', function (e) {
+    if (e.touches.length === 1) {
+      canvasTouchId = e.touches[0].identifier;
+      lastCanvasTouchX = e.touches[0].clientX;
+      lastCanvasTouchY = e.touches[0].clientY;
+    }
+    if (!isPointerLocked) e.preventDefault();
+  }, { passive: false });
+  canvas.addEventListener('touchmove', function (e) {
+    for (var ti = 0; ti < e.touches.length; ti++) {
+      var tch = e.touches[ti];
+      if (tch.identifier === canvasTouchId) {
+        var tdx = tch.clientX - lastCanvasTouchX;
+        var tdy = tch.clientY - lastCanvasTouchY;
+        lastCanvasTouchX = tch.clientX;
+        lastCanvasTouchY = tch.clientY;
+        if (!paused) {
+          yaw -= tdx * lookSens * 2.2;
+          pitch -= tdy * lookSens * 2.2;
+          pitch = Math.max(-Math.PI * 0.48, Math.min(Math.PI * 0.48, pitch));
+        }
+      }
+    }
+    if (!isPointerLocked) e.preventDefault();
+  }, { passive: false });
+  function canvasTouchEnd(e) {
+    for (var ti2 = 0; ti2 < e.changedTouches.length; ti2++) {
+      if (e.changedTouches[ti2].identifier === canvasTouchId) canvasTouchId = null;
+    }
+  }
+  canvas.addEventListener('touchend', canvasTouchEnd);
+  canvas.addEventListener('touchcancel', canvasTouchEnd);
+
+  try {
+    var touchBtns = document.querySelectorAll('.touch-btn');
+    for (var tbi = 0; tbi < touchBtns.length; tbi++) {
+      (function (btn) {
+        var kind = btn.getAttribute ? btn.getAttribute('data-touch') : null;
+        btn.addEventListener('touchstart', function (e) {
+          e.preventDefault();
+          if (paused) return;
+          if (kind === 'grapple') {
+            smartClick(0, true);
+          } else if (kind === 'fire') {
+            touchFiring = true;
+            fireWeapon();
+          } else if (kind === 'jump') {
+            doJumpOrBoost();
+          }
+        }, { passive: false });
+        btn.addEventListener('touchend', function (e) {
+          e.preventDefault();
+          if (kind === 'grapple') {
+            releaseHook(0);
+            touchFiring = false;
+          } else if (kind === 'fire') {
+            touchFiring = false;
+          }
+        }, { passive: false });
+      })(touchBtns[tbi]);
+    }
+  } catch (eBtns) { /* touch buttons are cosmetic on desktop */ }
 
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) { releaseAllHooks(); clearKeys(); }
@@ -1385,6 +1666,19 @@
     return false;
   }
 
+  var losRaycaster = new THREE.Raycaster();
+  var losDirTmp = new THREE.Vector3();
+  function hasLOS(from, to) {
+    losDirTmp.subVectors(to, from);
+    var d = losDirTmp.length();
+    if (d < 0.05) return true;
+    losDirTmp.divideScalar(d);
+    losRaycaster.set(from, losDirTmp);
+    losRaycaster.far = d - 0.05;
+    var hits = losRaycaster.intersectObjects(colliderMeshes, false);
+    return !hits.length;
+  }
+
   function explodeRocket(pos) {
     var w = WEAPONS.rpg;
     spawnExplosion(pos, 0xff5522, w.splashRadius);
@@ -1395,7 +1689,7 @@
       var bot = bots[i];
       if (!bot.alive) continue;
       var dist = bot.pos.distanceTo(pos);
-      if (dist < w.splashRadius) {
+      if (dist < w.splashRadius && hasLOS(pos, bot.pos)) {
         var falloff = 1 - dist / w.splashRadius;
         var dir = new THREE.Vector3().subVectors(bot.pos, pos);
         if (dir.lengthSq() < 0.001) dir.set(0, 1, 0);
@@ -1407,7 +1701,7 @@
 
     // Rocket-jump knockback for player (a real self-hit counts for the quest)
     var pDist = playerPos.distanceTo(pos);
-    if (pDist < w.splashRadius) {
+    if (pDist < w.splashRadius && hasLOS(pos, playerPos)) {
       var pFalloff = 1 - pDist / w.splashRadius;
       var pDir = new THREE.Vector3().subVectors(playerPos, pos);
       if (pDir.lengthSq() < 0.001) pDir.set(0, 1, 0);
@@ -1430,22 +1724,21 @@
   }
 
   function updateHUD() {
-    if (hudHealthEl) hudHealthEl.textContent = String(Math.max(0, Math.ceil(playerHealth)));
+    setText(hudHealthEl, String(Math.max(0, Math.ceil(playerHealth))));
     if (healthFillEl) healthFillEl.style.width = Math.max(0, Math.min(100, playerHealth)) + '%';
     if (batteryFillEl) batteryFillEl.style.width = Math.max(0, Math.min(100, playerBattery)) + '%';
     if (damageVignetteEl && damageVignetteEl.classList) {
       try { damageVignetteEl.classList.toggle('low', playerHealth <= 30); } catch (e2) {}
     }
-    if (hudScoreEl) hudScoreEl.textContent = String(score);
+    setText(hudScoreEl, String(score));
     if (hudWeaponEl) {
       var w = WEAPONS[currentWeapon];
-      hudWeaponEl.textContent = reloadTimer > 0
+      setText(hudWeaponEl, reloadTimer > 0
         ? w.name + ' (Reload)'
-        : w.name + ' (' + (w.infinite ? weaponAmmo : weaponAmmo) + ')';
+        : w.name + ' (' + weaponAmmo + ')');
     }
     if (hudSpeedEl) {
-      var spd = velocity.length();
-      hudSpeedEl.textContent = spd.toFixed(1) + ' m/s';
+      setText(hudSpeedEl, velocity.length().toFixed(1) + ' m/s');
     }
     if (leftHookDot) {
       if (hooks[0].active) leftHookDot.classList.add('active');
@@ -1455,53 +1748,46 @@
       if (hooks[1].active) rightHookDot.classList.add('active');
       else rightHookDot.classList.remove('active');
     }
-    // Weapon slots (designer contract, guarded)
-    try {
-      var slots = null;
-      if (weaponSlotsEl && weaponSlotsEl.querySelectorAll) {
-        slots = weaponSlotsEl.querySelectorAll('.weapon-slot');
-      } else if (document.querySelectorAll) {
-        slots = document.querySelectorAll('#weaponSlots .weapon-slot');
+    // Weapon slots: cached at init, single ammo branch, dirty-checked text
+    for (var si = 0; si < cachedWeaponSlots.length; si++) {
+      var slot = cachedWeaponSlots[si];
+      var wt = slot.weapon;
+      if (slot.el && slot.el.classList) {
+        if (wt === currentWeapon) slot.el.classList.add('active');
+        else slot.el.classList.remove('active');
       }
-      if (slots) {
-        for (var si = 0; si < slots.length; si++) {
-          var slot = slots[si];
-          var wt = slot.getAttribute ? slot.getAttribute('data-weapon') : null;
-          if (slot.classList) {
-            if (wt === currentWeapon) slot.classList.add('active');
-            else slot.classList.remove('active');
-          }
-          var ammoEl = slot.querySelector ? slot.querySelector('.slot-ammo') : null;
-          if (ammoEl && wt && WEAPONS[wt]) {
-            if (!ownedWeapons[wt]) {
-              ammoEl.textContent = '-';
-            } else if (WEAPONS[wt].infinite) {
-              ammoEl.textContent = (wt === currentWeapon ? weaponAmmo : ammoStore[wt]);
-            } else {
-              ammoEl.textContent = (wt === currentWeapon ? weaponAmmo : ammoStore[wt]);
-            }
-          }
-        }
+      if (slot.ammoEl && wt && WEAPONS[wt]) {
+        setText(slot.ammoEl, !ownedWeapons[wt] ? '-' : String(wt === currentWeapon ? weaponAmmo : ammoStore[wt]));
       }
-    } catch (e3) { /* slots are cosmetic */ }
+    }
     updateQuestHUD();
   }
 
   function updateCrosshairRange() {
-    if (!crosshairEl) return;
-    raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-    var hits = raycaster.intersectObjects(grappleTargets, false);
+    var hit = centreHit();
+    lastCentreHit = hit;
     var inRange = false;
-    for (var i = 0; i < hits.length; i++) {
-      var obj = hits[i].object;
-      if (obj.userData && obj.userData.botRef && !obj.userData.botRef.alive) continue;
-      if (playerPos.distanceTo(hits[i].point) <= MAX_HOOK_DIST) {
-        inRange = true;
-      }
-      break;
+    var isBot = false;
+    if (hit) {
+      var bRef = hit.object.userData && hit.object.userData.botRef;
+      isBot = !!bRef;
+      inRange = playerPos.distanceTo(hit.point) <= MAX_HOOK_DIST;
     }
-    if (inRange) crosshairEl.classList.add('in-range');
-    else crosshairEl.classList.remove('in-range');
+    if (crosshairEl && crosshairEl.classList) {
+      if (inRange) crosshairEl.classList.add('in-range');
+      else crosshairEl.classList.remove('in-range');
+      if (isBot) crosshairEl.classList.add('target-bot');
+      else crosshairEl.classList.remove('target-bot');
+    }
+    var hintTxt;
+    if (!isEasyControls()) {
+      hintTxt = 'Hold LMB/RMB grapple · F fire';
+    } else if (hit && !isBot && inRange) {
+      hintTxt = 'Hold LMB — grappling · RMB second hook';
+    } else {
+      hintTxt = 'LMB fire · RMB grapple';
+    }
+    setText(controlHintEl, hintTxt);
   }
 
   function updateHookVisual(hook, sideSign) {
@@ -1515,7 +1801,7 @@
 
     hook.ropeMesh.position.copy(tmpVecA).addScaledVector(tmpVecB, 0.5);
     hook.ropeMesh.scale.set(1, len, 1);
-    hook.ropeMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tmpVecB.normalize());
+    hook.ropeMesh.quaternion.setFromUnitVectors(beamUp, tmpVecB.normalize());
     hook.tipMesh.position.copy(hook.anchor);
   }
 
@@ -1569,8 +1855,13 @@
 
   // --- Bot combat helpers ---
 
-  function botMuzzle(bot) {
-    var m = bot.pos.clone();
+  var muzzleScratch = new THREE.Vector3();
+  var botAimTmp = new THREE.Vector3();
+  var botPelletDirTmp = new THREE.Vector3();
+
+  function botMuzzle(bot, out) {
+    var m = out || muzzleScratch;
+    m.copy(bot.pos);
     m.y += 0.45 * bot.classScale;
     return m;
   }
@@ -1580,27 +1871,28 @@
     var muzzle = botMuzzle(bot);
     var dist = bot.pos.distanceTo(playerPos);
     var leadTime = dist / cls.boltSpeed * 0.75;
-    var aim = playerPos.clone().addScaledVector(velocity, leadTime);
-    aim.y += 0.15;
-    var baseDir = aim.sub(muzzle).normalize();
+    botAimTmp.copy(playerPos).addScaledVector(velocity, leadTime);
+    botAimTmp.y += 0.15;
+    var baseDir = botAimTmp.sub(muzzle).normalize();
     var pellets = cls.pellets || 1;
     for (var pp = 0; pp < pellets; pp++) {
-      var dir = baseDir.clone();
+      var dir = botPelletDirTmp;
+      dir.copy(baseDir);
       var spreadAmt = cls.spread + dist * 0.0015;
       dir.x += (Math.random() - 0.5) * spreadAmt * 2;
       dir.y += (Math.random() - 0.5) * spreadAmt;
       dir.z += (Math.random() - 0.5) * spreadAmt * 2;
       dir.normalize();
-      var boltMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(0.16, 8, 6),
-        new THREE.MeshBasicMaterial({ color: cls.color })
-      );
+      var boltMesh = poolAcquire(boltPool, function () {
+        return new THREE.Mesh(boltGeom, new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      });
+      if (!boltMesh) continue;
+      boltMesh.material.color.setHex(cls.color);
       boltMesh.position.copy(muzzle);
-      scene.add(boltMesh);
       enemyBolts.push({
         mesh: boltMesh,
-        pos: muzzle.clone(),
-        vel: dir.multiplyScalar(cls.boltSpeed),
+        pos: boltMesh.position.clone(),
+        vel: dir.clone().multiplyScalar(cls.boltSpeed),
         life: 2.5,
         damage: cls.boltDamage
       });
@@ -1609,13 +1901,11 @@
 
   function fireSniperShot(bot) {
     var muzzle = botMuzzle(bot);
-    var target = bot.sniperTarget.clone();
+    var target = bot.sniperTarget;
     spawnTracer(muzzle, target, 0xc084fc, 0.05, 0.3);
     var d = pointSegmentDistance(playerPos, muzzle, target);
     if (d < 1.2) {
-      damagePlayer(22);
-    } else {
-      spawnTracer(muzzle, playerPos.clone(), 0xff6688, 0.02, 0.18);
+      damagePlayer(bot.cls.boltDamage);
     }
   }
 
@@ -1625,10 +1915,12 @@
     for (var i = 0; i < bots.length; i++) {
       var other = bots[i];
       if (other === bot || !other.alive) continue;
+      if (bot.pos.distanceTo(other.pos) > 14) continue;
       var missing = other.maxHp - other.hp;
       if (missing > bestMissing) { bestMissing = missing; best = other; }
     }
     if (!best) return;
+    if (!hasLOS(botMuzzle(bot), best.pos)) return;
     var healed = Math.min(20, bestMissing);
     best.hp = Math.min(best.maxHp, best.hp + healed);
     var from = bot.pos.clone(); from.y += 0.6;
@@ -1644,8 +1936,8 @@
       var a = BOT_GRAPPLE_ANCHORS[i];
       var d = bot.pos.distanceTo(a);
       if (d < 7 || d > 27) continue;
-      // Prefer anchors roughly on the way to / above the player fight
-      var scoreD = d + bot.pos.distanceTo(playerPos) * 0.15;
+      // Prefer anchors closest to the player (keeps the unit in the fight)
+      var scoreD = a.distanceTo(playerPos);
       if (scoreD < bestScore) { bestScore = scoreD; best = a; }
     }
     return best;
@@ -1661,20 +1953,28 @@
     lastTime = now;
     if (dt <= 0) return;
 
+    // Paused while the overlay is visible (Esc / pre-play): render only, no simulation
+    paused = overlayEl ? !overlayEl.classList.contains('hidden') : false;
+    if (paused) {
+      renderer.render(scene, camera);
+      return;
+    }
+
     // Weapon timers
     if (fireCooldown > 0) fireCooldown = Math.max(0, fireCooldown - dt);
     if (reloadTimer > 0) {
       reloadTimer -= dt;
       if (reloadTimer <= 0) {
         reloadTimer = 0;
+        pistolReloadLeft = 0;
         weaponAmmo = WEAPONS[currentWeapon].maxAmmo;
         ammoStore[currentWeapon] = weaponAmmo;
         setStatus('Ready!');
         updateHUD();
       }
     }
-    // Pulse (and any held fire key) auto-fires while held
-    if (heldFiring && WEAPONS[currentWeapon] && WEAPONS[currentWeapon].auto) {
+    // Hold-to-fire for ALL weapons while mouse / fire key / touch fire is held (cooldown gates)
+    if (heldFiring || mouseFiring || touchFiring) {
       fireWeapon();
     }
 
@@ -1712,6 +2012,11 @@
     if (keys.s || keys.arrowdown) { moveX -= fwdX; moveZ -= fwdZ; }
     if (keys.d) { moveX += rightX; moveZ += rightZ; }
     if (keys.a) { moveX -= rightX; moveZ -= rightZ; }
+    // Touch stick blends in here (up on stick = forward), normalized below with keys
+    if (touchMoveX !== 0 || touchMoveY !== 0) {
+      moveX += -fwdX * touchMoveY + rightX * touchMoveX;
+      moveZ += -fwdZ * touchMoveY + rightZ * touchMoveX;
+    }
 
     var moveLen = Math.sqrt(moveX * moveX + moveZ * moveZ);
     if (moveLen > 0) {
@@ -1736,7 +2041,17 @@
           releaseHook(hi);
           continue;
         }
-        h.anchor.copy(h.attachedBot.pos).add(h.localOffset);
+        if (h.anchorMesh) {
+          try {
+            h.anchorMesh.updateWorldMatrix(true, false);
+            tmpAnchor.copy(h.anchorLocal);
+            h.anchor.copy(h.anchorMesh.localToWorld(tmpAnchor));
+          } catch (eAnchor2) {
+            h.anchor.copy(h.attachedBot.pos).add(h.localOffset);
+          }
+        } else {
+          h.anchor.copy(h.attachedBot.pos).add(h.localOffset);
+        }
       }
 
       tmpVecA.subVectors(h.anchor, playerPos);
@@ -1833,30 +2148,26 @@
       var nextPos = rk.pos.clone().addScaledVector(rk.vel, dt);
       var hitSomething = false;
 
-      // Check bot hit
+      // Check bot hit (radius scales with class size)
       for (var bi2 = 0; bi2 < bots.length; bi2++) {
-        if (bots[bi2].alive && bots[bi2].pos.distanceTo(nextPos) < 1.35) {
+        if (bots[bi2].alive && bots[bi2].pos.distanceTo(nextPos) < 1.35 * bots[bi2].classScale) {
           hitSomething = true;
           break;
         }
       }
-      // Check floor/colliders
+      // Check floor/colliders along the travelled segment (prev -> next samples)
       if (!hitSomething && nextPos.y <= 0.2) hitSomething = true;
       if (!hitSomething) {
-        for (var ci = 0; ci < colliders.length; ci++) {
-          var c = colliders[ci];
-          if (nextPos.x >= c.minX && nextPos.x <= c.maxX &&
-              nextPos.y >= c.minY && nextPos.y <= c.maxY &&
-              nextPos.z >= c.minZ && nextPos.z <= c.maxZ) {
-            hitSomething = true;
-            break;
-          }
+        var segSamples = [0.25, 0.5, 0.75, 1];
+        for (var si2 = 0; si2 < segSamples.length && !hitSomething; si2++) {
+          tmpMid.lerpVectors(rk.pos, nextPos, segSamples[si2]);
+          if (pointInAnyCollider(tmpMid)) hitSomething = true;
         }
       }
 
       if (hitSomething || rk.life <= 0) {
         explodeRocket(nextPos);
-        scene.remove(rk.mesh);
+        poolRelease(rocketPool, rk.mesh);
         rockets.splice(ri, 1);
       } else {
         rk.pos.copy(nextPos);
@@ -2049,10 +2360,12 @@
         } else {
           bot.sniperCooldown -= dt;
           if (bot.sniperCooldown <= 0 && flatDist < 38 && flatDist > 4) {
-            bot.sniperState = 1;
-            bot.sniperTimer = 0.5;
             bot.sniperTarget.copy(playerPos).addScaledVector(velocity, 0.5 * 0.85);
             bot.sniperTarget.y += 0.1;
+            if (hasLOS(botMuzzle(bot), bot.sniperTarget)) {
+              bot.sniperState = 1;
+              bot.sniperTimer = 0.5;
+            }
           }
         }
       } else {
@@ -2076,8 +2389,13 @@
             }
           }
         } else if (flatDist < 36) {
-          bot.burstLeft = cls.burst;
-          bot.burstTimer = 0;
+          // Only start a burst with line-of-sight to the predicted aim point
+          botAimTmp.copy(playerPos).addScaledVector(velocity, flatDist / cls.boltSpeed * 0.75);
+          botAimTmp.y += 0.15;
+          if (hasLOS(botMuzzle(bot), botAimTmp)) {
+            bot.burstLeft = cls.burst;
+            bot.burstTimer = 0;
+          }
         }
       }
     }
@@ -2091,12 +2409,12 @@
 
       if (eb.pos.distanceTo(playerPos) < 0.95) {
         damagePlayer(eb.damage || 8);
-        scene.remove(eb.mesh);
+        poolRelease(boltPool, eb.mesh);
         enemyBolts.splice(ebi, 1);
         continue;
       }
       if (eb.life <= 0 || eb.pos.y <= 0.2 || Math.abs(eb.pos.x) > ARENA_HALF + 0.5 || Math.abs(eb.pos.z) > ARENA_HALF + 0.5 || pointInAnyCollider(eb.pos)) {
-        scene.remove(eb.mesh);
+        poolRelease(boltPool, eb.mesh);
         enemyBolts.splice(ebi, 1);
       }
     }
@@ -2106,9 +2424,7 @@
       var fx = fxList[fi];
       fx.life -= dt;
       if (fx.life <= 0) {
-        scene.remove(fx.mesh);
-        fx.mesh.geometry.dispose();
-        fx.mesh.material.dispose();
+        releaseFxEntry(fx);
         fxList.splice(fi, 1);
       } else {
         var t = 1 - fx.life / fx.maxLife;
@@ -2147,8 +2463,11 @@
     }
     if (vignetteAmt > 0) vignetteAmt = Math.max(0, vignetteAmt - dt * 0.55);
     if (damageVignetteEl) {
-      var op = Math.max(vignetteAmt, playerHealth <= 30 ? 0.28 : 0);
-      damageVignetteEl.style.opacity = op.toFixed(2);
+      var opStr = Math.max(vignetteAmt, playerHealth <= 30 ? 0.28 : 0).toFixed(2);
+      if (opStr !== lastVignetteStr) {
+        damageVignetteEl.style.opacity = opStr;
+        lastVignetteStr = opStr;
+      }
     }
   }
 

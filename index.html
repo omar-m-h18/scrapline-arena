@@ -57,6 +57,8 @@
         <span class="hook-dot right"></span>
       </div>
 
+      <div id="controlHint" aria-live="polite">Hold LMB/RMB to grapple · LMB fires when no target in range</div>
+
       <div id="hud">
         <div class="hud-group hud-left vitals-panel">
           <div class="vital-row">
@@ -119,21 +121,29 @@
         </div>
       </div>
 
+      <div id="touchControls" aria-label="Touch controls">
+        <div id="touchStick" aria-hidden="true"><div id="touchStickKnob"></div></div>
+        <div class="touch-actions">
+          <button class="touch-btn" data-touch="grapple">GRAPPLE</button>
+          <button class="touch-btn" data-touch="fire">FIRE</button>
+          <button class="touch-btn" data-touch="jump">JUMP</button>
+        </div>
+      </div>
+
       <div id="overlay">
         <div class="overlay-card">
           <p class="overlay-kicker">Robot Arena // Unit Combat</p>
           <h2>SCRAPLINE ARENA</h2>
           <p class="overlay-sub">Pilot a combat chassis. Grapple, boost and scrap rival units to complete contracts.</p>
           <ul class="controls-list">
-            <li><kbd>WASD</kbd><span>Move</span></li>
-            <li class="control-wide"><kbd class="key-mouse">Mouse</kbd><span>Look (click Play for pointer lock)</span></li>
-            <li><kbd class="key-left">LMB</kbd><span>Left Grapple</span></li>
-            <li><kbd class="key-right">RMB</kbd><span>Right Grapple</span></li>
-            <li><kbd>F</kbd><kbd>E</kbd><kbd>Shift</kbd><span>Fire (hold)</span></li>
-            <li><kbd>1–5</kbd><kbd>Wheel</kbd><span>Switch Weapon</span></li>
-            <li><kbd>Space</kbd><span>Jump / Hook-Boost</span></li>
-            <li><kbd>R</kbd><span>Release Hooks</span></li>
-            <li><kbd>Esc</kbd><span>Pause</span></li>
+            <li><span class="control-name">Move</span><span class="control-keys"><kbd>WASD</kbd></span></li>
+            <li><span class="control-name">Look</span><span class="control-keys"><kbd class="key-mouse">Mouse</kbd><span class="control-note">— click Play</span></span></li>
+            <li><span class="control-name">Grapple</span><span class="control-keys"><span class="control-note">Hold</span><kbd class="key-left">LMB</kbd><span class="control-note">/</span><kbd class="key-right">RMB</kbd><span class="control-note">— or right mouse</span></span></li>
+            <li><span class="control-name">Fire</span><span class="control-keys"><kbd>LMB</kbd><span class="control-note">when nothing in grapple range</span><span class="control-note">/</span><span class="control-note">hold</span><kbd>F</kbd></span></li>
+            <li><span class="control-name">Jump</span><span class="control-keys"><kbd>Space</kbd></span></li>
+            <li><span class="control-name">Switch</span><span class="control-keys"><span class="control-note">Wheel or</span><kbd>1–5</kbd></span></li>
+            <li><span class="control-name">Release</span><span class="control-keys"><kbd>R</kbd><span class="control-note">/</span><kbd>Space</kbd></span></li>
+            <li><span class="control-name">Pause</span><span class="control-keys"><kbd>Esc</kbd></span></li>
           </ul>
           <div class="settings-group">
             <h3 class="settings-heading">Settings</h3>
@@ -148,6 +158,7 @@
               <span id="fovVal" class="setting-val">78°</span>
             </div>
             <label class="setting-check"><input type="checkbox" id="qualityToggle" checked> High quality (shadows)</label>
+            <label class="setting-check"><input type="checkbox" id="easyControlsToggle" checked> Easy controls — smart click (fires when no grapple in range)</label>
           </div>
           <button id="playBtn" class="btn">Click to Play</button>
           <p class="overlay-foot">No pilots. No crews. Just chassis, charge and scrap.</p>
