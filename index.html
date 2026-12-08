@@ -170,8 +170,11 @@
               <input type="range" id="fovRange" min="60" max="100" step="1" value="78">
               <span id="fovVal" class="setting-val">78°</span>
             </div>
+            <label class="setting-check">Graphics quality <select id="qualitySelect"><option value="auto" selected>Auto (recommended)</option><option value="high">High</option><option value="balanced">Balanced</option><option value="low">Low</option></select></label>
+            <span id="qualityStatus"></span>
             <label class="setting-check"><input type="checkbox" id="qualityToggle" checked> High quality (shadows)</label>
             <label class="setting-check"><input type="checkbox" id="easyControlsToggle" checked> Easy controls — smart click (fires when no grapple in range)</label>
+            <p class="settings-note">Low-end devices: Auto recommended — may adjust resolution/shadows live.</p>
           </div>
           <button id="playBtn" class="btn">Click to Play</button>
           <p class="overlay-foot">No pilots. No crews. Just chassis, charge and scrap.</p>

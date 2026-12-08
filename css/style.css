@@ -865,6 +865,44 @@ canvas { display: block; }
 
 .setting-check + .setting-check { margin-top: 0.55rem; }
 
+#qualitySelect {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-main);
+  background: rgba(7, 11, 17, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  padding: 0.35rem 0.6rem;
+  cursor: pointer;
+  color-scheme: dark;
+}
+
+#qualitySelect:focus-visible {
+  outline: 2px solid var(--hook-left);
+  outline-offset: 2px;
+}
+
+#qualityStatus {
+  display: block;
+  margin-top: 0.4rem;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+}
+
+#qualityStatus:empty { display: none; }
+
+#qualityStatus + .setting-check { margin-top: 0.55rem; }
+
+.settings-note {
+  margin: 0.7rem 0 0;
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
 #playBtn {
   width: 100%;
   padding: 0.85rem 1.5rem;

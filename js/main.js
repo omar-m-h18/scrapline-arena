@@ -39,6 +39,8 @@
   var fovRangeEl = document.getElementById('fovRange');
   var fovValEl = document.getElementById('fovVal');
   var qualityToggleEl = document.getElementById('qualityToggle');
+  var qualitySelectEl = document.getElementById('qualitySelect');
+  var qualityStatusEl = document.getElementById('qualityStatus');
   var easyControlsToggleEl = document.getElementById('easyControlsToggle');
   var controlHintEl = document.getElementById('controlHint');
   var touchControlsEl = document.getElementById('touchControls');
@@ -167,6 +169,26 @@
   var PLAYER_HALF_H = 0.9;
   var EYE_OFFSET = 0.65;
   var HOOK_COST = 12; // grapple battery cost per shot
+
+  // --- Adaptive quality tiers (low-end performance) ---
+  var QUALITY_STORAGE_KEY = 'scraplineQuality.v1';
+  var QUALITY_TIERS = {
+    high: { pixelRatioCap: 1.5, shadows: true, botPartsCastShadow: true, fogFar: 110, crosshairRate: 0.08, minimapRate: 0.10, label: 'High' },
+    balanced: { pixelRatioCap: 1.25, shadows: true, botPartsCastShadow: false, fogFar: 90, crosshairRate: 0.12, minimapRate: 0.15, label: 'Balanced' },
+    low: { pixelRatioCap: 1.0, shadows: false, botPartsCastShadow: false, fogFar: 70, crosshairRate: 0.20, minimapRate: 0.25, label: 'Low' },
+    low075: { pixelRatioCap: 0.75, shadows: false, botPartsCastShadow: false, fogFar: 70, crosshairRate: 0.20, minimapRate: 0.25, label: 'Low emergency' }
+  };
+  var QUALITY_LADDER = ['high', 'balanced', 'low', 'low075'];
+  var currentTier = 'high';
+  var qualityMode = 'auto'; // 'auto' | 'high' | 'balanced' | 'low' (from #qualitySelect)
+  var detectedTier = 'high';
+  var crosshairRate = 0.08;
+  var minimapRate = 0.10;
+  var botPartMeshes = [];
+  var govEmaMs = 16.7;
+  var govAccum = 0;
+  var govUpVotes = 0;
+  var lastGovStepAt = 0;
 
   // Arena geometry & colliders
   var colliders = [];
@@ -957,6 +979,7 @@
     for (var i = 0; i < parts.length; i++) {
       parts[i].mesh.userData.botRef = bot;
       parts[i].mesh.castShadow = true;
+      botPartMeshes.push(parts[i].mesh);
       parts[i].mesh.receiveShadow = true;
       group.add(parts[i].mesh);
       grappleTargets.push(parts[i].mesh);
@@ -1286,10 +1309,10 @@
         setText(fovValEl, String(Math.round(fov)));
       }
     }
-    if (qualityToggleEl) {
-      // Toggling light.castShadow only: flipping renderer.shadowMap.enabled at
-      // runtime requires recompiling every material, so the light switch is the cheap path.
-      dirLight.castShadow = !!qualityToggleEl.checked;
+    if (qualityToggleEl && qualityMode === 'auto' && typeof applyTier === 'function') {
+      // Auto mode: checkbox is a shadows-allowed preference, re-apply tier to honor it.
+      // Manual tiers: the select is the source of truth and the checkbox is ignored.
+      applyTier(currentTier, 'toggle');
     }
   }
   if (sensRangeEl) sensRangeEl.addEventListener('input', applySettingsFromDOM);
@@ -2144,6 +2167,129 @@
     return best;
   }
 
+  // --- Adaptive quality (tiers, detection, governor) ---
+  function persistQuality() {
+    try {
+      if (window.localStorage) {
+        window.localStorage.setItem(QUALITY_STORAGE_KEY, JSON.stringify({ mode: qualityMode, resolved: currentTier }));
+      }
+    } catch (ePersistQ) { /* cosmetic */ }
+  }
+
+  function resetGovernor() {
+    govEmaMs = 16.7;
+    govAccum = 0;
+    govUpVotes = 0;
+    try { lastGovStepAt = performance.now(); } catch (eGovNow) { lastGovStepAt = 0; }
+  }
+
+  function qualityAutoCapIndex() {
+    var capIdx = QUALITY_LADDER.indexOf(detectedTier);
+    if (capIdx < 0) capIdx = 0;
+    if (qualityToggleEl && !qualityToggleEl.checked) {
+      capIdx = Math.max(capIdx, QUALITY_LADDER.indexOf('balanced'));
+    }
+    return capIdx;
+  }
+
+  function applyTier(tierName, reason) {
+    var def = QUALITY_TIERS[tierName] || QUALITY_TIERS.high;
+    if (!QUALITY_TIERS[tierName]) tierName = 'high';
+    currentTier = tierName;
+    var scale = Math.min(window.devicePixelRatio || 1, def.pixelRatioCap);
+    renderer.setPixelRatio(scale);
+    var shadowsOn = def.shadows;
+    if (qualityMode === 'auto' && qualityToggleEl && !qualityToggleEl.checked) shadowsOn = false;
+    dirLight.castShadow = shadowsOn;
+    if (scene.fog) scene.fog.far = def.fogFar;
+    crosshairRate = def.crosshairRate;
+    minimapRate = def.minimapRate;
+    for (var bpi = 0; bpi < botPartMeshes.length; bpi++) {
+      botPartMeshes[bpi].castShadow = def.botPartsCastShadow;
+    }
+    resize();
+    var statusTxt = def.label + ' · ' + scale.toFixed(2) + 'x';
+    if (def.shadows && !shadowsOn) statusTxt += ' · shadows off';
+    setText(qualityStatusEl, statusTxt);
+    persistQuality();
+  }
+
+  function detectInitialTier() {
+    var weak = 0;
+    var med = 0;
+    try {
+      var nav = window.navigator || {};
+      if (typeof nav.deviceMemory === 'number') {
+        if (nav.deviceMemory <= 2) weak += 1;
+        else if (nav.deviceMemory <= 4) med += 1;
+      }
+      if (typeof nav.hardwareConcurrency === 'number') {
+        if (nav.hardwareConcurrency <= 2) weak += 1;
+        else if (nav.hardwareConcurrency <= 4) med += 1;
+      }
+      var ua = String(nav.userAgent || '').toLowerCase();
+      var coarse = false;
+      try { coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (eMq) {}
+      if (coarse || /android|iphone|ipad|ipod|mobile/.test(ua)) med += 1;
+      try {
+        var probeCanvas = document.createElement('canvas');
+        var gl = null;
+        if (probeCanvas.getContext) {
+          gl = probeCanvas.getContext('webgl2') || probeCanvas.getContext('webgl');
+        }
+        if (gl) {
+          var ext = null;
+          try { ext = gl.getExtension('WEBGL_debug_renderer_info'); } catch (eExt) {}
+          var rstr = '';
+          if (ext) {
+            try { rstr = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || ''); } catch (eR1) {}
+          }
+          if (!rstr) {
+            try { rstr = String(gl.getParameter(gl.RENDERER) || ''); } catch (eR2) {}
+          }
+          var rs = rstr.toLowerCase();
+          if (/swiftshader|llvmpipe|software/.test(rs)) weak += 1;
+          else if (/hd graphics (4000|4400|4600|5000|510|515|520|530|550|615|620)/.test(rs) || /adreno [345]\d\d/.test(rs)) weak += 1;
+          else if (/intel|adreno|mali/.test(rs)) med += 1;
+        }
+      } catch (eGlProbe) { /* detection is best-effort */ }
+    } catch (eDetect) { /* detection is best-effort */ }
+    if (weak >= 2) return 'low';
+    if (weak >= 1 || med >= 2) return 'balanced';
+    return 'high';
+  }
+
+  function initQuality() {
+    var savedMode = null;
+    try {
+      var rawSaved = window.localStorage ? window.localStorage.getItem(QUALITY_STORAGE_KEY) : null;
+      if (rawSaved) {
+        var parsedSaved = JSON.parse(rawSaved);
+        if (parsedSaved && (parsedSaved.mode === 'auto' || parsedSaved.mode === 'high' || parsedSaved.mode === 'balanced' || parsedSaved.mode === 'low')) {
+          savedMode = parsedSaved.mode;
+        }
+      }
+    } catch (eLoadQ) { /* cosmetic */ }
+    var modeVal = 'auto';
+    if (qualitySelectEl && qualitySelectEl.value) modeVal = qualitySelectEl.value;
+    else if (savedMode) modeVal = savedMode;
+    if (modeVal !== 'auto' && modeVal !== 'high' && modeVal !== 'balanced' && modeVal !== 'low') modeVal = 'auto';
+    qualityMode = modeVal;
+    if (qualitySelectEl) qualitySelectEl.value = modeVal;
+    detectedTier = detectInitialTier();
+    resetGovernor();
+    applyTier(qualityMode === 'auto' ? detectedTier : qualityMode, 'init');
+  }
+
+  if (qualitySelectEl) {
+    qualitySelectEl.addEventListener('change', function () {
+      qualityMode = qualitySelectEl.value || 'auto';
+      if (qualityMode !== 'auto' && qualityMode !== 'high' && qualityMode !== 'balanced' && qualityMode !== 'low') qualityMode = 'auto';
+      resetGovernor();
+      applyTier(qualityMode === 'auto' ? detectedTier : qualityMode, 'select');
+    });
+  }
+
   // --- Gauntlet Run mode logic ---
   function fmtTime(t) {
     if (t === null || t === undefined || isNaN(t)) return '0:00.00';
@@ -2250,6 +2396,7 @@
   }
 
   function switchMode(mode) {
+    resetGovernor();
     gameMode = (mode === 'run') ? 'run' : 'arena';
     if (modeArenaBtnEl && modeArenaBtnEl.classList) {
       if (gameMode === 'arena') modeArenaBtnEl.classList.add('active');
@@ -2427,8 +2574,38 @@
     var resultsOpen = (runResultsEl && runResultsEl.classList && runResultsEl.classList.contains('show'));
     paused = (overlayEl ? !overlayEl.classList.contains('hidden') : false) || !!resultsOpen;
     if (paused) {
+      govAccum = 0;
+      govUpVotes = 0;
       renderer.render(scene, camera);
       return;
+    }
+
+    // Adaptive quality governor (auto mode only; manual tiers are never stepped)
+    if (qualityMode === 'auto') {
+      govEmaMs = govEmaMs * 0.92 + dt * 1000 * 0.08;
+      govAccum += dt;
+      if (govAccum >= 2) {
+        govAccum = 0;
+        var govFps = 1000 / Math.max(1, govEmaMs);
+        var govIdx = QUALITY_LADDER.indexOf(currentTier);
+        if (govIdx < 0) govIdx = 0;
+        if (govFps < 42) {
+          govUpVotes = 0;
+          if (govIdx < QUALITY_LADDER.length - 1 && now - lastGovStepAt > 4000) {
+            applyTier(QUALITY_LADDER[govIdx + 1], 'governor-down');
+            lastGovStepAt = now;
+          }
+        } else if (govFps > 57) {
+          govUpVotes += 1;
+          if (govUpVotes >= 3 && govIdx > qualityAutoCapIndex() && now - lastGovStepAt > 4000) {
+            applyTier(QUALITY_LADDER[govIdx - 1], 'governor-up');
+            lastGovStepAt = now;
+            govUpVotes = 0;
+          }
+        } else {
+          govUpVotes = 0;
+        }
+      }
     }
 
     // Weapon timers
@@ -2931,14 +3108,14 @@
     }
 
     hudTick += dt;
-    if (hudTick >= 0.08) {
+    if (hudTick >= crosshairRate) {
       hudTick = 0;
       updateHUD();
       updateCrosshairRange();
       if (gameMode === 'run') setText(runTimerEl, fmtTime(runTime + runPenalty));
     }
     minimapTick += dt;
-    if (minimapTick >= 0.1) {
+    if (minimapTick >= minimapRate) {
       minimapTick = 0;
       drawMinimap();
     }
@@ -2969,6 +3146,7 @@
   if (modeArenaBtnEl && modeArenaBtnEl.classList) modeArenaBtnEl.classList.add('active');
   if (modeRunBtnEl && modeRunBtnEl.classList) modeRunBtnEl.classList.remove('active');
   updateRunBestHUD();
+  initQuality();
   applySettingsFromDOM();
   resize();
   updateQuestHUD();

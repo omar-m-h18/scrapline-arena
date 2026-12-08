@@ -145,6 +145,30 @@ chromium --headless --no-sandbox --use-angle=swiftshader --enable-unsafe-swiftsh
   (toggleable in settings), pixel-ratio cap 1.5, and pooled projectiles/effects
   (shared geometries, ~32 slots per pool — no per-shot allocation).
 
+### Low-end quality tiers
+
+The overlay **Quality** select (`Auto` / `High` / `Balanced` / `Low`, default Auto)
+drives adaptive tiers; **Auto is recommended** on unknown hardware. Auto detects your
+machine at load (CPU cores, memory, coarse pointer/mobile, GPU renderer) and the
+governor then steps down if frame times sag (avg <42 fps per 2s check, >4s between
+steps) through `High → Balanced → Low → Low emergency (0.75×)`, and back up after
+3 straight checks above 57 fps (never above your detected/preference cap). Manual
+tiers pin exactly that tier and disable the governor. The **shadows checkbox** only
+matters in Auto: unchecked caps Auto at Balanced and forces shadows off; in manual
+tiers the select wins and the checkbox is ignored. Choice + resolved tier persist in
+`localStorage` (`scraplineQuality.v1`); the status line shows e.g. `Balanced · 1.25x`.
+
+| Tier | Pixel ratio | Shadows | Bot cast shadow | Fog far | HUD/minimap rate |
+| --- | --- | --- | --- | --- | --- |
+| High | ≤1.5 | on (1024) | yes | 110 | 0.08s / 0.10s |
+| Balanced | ≤1.25 | on | no | 90 | 0.12s / 0.15s |
+| Low | ≤1.0 | off | no | 70 | 0.20s / 0.25s |
+| Low emergency | ≤0.75 | off | no | 70 | 0.20s / 0.25s |
+
+Note: antialiasing and shadow-map *size* are init-time renderer settings and do
+**not** change when tiers switch — tiers change pixel ratio, shadow casting on/off,
+fog distance, and update rates only.
+
 ## Structure
 
 ```
