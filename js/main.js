@@ -327,6 +327,13 @@
   addBoxBlock(-ARENA_HALF - 1, WALL_HEIGHT * 0.5, 0, 2, WALL_HEIGHT, ARENA_HALF * 2, 0x263159, true, 0x38bdf8);
   addBoxBlock(ARENA_HALF + 1, WALL_HEIGHT * 0.5, 0, 2, WALL_HEIGHT, ARENA_HALF * 2, 0x263159, true, 0x38bdf8);
 
+  // Invisible tall perimeter extensions: collision only up to y=34 (same XZ footprints,
+  // mesh:null so LOS skips them and grapple raycast never targets them)
+  colliders.push({ minX: -26, maxX: 26, minY: WALL_HEIGHT, maxY: 34, minZ: -26, maxZ: -24, mesh: null });
+  colliders.push({ minX: -26, maxX: 26, minY: WALL_HEIGHT, maxY: 34, minZ: 24, maxZ: 26, mesh: null });
+  colliders.push({ minX: -26, maxX: -24, minY: WALL_HEIGHT, maxY: 34, minZ: -24, maxZ: 24, mesh: null });
+  colliders.push({ minX: 24, maxX: 26, minY: WALL_HEIGHT, maxY: 34, minZ: -24, maxZ: 24, mesh: null });
+
   // 4 Tall corner pillars
   var pillarCoords = [
     [-16, -16],
@@ -374,7 +381,9 @@
   // Collider meshes for LOS raycasts (built once all blocks exist; excludes bot grapple parts)
   var colliderMeshes = [];
   for (var cli = 0; cli < colliders.length; cli++) {
-    colliderMeshes.push(colliders[cli].mesh);
+    if (colliders[cli].mesh && colliders[cli].mesh.visible) {
+      colliderMeshes.push(colliders[cli].mesh);
+    }
   }
   colliderMeshes.push(floorMesh);
 
@@ -2537,6 +2546,30 @@
   });
 
   // AABB collision resolution
+  // Hard positional safety net (runs after AABB resolution): entities can never
+  // leave the arena laterally or pierce the ceiling, even if a fling tunnels a wall.
+  function clampToArena(pos, vel) {
+    var bound = ARENA_HALF - 0.6;
+    if (pos.x > bound) {
+      pos.x = bound;
+      if (vel.x > 0) vel.x = 0;
+    } else if (pos.x < -bound) {
+      pos.x = -bound;
+      if (vel.x < 0) vel.x = 0;
+    }
+    if (pos.z > bound) {
+      pos.z = bound;
+      if (vel.z > 0) vel.z = 0;
+    } else if (pos.z < -bound) {
+      pos.z = -bound;
+      if (vel.z < 0) vel.z = 0;
+    }
+    if (pos.y > 30) {
+      pos.y = 30;
+      if (vel.y > 0) vel.y = 0;
+    }
+  }
+
   function resolveEntityAABB(pos, vel, halfW, halfH, halfD, recordWall) {
     var isGrounded = false;
 
@@ -4157,6 +4190,23 @@
     // Integrate player & resolve AABB collisions
     playerPos.addScaledVector(velocity, dt);
     grounded = resolveEntityAABB(playerPos, velocity, PLAYER_HALF_W, PLAYER_HALF_H, PLAYER_HALF_D, true);
+    clampToArena(playerPos, velocity);
+    if (Math.abs(playerPos.x) > ARENA_HALF + 2 || Math.abs(playerPos.z) > ARENA_HALF + 2) {
+      if (gameMode === 'run') {
+        var rescueCourse = currentCourse();
+        playerPos.copy(rescueCourse.spawn);
+        yaw = rescueCourse.yaw;
+        pitch = rescueCourse.pitch;
+      } else {
+        playerPos.set(0, PLAYER_HALF_H + 0.05, 16);
+        yaw = 0;
+        pitch = 0;
+      }
+      velocity.set(0, 0, 0);
+      releaseAllHooks();
+      showToast('RETURNED TO ARENA');
+      setStatus('RETURNED TO ARENA');
+    }
     if (grounded && !prevGroundedFrame) landGraceUntil = simNow + 0.12;
     if (grounded) lastGroundedAt = simNow;
     // Run: buffered jump consumed on landing
@@ -4455,6 +4505,11 @@
 
       bot.pos.addScaledVector(bot.vel, dt);
       bot.grounded = resolveEntityAABB(bot.pos, bot.vel, 0.5, 1.0, 0.5);
+      clampToArena(bot.pos, bot.vel);
+      if (Math.abs(bot.pos.x) > ARENA_HALF + 2 || Math.abs(bot.pos.z) > ARENA_HALF + 2) {
+        bot.pos.copy(BOT_SPAWNS[bot.id % BOT_SPAWNS.length]);
+        bot.vel.set(0, 0, 0);
+      }
       bot.group.position.copy(bot.pos);
       bot.group.rotation.y = Math.atan2(dirX, dirZ);
       if (bot.hullHolder) {
