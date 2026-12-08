@@ -9,7 +9,7 @@
 <body>
   <header class="header">
     <h1>Scrapline Arena</h1>
-    <button id="menuBtn" class="btn">Reset</button>
+    <button id="menuBtn" class="btn" title="Restart session — clears score and quests">RESTART</button>
   </header>
   <main>
     <section class="arena">
@@ -25,6 +25,7 @@
           <div class="panel-label">TACTICAL</div>
           <canvas id="minimap" width="140" height="140" aria-label="Tactical minimap"></canvas>
           <div id="minimapLegend">◆ NEXT RING · ○ LATER · ■ DONE · ● PAD · ■ CORE</div>
+          <div id="minimapLegendArena">● rival unit (by colour) · ■ weapon cube · ● jump pad</div>
         </div>
       </div>
 
@@ -40,7 +41,7 @@
           <div class="bar-track quest-track">
             <div id="questProgressFill" class="bar-fill quest-fill"></div>
           </div>
-          <p id="questReward">Reward: +250 salvage</p>
+          <p id="questReward">+25 SCORE</p>
         </section>
         <div id="killfeed" aria-live="polite"></div>
       </div>
@@ -82,12 +83,13 @@
           </div>
           <div class="vital-row run-hide">
             <span class="hud-label">CHARGE</span>
+            <span id="hudCharge">100</span>
             <span class="vital-note">Grapple energy</span>
           </div>
           <div class="bar-track run-hide">
             <div id="batteryFill" class="bar-fill battery-fill"></div>
           </div>
-          <div class="weapon-readout run-hide">
+          <div class="weapon-readout run-hide arena-hide">
             <span class="hud-label">Weapon</span>
             <span id="hudWeapon" class="hud-value">Pistol (12)</span>
           </div>
@@ -99,31 +101,36 @@
             <span class="slot-name">Pistol</span>
             <span class="slot-ammo">12</span>
           </div>
-          <div class="weapon-slot" data-weapon="pulse">
+          <div class="weapon-slot locked" data-weapon="pulse">
             <span class="slot-key">2</span>
             <span class="slot-name">Pulse</span>
-            <span class="slot-ammo">50</span>
+            <span class="slot-lock">LOCKED</span>
+            <span class="slot-ammo">—</span>
           </div>
-          <div class="weapon-slot" data-weapon="shotgun">
+          <div class="weapon-slot locked" data-weapon="shotgun">
             <span class="slot-key">3</span>
             <span class="slot-name">Shotgun</span>
-            <span class="slot-ammo">6</span>
+            <span class="slot-lock">LOCKED</span>
+            <span class="slot-ammo">—</span>
           </div>
-          <div class="weapon-slot" data-weapon="railgun">
+          <div class="weapon-slot locked" data-weapon="railgun">
             <span class="slot-key">4</span>
             <span class="slot-name">Railgun</span>
-            <span class="slot-ammo">8</span>
+            <span class="slot-lock">LOCKED</span>
+            <span class="slot-ammo">—</span>
           </div>
-          <div class="weapon-slot" data-weapon="rpg">
+          <div class="weapon-slot locked" data-weapon="rpg">
             <span class="slot-key">5</span>
             <span class="slot-name">RPG</span>
-            <span class="slot-ammo">4</span>
+            <span class="slot-lock">LOCKED</span>
+            <span class="slot-ammo">—</span>
           </div>
         </div>
 
         <div class="hud-group hud-right">
           <div class="hud-stat">
             <span class="hud-label">SPEED</span>
+            <span class="speed-sub">slide 3+</span>
             <span id="hudSpeed" class="hud-value">0 m/s</span>
           </div>
           <div class="hud-stat run-hide">
@@ -151,6 +158,8 @@
             <button id="modeArenaBtn" class="mode-card active">ARENA COMBAT<span>Dual grapples · rival units · quests</span></button>
             <button id="modeRunBtn" class="mode-card">GAUNTLET RUN<span>No rival units here · fly through 6 pink rings · shoot 4 orange cores</span></button>
           </div>
+          <p class="mode-note">Switching mode or Reset starts a fresh session.</p>
+          <div id="arenaGoalBox"><strong>ARENA GOAL</strong> — Grapple anything: walls, floors, even bots (RMB). You start with the Pistol only — glowing cubes on platforms are new guns.<br><span class="chip chip-sniper">SNIPER</span> dodge the red beam · <span class="chip chip-assault">ASSAULT</span> bursts · <span class="chip chip-juggernaut">JUGGERNAUT</span> huge shotgun, keep away.<br>First contract: fire 3 grapples. Kills +1 · contracts +25 to +150.</div>
           <div id="runGoalBox">GAUNTLET GOAL — Fly through the pink rings 1 → 6 in order. There are no enemies in this mode. Shoot the orange cores (1 pistol hit) while you fly — all 4 for S rank. Grapples are free here. Standing still far from the next ring too long = reboot, +3s. Touch: drag stick to move — timer starts on first move or grapple.</div>
           <ul class="controls-list">
             <li><span class="control-name">Move</span><span class="control-keys"><kbd>WASD</kbd></span></li>
@@ -160,28 +169,31 @@
             <li><span class="control-name">Jump</span><span class="control-keys"><kbd>Space</kbd></span></li>
             <li><span class="control-name">Switch</span><span class="control-keys"><span class="control-note">Wheel or</span><kbd>1–5</kbd></span></li>
             <li><span class="control-name">Release</span><span class="control-keys"><kbd>R</kbd><span class="control-note">/</span><kbd>Space</kbd><span class="control-note">boost-release</span></span></li>
-            <li><span class="control-name">Pause</span><span class="control-keys"><kbd>Esc</kbd></span></li>
-            <li><span class="control-name">Gauntlet</span><span class="control-keys"><kbd>R×2</kbd><span class="control-note">Restart run ·</span><kbd>C</kbd><span class="control-note">Slide (fast, grounded) ·</span><span class="control-note">Shoot orange cores (</span><kbd>F</kbd><span class="control-note">/ smart-LMB) ·</span><span class="control-note">Still too long = reboot +3s</span></span></li>
+            <li class="run-only-row"><span class="control-name">Gauntlet</span><span class="control-keys"><kbd>R×2</kbd><span class="control-note">Restart run ·</span><kbd>C</kbd><span class="control-note">Slide (fast, grounded) ·</span><span class="control-note">Shoot orange cores (</span><kbd>F</kbd><span class="control-note">/ smart-LMB) ·</span><span class="control-note">Still too long = reboot +3s</span></span></li>
           </ul>
+          <p class="controls-advanced">C slide · hold Space to bhop · Q last weapon · E/Shift hold-fire</p>
+          <div id="touchHelp">Touch — left stick move · drag canvas to look · GRAPPLE smart-clicks · guns auto-equip on pickup · tap a gun slot to equip</div>
           <div class="settings-group">
-            <h3 class="settings-heading">Settings</h3>
-            <div class="setting-row">
-              <label for="sensRange">Mouse sensitivity</label>
-              <input type="range" id="sensRange" min="0.5" max="2" step="0.1" value="1">
-              <span id="sensVal" class="setting-val">1.0×</span>
-            </div>
-            <div class="setting-row">
-              <label for="fovRange">Field of view</label>
-              <input type="range" id="fovRange" min="60" max="100" step="1" value="78">
-              <span id="fovVal" class="setting-val">78°</span>
-            </div>
-            <label class="setting-check">Graphics quality <select id="qualitySelect"><option value="auto" selected>Auto (recommended)</option><option value="high">High</option><option value="balanced">Balanced</option><option value="low">Low</option></select></label>
-            <span id="qualityStatus"></span>
-            <label class="setting-check"><input type="checkbox" id="qualityToggle" checked> High quality (shadows)</label>
+            <details id="settingsDetails">
+              <summary class="settings-heading">SETTINGS</summary>
+              <div class="setting-row">
+                <label for="sensRange">Mouse sensitivity</label>
+                <input type="range" id="sensRange" min="0.2" max="3.5" step="0.1" value="1">
+                <span id="sensVal" class="setting-val">1.0×</span>
+              </div>
+              <div class="setting-row">
+                <label for="fovRange">Field of view</label>
+                <input type="range" id="fovRange" min="55" max="120" step="1" value="78">
+                <span id="fovVal" class="setting-val">78°</span>
+              </div>
+              <label class="setting-check">Graphics quality <select id="qualitySelect"><option value="auto" selected>Auto (recommended)</option><option value="high">High</option><option value="balanced">Balanced</option><option value="low">Low</option></select></label>
+              <p class="settings-note">Low-end devices: Auto recommended — may adjust resolution/shadows live.</p>
+              <span id="qualityStatus"></span>
+              <label class="setting-check"><input type="checkbox" id="qualityToggle" checked> Shadows (Auto quality only)</label>
+            </details>
             <label class="setting-check"><input type="checkbox" id="easyControlsToggle" checked> Easy controls — smart click (fires when no grapple in range)</label>
-            <p class="settings-note">Low-end devices: Auto recommended — may adjust resolution/shadows live.</p>
           </div>
-          <button id="playBtn" class="btn">Click to Play</button>
+          <div class="play-bar"><button id="playBtn" class="btn">Click to Play</button></div>
           <p class="overlay-foot">No pilots. No crews. Just chassis, charge and scrap.</p>
         </div>
       </div>

@@ -177,7 +177,7 @@ canvas { display: block; }
   letter-spacing: 0.04em;
 }
 
-#ui p { margin: 0; }
+#ui p { margin: 0; max-width: 340px; }
 
 #minimapPanel {
   width: fit-content;
@@ -210,6 +210,13 @@ canvas { display: block; }
 #questPanel {
   border-top: 2px solid rgba(255, 176, 32, 0.65);
   padding: 0.8rem 0.95rem 0.85rem;
+}
+
+#questPanel.quest-tick { animation: questTick 300ms ease; }
+
+@keyframes questTick {
+  from { border-color: #ffb020; transform: scale(1.03); }
+  to { transform: scale(1); }
 }
 
 #questTitle {
@@ -282,6 +289,20 @@ canvas { display: block; }
   box-shadow: 0 0 10px rgba(0, 213, 242, 0.45);
 }
 
+#batteryFill.low { background: #ffb020; }
+#batteryFill.crit { background: #ff4d4d; }
+
+#hudCharge {
+  font-family: var(--mono);
+  font-size: 0.95rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--charge);
+}
+
+#hudCharge.low { color: #ffb020; }
+#hudCharge.crit { color: #ff4d4d; }
+
 .quest-track { margin-top: 0.35rem; height: 8px; }
 
 .quest-fill {
@@ -344,6 +365,11 @@ canvas { display: block; }
 }
 
 body.run-mode #toast { top: 8.5rem; }
+
+#toast.death {
+  border-color: #ff4d4d;
+  font-size: 1rem;
+}
 
 #toast.show {
   opacity: 1;
@@ -421,6 +447,11 @@ body.run-mode #toast { top: 8.5rem; }
   background: #ff4d4d;
   border-color: #ffffff;
   box-shadow: 0 0 10px #ff4d4d;
+}
+
+#crosshair.target-bot.in-range .ch-center {
+  background: #ff4d4d;
+  box-shadow: 0 0 0 3px rgba(78, 255, 159, 0.85), 0 0 10px #ff4d4d;
 }
 
 .hook-dot {
@@ -544,6 +575,13 @@ body.run-mode #toast { top: 8.5rem; }
 #hudWeapon { color: var(--hook-left); font-size: 0.98rem; }
 #hudScore { color: var(--hook-right); }
 
+.speed-sub {
+  font-family: var(--mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
 /* Weapon slots */
 #weaponSlots {
   grid-area: weapons;
@@ -576,6 +614,20 @@ body.run-mode #toast { top: 8.5rem; }
   border-radius: 2px 2px 0 0;
   background: transparent;
   transition: background-color 0.15s ease;
+}
+
+.weapon-slot.locked { opacity: 0.55; }
+
+.weapon-slot.locked.active { opacity: 1; }
+
+.slot-lock {
+  display: block;
+  margin-top: 0.15rem;
+  font-family: var(--mono);
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
 }
 
 .weapon-slot.active {
@@ -633,6 +685,13 @@ body.run-mode #toast { top: 8.5rem; }
 
 .weapon-slot.active .slot-ammo { color: var(--hook-left); }
 
+.weapon-slot.reloading .slot-ammo { animation: ammoPulse 0.5s infinite alternate; }
+
+@keyframes ammoPulse {
+  from { opacity: 1; }
+  to { opacity: 0.35; }
+}
+
 /* Contextual control hint, just above the weapon slots (JS updates text) */
 #controlHint {
   position: absolute;
@@ -655,6 +714,16 @@ body.run-mode #toast { top: 8.5rem; }
   text-align: center;
   white-space: nowrap;
   color: rgba(234, 242, 249, 0.85);
+}
+
+#controlHint.low {
+  border-color: #ffb020;
+  color: #ffb020;
+}
+
+#controlHint.crit {
+  border-color: #ff4d4d;
+  color: #ff8f8f;
 }
 
 /* Start / Pause Overlay */
@@ -750,6 +819,10 @@ body.run-mode #toast { top: 8.5rem; }
 
 .controls-list li:last-child { border-bottom: none; }
 
+.controls-list li.run-only-row { display: none; }
+
+body.run-mode .controls-list li.run-only-row { display: flex; }
+
 .control-name {
   font-family: var(--mono);
   font-size: 0.72rem;
@@ -803,6 +876,15 @@ body.run-mode #toast { top: 8.5rem; }
   border-color: rgba(255, 255, 255, 0.4);
 }
 
+.controls-advanced {
+  margin: -0.55rem 0 1rem;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.03em;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
 /* Settings */
 .settings-group {
   margin: 0 0 1.35rem;
@@ -822,6 +904,17 @@ body.run-mode #toast { top: 8.5rem; }
   text-transform: uppercase;
   color: var(--hook-right);
 }
+
+#settingsDetails summary {
+  margin-bottom: 0;
+  cursor: pointer;
+}
+
+#settingsDetails[open] summary { margin-bottom: 0.75rem; }
+
+#settingsDetails summary::marker { color: var(--hook-right); }
+
+#settingsDetails + .setting-check { margin-top: 0.65rem; }
 
 .setting-row {
   display: grid;
@@ -903,6 +996,15 @@ body.run-mode #toast { top: 8.5rem; }
   font-size: 0.74rem;
   line-height: 1.45;
   color: var(--text-muted);
+}
+
+.play-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  margin-top: 0.2rem;
+  padding: 0.85rem 0 0.3rem;
+  background: rgba(11, 17, 27, 0.96);
 }
 
 #playBtn {
@@ -1047,6 +1149,64 @@ body.run-mode #killfeed { display: none; }
 
 body.run-mode #runGoalBox { display: block; }
 
+.mode-note {
+  margin: 0.55rem 0 0;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  text-align: left;
+  color: var(--text-muted);
+}
+
+#arenaGoalBox {
+  margin-top: 0.8rem;
+  padding: 0.8rem 0.95rem;
+  background: rgba(0, 229, 255, 0.06);
+  border: 1px solid rgba(0, 229, 255, 0.3);
+  border-radius: 8px;
+  font-size: 0.8rem;
+  line-height: 1.55;
+  text-align: left;
+  color: var(--text-main);
+}
+
+body.run-mode #arenaGoalBox { display: none; }
+
+#arenaGoalBox strong {
+  color: var(--hook-left);
+  letter-spacing: 0.06em;
+}
+
+.chip {
+  display: inline-block;
+  padding: 0.12rem 0.45rem;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-left: 3px solid var(--text-muted);
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.chip-sniper {
+  border-left-color: #a855f7;
+  background: rgba(168, 85, 247, 0.14);
+  color: #d8b4fe;
+}
+
+.chip-assault {
+  border-left-color: #eab308;
+  background: rgba(234, 179, 8, 0.13);
+  color: #fde68a;
+}
+
+.chip-juggernaut {
+  border-left-color: #f97316;
+  background: rgba(249, 115, 22, 0.14);
+  color: #fdba74;
+}
+
 /* Centered via margin (no transform) so JS inline rotation stays safe */
 #nextRingArrow {
   display: none;
@@ -1069,7 +1229,7 @@ body.run-mode #nextRingArrow { display: block; }
 #minimapLegend {
   display: none;
   margin-top: 0.45rem;
-  max-width: 150px;
+  max-width: 160px;
   font-family: var(--mono);
   font-size: 0.62rem;
   line-height: 1.55;
@@ -1078,7 +1238,20 @@ body.run-mode #nextRingArrow { display: block; }
 
 body.run-mode #minimapLegend { display: block; }
 
+#minimapLegendArena {
+  margin-top: 0.45rem;
+  max-width: 160px;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+body.run-mode #minimapLegendArena { display: none; }
+
 body.run-mode .run-hide { display: none; }
+
+body:not(.run-mode) .arena-hide { display: none; }
 
 #runBest {
   font-size: 0.68rem;
@@ -1498,4 +1671,23 @@ body.touch-ui #controlHint { bottom: 12rem; }
     max-width: 280px;
     font-size: 0.66rem;
   }
+}
+
+/* Touch help line + tappable weapon slots (coarse pointers only) */
+#touchHelp {
+  display: none;
+  margin: 0 0 1rem;
+  padding: 0.7rem 0.9rem;
+  background: var(--panel-bg-soft);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 8px;
+  font-size: 0.74rem;
+  line-height: 1.5;
+  text-align: left;
+  color: var(--text-muted);
+}
+
+@media (pointer: coarse) {
+  #touchHelp { display: block; }
+  .weapon-slot { pointer-events: auto; cursor: pointer; }
 }

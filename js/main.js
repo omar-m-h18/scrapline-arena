@@ -15,6 +15,7 @@
   var hudHealthEl = document.getElementById('hudHealth');
   var hudWeaponEl = document.getElementById('hudWeapon');
   var hudSpeedEl = document.getElementById('hudSpeed');
+  var hudChargeEl = document.getElementById('hudCharge');
   var hudScoreEl = document.getElementById('hudScore');
 
   // --- Designer-lane DOM contract (guarded: may be absent, never fatal) ---
@@ -78,7 +79,8 @@
         cachedWeaponSlots.push({
           el: slotNodes[csi],
           weapon: slotNodes[csi].getAttribute ? slotNodes[csi].getAttribute('data-weapon') : null,
-          ammoEl: slotNodes[csi].querySelector ? slotNodes[csi].querySelector('.slot-ammo') : null
+          ammoEl: slotNodes[csi].querySelector ? slotNodes[csi].querySelector('.slot-ammo') : null,
+          lockEl: slotNodes[csi].querySelector ? slotNodes[csi].querySelector('.slot-lock') : null
         });
       }
     }
@@ -86,6 +88,27 @@
 
   function isEasyControls() {
     return easyControlsToggleEl ? !!easyControlsToggleEl.checked : true;
+  }
+
+  // Tappable weapon slots (touch + mouse): equip if owned, else flash the locked hint
+  if (weaponSlotsEl) {
+    weaponSlotsEl.addEventListener('click', function (e) {
+      var node = e.target;
+      while (node && node !== weaponSlotsEl) {
+        if (node.getAttribute && node.getAttribute('data-weapon')) {
+          var wtap = node.getAttribute('data-weapon');
+          if (ownedWeapons[wtap]) {
+            equipWeapon(wtap);
+          } else if (typeof lockedWeaponHint === 'function') {
+            hintFlashText = lockedWeaponHint(wtap);
+            hintFlashUntil = simNow + 1.5;
+            setText(controlHintEl, hintFlashText);
+          }
+          break;
+        }
+        node = node.parentNode;
+      }
+    });
   }
 
   function setText(el, txt) {
@@ -321,6 +344,8 @@
   addBoxBlock(5, 0.7, -9, 3.4, 1.4, 1.2, 0x334155, true, 0x22d3ee);
   addBoxBlock(-18, 1.4, 0, 2.0, 2.8, 2.0, 0x3b4a63, true, 0xa855f7);
   addBoxBlock(18, 1.4, 0, 2.0, 2.8, 2.0, 0x3b4a63, true, 0xa855f7);
+  // Low ground crate in front of spawn holding the Pulse pickup (reachable on foot)
+  addBoxBlock(0, 0.7, 11, 3, 1.4, 3, 0xfacc15, true, 0xfde68a);
 
   // Overhead grapple-able beams / arches
   addBoxBlock(0, 14.5, 0, 46, 1.2, 1.4, 0xec4899, true, 0xf9a8d4);
@@ -455,6 +480,24 @@
   var playerBattery = 100;
   var score = 0;
   var vignetteAmt = 0;
+  var simNow = 0;
+  var playerHasActed = false;
+  var lastDamageAt = -9999;
+  var spawnAtSim = 0;
+  var burstSuppressUntil = 0;
+  var shotsSinceRespawn = 0;
+  var hintFlashText = '';
+  var hintFlashUntil = 0;
+  var hookHeldTime = 0;
+  var hookHintShownCtx = false;
+  var slideHintShownCtx = false;
+  var bhopHintShownArena = false;
+  var arenaBestScore = 0;
+  try {
+    var rawArenaBest = window.localStorage ? window.localStorage.getItem('scraplineArenaBest.v1') : null;
+    var parsedArenaBest = rawArenaBest ? parseInt(rawArenaBest, 10) : 0;
+    if (!isNaN(parsedArenaBest) && parsedArenaBest > 0) arenaBestScore = parsedArenaBest;
+  } catch (eArenaBestLoad) { /* cosmetic */ }
   var lastVignetteStr = '';
   var toastTimer = 0;
   var hitmarkerTimer = 0;
@@ -506,10 +549,10 @@
   // --- Quests ---
   var stats = { grapples: 0, airKills: 0, padLaunches: 0, pickups: 0, juggernautKills: 0, railLongKills: 0, rocketJumps: 0, kills: 0 };
   var QUESTS = [
-    { id: 'boot', title: 'Boot Sequence', desc: 'Fire your grapple hooks', stat: 'grapples', target: 3, reward: 25 },
-    { id: 'air', title: 'Air Superiority', desc: 'Down units while airborne or hooked', stat: 'airKills', target: 2, reward: 50 },
-    { id: 'pad', title: 'Pad Dream', desc: 'Launch off jump pads', stat: 'padLaunches', target: 2, reward: 40 },
-    { id: 'scrap', title: 'Scrap Collector', desc: 'Collect weapon pickups', stat: 'pickups', target: 2, reward: 40 },
+    { id: 'boot', title: 'Boot Sequence', desc: 'Hold LMB on a wall or floor to grapple — 3 times', stat: 'grapples', target: 3, reward: 25 },
+    { id: 'air', title: 'Air Superiority', desc: 'Kill while jumping, hooked, or flying off a pad (jumping counts!) — 2 kills', stat: 'airKills', target: 2, reward: 50 },
+    { id: 'pad', title: 'Pad Dream', desc: 'Ride the cyan pads (SE and NW corners) — 2 launches', stat: 'padLaunches', target: 2, reward: 40 },
+    { id: 'scrap', title: 'Scrap Collector', desc: 'Touch 2 glowing weapon cubes on the platforms', stat: 'pickups', target: 2, reward: 40 },
     { id: 'jug', title: 'Juggernaut Down', desc: 'Destroy the Juggernaut unit', stat: 'juggernautKills', target: 1, reward: 100 },
     { id: 'long', title: 'Long Shot', desc: 'Railgun kill from beyond 22m', stat: 'railLongKills', target: 1, reward: 75 },
     { id: 'rocket', title: 'Rocket Surgeon', desc: 'Rocket-jump yourself with your RPG', stat: 'rocketJumps', target: 1, reward: 50 },
@@ -520,12 +563,43 @@
   var lastKillDist = 0;
   var lastKillAirborne = false;
 
-  function showToast(msg) {
+  function showToast(msg, opts) {
     if (toastEl) {
       toastEl.textContent = msg;
-      if (toastEl.classList) toastEl.classList.add('show');
+      if (toastEl.classList) {
+        if (opts && opts.death) toastEl.classList.add('death');
+        else toastEl.classList.remove('death');
+        toastEl.classList.add('show');
+      }
     }
     toastTimer = 3;
+  }
+
+  function markPlayerActed() {
+    playerHasActed = true;
+  }
+
+  function attacksAllowed() {
+    return playerHasActed || (simNow - spawnAtSim) >= 6;
+  }
+
+  function bumpArenaBest() {
+    if (score > arenaBestScore) {
+      arenaBestScore = score;
+      try {
+        if (window.localStorage) window.localStorage.setItem('scraplineArenaBest.v1', String(arenaBestScore));
+      } catch (eArenaBestSave) {}
+    }
+  }
+
+  function lockedWeaponHint(wt) {
+    var msgs = {
+      pulse: 'Pulse locked — grab the yellow cube ahead (low crate)',
+      shotgun: 'Shotgun locked — grab the orange cube (west platform)',
+      railgun: 'Railgun locked — grab the cyan cube (center platform)',
+      rpg: 'RPG locked — grab the red cube (east platform)'
+    };
+    return msgs[wt] || (WEAPONS[wt] ? WEAPONS[wt].name + ' locked' : 'Weapon locked');
   }
 
   function addKillfeed(text) {
@@ -583,6 +657,7 @@
       var q = QUESTS[questIndex];
       if ((stats[q.stat] || 0) < q.target) break;
       score += q.reward;
+      bumpArenaBest();
       questIndex += 1;
       completedAny = true;
       if (questIndex >= QUESTS.length) {
@@ -602,11 +677,20 @@
   function incrementStat(name, amount) {
     stats[name] = (stats[name] || 0) + (amount || 1);
     checkQuestComplete();
+    if (questPanelEl && questPanelEl.classList) {
+      try {
+        questPanelEl.classList.add('quest-tick');
+        setTimeout(function () {
+          try { questPanelEl.classList.remove('quest-tick'); } catch (eQtRm) {}
+        }, 300);
+      } catch (eQtAdd) {}
+    }
     updateQuestHUD();
   }
 
-  function damagePlayer(dmg) {
+  function damagePlayer(dmg, sourceLabel) {
     playerHealth -= dmg;
+    lastDamageAt = simNow;
     vignetteAmt = Math.min(0.85, vignetteAmt + Math.min(0.45, dmg * 0.02 + 0.12));
     if (playerHealth <= 0) {
       playerHealth = 100;
@@ -615,6 +699,15 @@
       playerPos.set(0, PLAYER_HALF_H + 0.05, 16);
       velocity.set(0, 0, 0);
       releaseAllHooks();
+      spawnAtSim = simNow;
+      shotsSinceRespawn = 0;
+      burstSuppressUntil = simNow + 1.5;
+      for (var rbi = 0; rbi < bots.length; rbi++) {
+        if (bots[rbi].className === 'Sniper') {
+          bots[rbi].sniperCooldown = Math.max(bots[rbi].sniperCooldown, 2.5);
+        }
+      }
+      showToast('DOWNED BY ' + (sourceLabel || 'UNIT').toUpperCase() + ' — hull restored · move off spawn!', { death: true });
       setStatus('Unit rebooted - hull restored!');
     }
     updateHUD();
@@ -721,7 +814,7 @@
     { type: 'shotgun', x: -12, y: 5.1, z: 0, color: 0xf97316 },
     { type: 'railgun', x: 0, y: 7.2, z: 0, color: 0x22d3ee },
     { type: 'rpg', x: 12, y: 5.1, z: 0, color: 0xef4444 },
-    { type: 'pulse', x: 0, y: 5.1, z: 13, color: 0xfacc15 }
+    { type: 'pulse', x: 0, y: 2.0, z: 11, color: 0xfacc15 }
   ];
 
   for (var pki = 0; pki < PICKUP_DEFS.length; pki++) {
@@ -894,6 +987,11 @@
     new THREE.Vector3(-14, 1.5, 8)
   ];
 
+  var hullBgGeom = new THREE.PlaneGeometry(1.1, 0.14);
+  var hullFgGeom = new THREE.PlaneGeometry(1.0, 0.14);
+  hullFgGeom.translate(0.5, 0, 0);
+  var hullBgMat = new THREE.MeshBasicMaterial({ color: 0x111827, depthTest: false, transparent: true, opacity: 0.75 });
+
   function createBot(spawnIdx) {
     var cls = BOT_CLASSES[spawnIdx % BOT_CLASSES.length];
     var group = new THREE.Group();
@@ -975,12 +1073,24 @@
     var teleMesh = null;
     if (cls.name === 'Sniper') {
       teleMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.03, 0.03, 1, 6),
+        new THREE.CylinderGeometry(0.09, 0.09, 1, 6),
         new THREE.MeshBasicMaterial({ color: 0xff3355, transparent: true, opacity: 0.75 })
       );
       teleMesh.visible = false;
       scene.add(teleMesh);
     }
+
+    var hullHolder = new THREE.Group();
+    hullHolder.position.set(spawnPos.x, spawnPos.y + 2.3 * cls.scale, spawnPos.z);
+    var hullBgMesh = new THREE.Mesh(hullBgGeom, hullBgMat);
+    hullBgMesh.renderOrder = 10;
+    var hullFgMesh = new THREE.Mesh(hullFgGeom, new THREE.MeshBasicMaterial({ color: cls.color, depthTest: false, transparent: true, opacity: 0.95 }));
+    hullFgMesh.position.x = -0.55;
+    hullFgMesh.renderOrder = 11;
+    hullHolder.add(hullBgMesh);
+    hullHolder.add(hullFgMesh);
+    hullHolder.visible = false;
+    scene.add(hullHolder);
 
     var bot = {
       id: spawnIdx,
@@ -1016,9 +1126,11 @@
       grappleAnchor: new THREE.Vector3(),
       ropeMesh: ropeMesh,
       teleMesh: teleMesh,
+      hullHolder: hullHolder,
+      hullFg: hullFgMesh,
       sniperState: 0,
       sniperTimer: 0,
-      sniperCooldown: 1.5,
+      sniperCooldown: (cls.name === 'Sniper' ? 6 : 1.5),
       sniperTarget: new THREE.Vector3(),
       losCacheAt: -9999,
       losCacheOk: false
@@ -1040,6 +1152,15 @@
   for (var bi = 0; bi < 3; bi++) {
     bots.push(createBot(bi));
   }
+
+  // Reusable sniper target ring shown at the telegraph aim point during charge
+  var sniperTargetRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.9, 0.06, 8, 24),
+    new THREE.MeshBasicMaterial({ color: 0xff3355, transparent: true, opacity: 0.85 })
+  );
+  sniperTargetRing.rotation.x = -Math.PI / 2;
+  sniperTargetRing.visible = false;
+  scene.add(sniperTargetRing);
 
   // --- Gauntlet husk cores (big emissive glow cube in a cap-plate frame + light beacon) ---
   var coreGlowGeom = new THREE.BoxGeometry(1.5, 1.5, 1.5);
@@ -1157,11 +1278,13 @@
     bot.grappleTime = 0;
     bot.sniperState = 0;
     bot.sniperTimer = 0;
-    bot.sniperCooldown = 1.5;
+    bot.sniperCooldown = (bot.className === 'Sniper' ? 6 : 1.5);
     bot.losCacheAt = -9999;
     bot.losCacheOk = false;
     if (bot.ropeMesh) bot.ropeMesh.visible = false;
     if (bot.teleMesh) bot.teleMesh.visible = false;
+    if (bot.hullHolder) bot.hullHolder.visible = false;
+    if (sniperTargetRing) sniperTargetRing.visible = false;
     bot.armorMat.color.setHex(bot.baseColor);
     bot.group.position.copy(bot.pos);
     bot.group.rotation.set(0, 0, 0);
@@ -1176,13 +1299,23 @@
 
   function triggerBotRagdoll(bot, impulseDir, power) {
     bot.alive = false;
-    bot.ragdollTimer = 2.5;
+    bot.ragdollTimer = 4;
     if (bot.ropeMesh) bot.ropeMesh.visible = false;
     bot.grappleActive = false;
     if (bot.teleMesh) bot.teleMesh.visible = false;
     bot.sniperState = 0;
     score += 1;
-    addKillfeed(bot.className.toUpperCase() + ' DOWN +1');
+    bumpArenaBest();
+    var killfeedTxt = bot.className.toUpperCase() + ' DOWN +1';
+    if (questIndex < QUESTS.length) {
+      var activeQ = QUESTS[questIndex];
+      if (activeQ.id === 'air' && lastKillAirborne) {
+        killfeedTxt += ' · Air ' + Math.min((stats.airKills || 0) + 1, activeQ.target) + '/' + activeQ.target;
+      } else if (activeQ.id === 'rampage') {
+        killfeedTxt += ' · ' + Math.min((stats.kills || 0) + 1, activeQ.target) + '/' + activeQ.target;
+      }
+    }
+    addKillfeed(killfeedTxt);
     setStatus(bot.className + ' unit down! Score: ' + score);
     incrementStat('kills', 1);
     if (bot.className === 'Juggernaut') incrementStat('juggernautKills', 1);
@@ -1319,6 +1452,18 @@
       heldFiring = false;
       // Finishing a run exits pointer lock on purpose: keep the overlay hidden under results
       var runResultsOpen = (gameMode === 'run' && runFinished && runResultsEl && runResultsEl.classList && runResultsEl.classList.contains('show'));
+      if (!runResultsOpen && !lockFallback) {
+        if (playBtn) playBtn.textContent = 'RESUME';
+        if (gameMode === 'arena' && overlaySubEl) {
+          var pauseQ = QUESTS[questIndex];
+          var pauseSummary = 'Score ' + score;
+          if (pauseQ) {
+            pauseSummary += ' · Quest: ' + pauseQ.title + ' ' + Math.min(stats[pauseQ.stat] || 0, pauseQ.target) + '/' + pauseQ.target;
+          }
+          if (arenaBestScore > 0) pauseSummary += ' · Best score ' + arenaBestScore;
+          setText(overlaySubEl, pauseSummary);
+        }
+      }
       if (lockFallback) {
         paused = false;
       } else if (overlayEl && !runResultsOpen) {
@@ -1366,6 +1511,18 @@
     vignetteAmt = 0;
     score = 0;
     stats = { grapples: 0, airKills: 0, padLaunches: 0, pickups: 0, juggernautKills: 0, railLongKills: 0, rocketJumps: 0, kills: 0 };
+    playerHasActed = false;
+    spawnAtSim = simNow;
+    shotsSinceRespawn = 0;
+    burstSuppressUntil = 0;
+    slideHintShownCtx = false;
+    bhopHintShownArena = false;
+    hookHintShownCtx = false;
+    hookHeldTime = 0;
+    if (playBtn) playBtn.textContent = 'Click to Play';
+    if (gameMode === 'arena' && overlaySubEl && overlayArenaSub) {
+      overlaySubEl.textContent = overlayArenaSub;
+    }
     questIndex = 0;
     ownedWeapons = { pistol: true };
     ammoStore = { pistol: 12, pulse: 30, shotgun: 8, railgun: 5, rpg: 4 };
@@ -1402,6 +1559,29 @@
   });
 
   // Settings wiring (sens / fov / quality). All guarded for absent elements.
+  function persistSettings() {
+    try {
+      if (!window.localStorage) return;
+      window.localStorage.setItem('scraplineSettings.v1', JSON.stringify({
+        sens: sensRangeEl ? parseFloat(sensRangeEl.value) : null,
+        fov: fovRangeEl ? parseFloat(fovRangeEl.value) : null,
+        easy: easyControlsToggleEl ? !!easyControlsToggleEl.checked : null
+      }));
+    } catch (eSetSave) { /* cosmetic */ }
+  }
+
+  function loadSettingsPref() {
+    try {
+      var rawSet = window.localStorage ? window.localStorage.getItem('scraplineSettings.v1') : null;
+      if (!rawSet) return;
+      var parsedSet = JSON.parse(rawSet);
+      if (!parsedSet) return;
+      if (sensRangeEl && typeof parsedSet.sens === 'number') sensRangeEl.value = String(parsedSet.sens);
+      if (fovRangeEl && typeof parsedSet.fov === 'number') fovRangeEl.value = String(parsedSet.fov);
+      if (easyControlsToggleEl && typeof parsedSet.easy === 'boolean') easyControlsToggleEl.checked = parsedSet.easy;
+    } catch (eSetLoad) { /* cosmetic */ }
+  }
+
   function applySettingsFromDOM() {
     if (sensRangeEl) {
       var sv = parseFloat(sensRangeEl.value);
@@ -1428,12 +1608,14 @@
       // Manual tiers: the select is the source of truth and the checkbox is ignored.
       applyTier(currentTier, 'toggle');
     }
+    persistSettings();
   }
   if (sensRangeEl) sensRangeEl.addEventListener('input', applySettingsFromDOM);
   if (fovRangeEl) fovRangeEl.addEventListener('input', applySettingsFromDOM);
   if (qualityToggleEl) qualityToggleEl.addEventListener('change', applySettingsFromDOM);
   if (easyControlsToggleEl) {
     easyControlsToggleEl.addEventListener('change', function () {
+      persistSettings();
       try { updateCrosshairRange(); } catch (eEasy) {}
     });
   }
@@ -1534,6 +1716,7 @@
       hook.anchorMesh = null;
     }
     incrementStat('grapples', 1);
+    markPlayerActed();
     if (gameMode === 'run') startRunTimer();
     updateHUD();
   }
@@ -1625,6 +1808,7 @@
   }
 
   function fireWeapon() {
+    markPlayerActed();
     if (gameMode === 'run') startRunTimer();
     if (fireCooldown > 0 || reloadTimer > 0) return;
     var w = WEAPONS[currentWeapon];
@@ -1746,8 +1930,9 @@
 
     if (paused) return;
 
-    if (gameMode === 'run' && !runStarted && (k === 'w' || k === 'a' || k === 's' || k === 'd' || k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright')) {
-      startRunTimer();
+    if (k === 'w' || k === 'a' || k === 's' || k === 'd' || k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright') {
+      markPlayerActed();
+      if (gameMode === 'run' && !runStarted) startRunTimer();
     }
 
     if (k === ' ') {
@@ -1771,7 +1956,9 @@
         if (ownedWeapons[target]) {
           equipWeapon(target);
         } else {
-          setStatus(WEAPONS[target].name + ' locked - grab its pickup!');
+          hintFlashText = lockedWeaponHint(target);
+          hintFlashUntil = simNow + 1.5;
+          setText(controlHintEl, hintFlashText);
         }
       }
     }
@@ -2030,7 +2217,10 @@
       if (pDir.lengthSq() < 0.001) pDir.set(0, 1, 0);
       pDir.normalize();
       velocity.addScaledVector(pDir, 18 * pFalloff);
-      if (pFalloff > 0.15) incrementStat('rocketJumps', 1);
+      if (pFalloff > 0.15) {
+        incrementStat('rocketJumps', 1);
+        damagePlayer(Math.round(18 * pFalloff), 'OWN RPG');
+      }
     }
   }
 
@@ -2061,6 +2251,20 @@
         batteryFillEl.style.width = bpctW + '%';
         lastBatteryWidthPct = bpctW;
       }
+      if (batteryFillEl.classList) {
+        try {
+          batteryFillEl.classList.toggle('low', bpctW < 24 && bpctW >= 12);
+          batteryFillEl.classList.toggle('crit', bpctW < 12);
+        } catch (eBattCls) {}
+      }
+    }
+    if (hudChargeEl) {
+      var chargeDispW = (gameMode === 'run' ? 100 : Math.max(0, Math.min(100, Math.round(playerBattery))));
+      try {
+        hudChargeEl.classList.toggle('low', chargeDispW < 24 && chargeDispW >= 12);
+        hudChargeEl.classList.toggle('crit', chargeDispW < 12);
+      } catch (eHudChargeCls) {}
+      setText(hudChargeEl, String(chargeDispW));
     }
     if (damageVignetteEl && damageVignetteEl.classList) {
       try { damageVignetteEl.classList.toggle('low', playerHealth <= 30); } catch (e2) {}
@@ -2090,6 +2294,11 @@
       if (slot.el && slot.el.classList) {
         if (wt === currentWeapon) slot.el.classList.add('active');
         else slot.el.classList.remove('active');
+        try {
+          slot.el.classList.toggle('locked', !(ownedWeapons[wt]));
+          slot.el.classList.toggle('reloading', wt === currentWeapon && reloadTimer > 0);
+        } catch (eSlotCls) {}
+        if (slot.lockEl && ownedWeapons[wt]) slot.lockEl.style.display = 'none';
       }
       if (slot.ammoEl && wt && WEAPONS[wt]) {
         setText(slot.ammoEl, !ownedWeapons[wt] ? '-' : String(wt === currentWeapon ? weaponAmmo : ammoStore[wt]));
@@ -2115,14 +2324,35 @@
       else crosshairEl.classList.remove('target-bot');
     }
     var hintTxt;
-    if (gameMode === 'run') {
+    var anyHookedH = hooks[0].active || hooks[1].active;
+    var chargeLowH = (gameMode !== 'run' && playerBattery < 12);
+    if (controlHintEl && controlHintEl.classList) {
+      try {
+        if (chargeLowH) controlHintEl.classList.add('low');
+        else controlHintEl.classList.remove('low');
+      } catch (eHintLowCls) {}
+    }
+    var touchUiHint = false;
+    try { touchUiHint = !!(document.body && document.body.classList && document.body.classList.contains('touch-ui')); } catch (eTouchHint2) {}
+    var touchHintTxt = 'GRAPPLE: hook or fire · FIRE: hold · JUMP: boost';
+    if (hintFlashText && simNow < hintFlashUntil) {
+      hintTxt = hintFlashText;
+    } else if (anyHookedH) {
+      hintTxt = 'Release LMB/RMB to drop · Space: boost off';
+    } else if (chargeLowH) {
+      hintTxt = 'CHARGE LOW — click does nothing · land to recharge faster';
+    } else if (touchUiHint) {
+      hintTxt = touchHintTxt;
+    } else if (gameMode === 'run') {
       hintTxt = 'Gauntlet: first move starts timer · shoot husk cores · R×2 restart';
     } else if (!isEasyControls()) {
       hintTxt = 'Hold LMB/RMB grapple · F fire';
-    } else if (hit && !isBot && inRange) {
-      hintTxt = 'Hold LMB — grappling · RMB second hook';
+    } else if (hit && isBot) {
+      hintTxt = 'Over bot — LMB fires · RMB grapples the bot';
+    } else if (hit && inRange) {
+      hintTxt = 'HOLD LMB: grapple · RMB: 2nd hook · release mouse to let go';
     } else {
-      hintTxt = 'LMB fire · RMB grapple';
+      hintTxt = 'LMB hold: fire · aim at wall/floor: LMB grapples';
     }
     setText(controlHintEl, hintTxt);
   }
@@ -2222,8 +2452,11 @@
         if (gameMode === 'run' || !bots[j].alive) continue;
         ctx.fillStyle = bots[j].classCss || '#ff4455';
         ctx.beginPath();
-        ctx.arc(mapV(bots[j].pos.x), mapV(bots[j].pos.z), 3.5, 0, Math.PI * 2);
+        ctx.arc(mapV(bots[j].pos.x), mapV(bots[j].pos.z), 5, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1;
+        ctx.stroke();
       }
       // Player triangle rotated by yaw (forward = -sin/-cos yaw in XZ)
       var px = mapV(playerPos.x), py = mapV(playerPos.z);
@@ -2292,7 +2525,8 @@
         pos: boltMesh.position.clone(),
         vel: dir.clone().multiplyScalar(cls.boltSpeed),
         life: 2.5,
-        damage: cls.boltDamage
+        damage: cls.boltDamage,
+        sourceClass: cls.name.toUpperCase()
       });
     }
   }
@@ -2303,8 +2537,9 @@
     spawnTracer(muzzle, target, 0xc084fc, 0.05, 0.3);
     var d = pointSegmentDistance(playerPos, muzzle, target);
     if (d < 1.2) {
-      damagePlayer(bot.cls.boltDamage);
+      damagePlayer(bot.cls.boltDamage, bot.className.toUpperCase());
     }
+    shotsSinceRespawn += 1;
   }
 
   function tryRepairHeal(bot) {
@@ -2564,6 +2799,7 @@
       bots[sbi].grappleActive = false;
       if (bots[sbi].ropeMesh) bots[sbi].ropeMesh.visible = false;
       if (bots[sbi].teleMesh) bots[sbi].teleMesh.visible = false;
+      if (bots[sbi].hullHolder) bots[sbi].hullHolder.visible = false;
     }
     for (var spi = 0; spi < pickups.length; spi++) {
       pickups[spi].mesh.visible = false;
@@ -2967,6 +3203,8 @@
       }
     }
 
+    simNow += dt;
+
     // Weapon timers
     if (fireCooldown > 0) fireCooldown = Math.max(0, fireCooldown - dt);
     if (reloadTimer > 0) {
@@ -2976,7 +3214,6 @@
         pistolReloadLeft = 0;
         weaponAmmo = WEAPONS[currentWeapon].maxAmmo;
         ammoStore[currentWeapon] = weaponAmmo;
-        setStatus('Ready!');
         updateHUD();
       }
     }
@@ -2986,6 +3223,11 @@
     }
 
     supportTimers(dt);
+
+    // Hull regen after 5s without damage (+12/s)
+    if (playerHealth > 0 && playerHealth < 100 && simNow - lastDamageAt > 5) {
+      playerHealth = Math.min(100, playerHealth + 12 * dt);
+    }
 
     // Grapple battery regen (faster when grounded)
     var battRate = grounded ? 30 : 18;
@@ -3044,6 +3286,10 @@
         slideHintRunShown = true;
         showToast('Hold C to slide and keep speed');
       }
+      if (gameMode === 'arena' && !slideHintShownCtx) {
+        slideHintShownCtx = true;
+        setStatus('Hold C to slide and keep your speed');
+      }
       if (!slideHintShown) {
         slideHintShown = true;
         setStatus('Sliding! Release C to stand - Space jumps out of a slide');
@@ -3051,6 +3297,15 @@
     }
     if (isSliding && (!slideKey || !grounded || horizSpeedNow < 2.5)) isSliding = false;
     if (isSliding) accel *= 0.35;
+    if (anyHooked) {
+      hookHeldTime += dt;
+      if (hookHeldTime > 1.5 && !hookHintShownCtx) {
+        hookHintShownCtx = true;
+        setStatus('Space while hooked = boost off');
+      }
+    } else {
+      hookHeldTime = 0;
+    }
     velocity.x += moveX * accel * dt;
     velocity.z += moveZ * accel * dt;
 
@@ -3117,6 +3372,10 @@
     if (spaceHeld && grounded && !anyHooked) {
       if (gameMode === 'run' && !bhopHintRunShown) {
         bhopHintRunShown = true;
+        showToast('Bhop! Holding Space re-jumps on landing');
+      }
+      if (gameMode === 'arena' && !bhopHintShownArena) {
+        bhopHintShownArena = true;
         showToast('Bhop! Holding Space re-jumps on landing');
       }
       velocity.y = JUMP_SPEED;
@@ -3221,6 +3480,7 @@
       if (gameMode === 'run') continue;
       var bot = bots[bIdx];
       if (!bot.alive) {
+        if (bot.hullHolder) bot.hullHolder.visible = false;
         bot.ragdollTimer -= dt;
         // Keep the whole wreck synced to the physics body so parts rest on the floor correctly
         bot.group.position.copy(bot.pos);
@@ -3241,6 +3501,7 @@
         }
         if (bot.ragdollTimer <= 0) {
           resetBot(bot);
+          spawnExplosion(bot.pos, 0x22d3ee, 2);
         }
         continue;
       }
@@ -3384,6 +3645,16 @@
       bot.grounded = resolveEntityAABB(bot.pos, bot.vel, 0.5, 1.0, 0.5);
       bot.group.position.copy(bot.pos);
       bot.group.rotation.y = Math.atan2(dirX, dirZ);
+      if (bot.hullHolder) {
+        bot.hullHolder.visible = bot.hp < bot.maxHp;
+        if (bot.hullHolder.visible) {
+          bot.hullHolder.position.set(bot.pos.x, bot.pos.y + 2.3 * bot.classScale, bot.pos.z);
+          bot.hullHolder.quaternion.copy(camera.quaternion);
+          if (bot.hullFg) {
+            bot.hullFg.scale.x = Math.max(0, bot.hp / bot.maxHp) * 1.1;
+          }
+        }
+      }
 
       // --- Combat by class ---
       if (cls.name === 'Sniper') {
@@ -3391,22 +3662,28 @@
           bot.sniperTimer -= dt;
           if (bot.teleMesh) {
             bot.teleMesh.visible = true;
+            bot.teleMesh.material.opacity = (bot.sniperTimer < 0.2) ? (Math.sin(now * 0.05) > 0 ? 0.95 : 0.35) : 0.75;
             setBeam(bot.teleMesh, botMuzzle(bot), bot.sniperTarget);
+            if (sniperTargetRing) {
+              sniperTargetRing.visible = true;
+              sniperTargetRing.position.copy(bot.sniperTarget);
+            }
           }
           if (bot.sniperTimer <= 0) {
             fireSniperShot(bot);
             bot.sniperState = 0;
             bot.sniperCooldown = 2.2;
             if (bot.teleMesh) bot.teleMesh.visible = false;
+            if (sniperTargetRing) sniperTargetRing.visible = false;
           }
         } else {
           bot.sniperCooldown -= dt;
-          if (bot.sniperCooldown <= 0 && flatDist < 38 && flatDist > 4) {
+          if (bot.sniperCooldown <= 0 && flatDist < 38 && flatDist > 4 && attacksAllowed() && simNow >= burstSuppressUntil) {
             bot.sniperTarget.copy(playerPos).addScaledVector(velocity, 0.5 * 0.85);
             bot.sniperTarget.y += 0.1;
             if (botHasLOS(bot, bot.sniperTarget, now)) {
               bot.sniperState = 1;
-              bot.sniperTimer = 0.5;
+              bot.sniperTimer = (shotsSinceRespawn < 2) ? 0.75 : 0.5;
             }
           }
         }
@@ -3430,7 +3707,7 @@
               bot.burstPause = cls.burstPause * (0.85 + Math.random() * 0.4);
             }
           }
-        } else if (flatDist < 36) {
+        } else if (flatDist < 36 && attacksAllowed() && simNow >= burstSuppressUntil) {
           // Only start a burst with line-of-sight to the predicted aim point
           botAimTmp.copy(playerPos).addScaledVector(velocity, flatDist / cls.boltSpeed * 0.75);
           botAimTmp.y += 0.15;
@@ -3450,7 +3727,7 @@
       eb.mesh.position.copy(eb.pos);
 
       if (eb.pos.distanceTo(playerPos) < 0.95) {
-        damagePlayer(eb.damage || 8);
+        damagePlayer(eb.damage || 8, eb.sourceClass || 'UNIT');
         poolRelease(boltPool, eb.mesh);
         enemyBolts.splice(ebi, 1);
         continue;
@@ -3502,7 +3779,10 @@
   function supportTimers(dt) {
     if (toastTimer > 0) {
       toastTimer -= dt;
-      if (toastTimer <= 0 && toastEl && toastEl.classList) toastEl.classList.remove('show');
+      if (toastTimer <= 0 && toastEl && toastEl.classList) {
+        toastEl.classList.remove('show');
+        toastEl.classList.remove('death');
+      }
     }
     if (hitmarkerTimer > 0) {
       hitmarkerTimer -= dt;
@@ -3522,6 +3802,7 @@
   if (modeRunBtnEl && modeRunBtnEl.classList) modeRunBtnEl.classList.remove('active');
   updateRunBestHUD();
   initQuality();
+  loadSettingsPref();
   applySettingsFromDOM();
   resize();
   updateQuestHUD();

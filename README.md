@@ -55,6 +55,19 @@ Weapons other than the Pistol are locked until you grab their pickup in the aren
 (they respawn 10s after pickup). Ammo is kept per weapon; empty non-infinite weapons
 fall back to the Pistol.
 
+### Arena fairness & onboarding
+
+New players get a fair start: bots won't open fire until you act (move, grapple, or
+shoot) or 6s pass, and after you respawn there's a short suppression window (the
+Sniper also waits 2.5s+). Hull regenerates +12/s after 5s without damage. The Pulse
+pickup now sits on a low yellow crate right ahead of spawn — walk into the yellow
+cube to unlock it; locked weapon keys flash where that weapon lives. The hint line
+above the crosshair always tells you what LMB will do (grapple / fire / charge-low),
+bots show little hull bars when damaged, and the pause screen resumes with your
+score, current quest progress, and best arena score. Sensitivity/FOV/Easy-controls
+choices persist across visits (`scraplineSettings.v1`); arena best score persists
+under `scraplineArenaBest.v1`.
+
 ### Enemy units (all robots, 3-unit roster)
 
 - **Juggernaut** — huge, 230 hull, slow shotgun volleys. Spawns at (12, −12).
