@@ -42,6 +42,7 @@
   var qualityToggleEl = document.getElementById('qualityToggle');
   var qualitySelectEl = document.getElementById('qualitySelect');
   var qualityStatusEl = document.getElementById('qualityStatus');
+  var difficultySelectEl = document.getElementById('difficultySelect');
   var easyControlsToggleEl = document.getElementById('easyControlsToggle');
   var controlHintEl = document.getElementById('controlHint');
   var touchControlsEl = document.getElementById('touchControls');
@@ -136,16 +137,12 @@
     return;
   }
 
-  // Antialias is init-time only: read the saved resolved tier once, before creating the renderer
-  var savedAaTier = null;
-  try {
-    var rawAaPref = window.localStorage ? window.localStorage.getItem('scraplineQuality.v1') : null;
-    if (rawAaPref) {
-      var parsedAaPref = JSON.parse(rawAaPref);
-      if (parsedAaPref && parsedAaPref.resolved) savedAaTier = parsedAaPref.resolved;
-    }
-  } catch (eAaPref) { /* default AA on */ }
-  var rendererAntialiasCreated = !(savedAaTier === 'low' || savedAaTier === 'low075');
+  // Antialias is init-time only: decide BEFORE creating the renderer from detection
+  // (throwaway-probe GPU string is cached in detectVotes() and reused by detectInitialTier).
+  var cachedDetectVotes = null;
+  var preDetectVotes = detectVotes();
+  var preDetectedTier = tierFromVotes(preDetectVotes);
+  var rendererAntialiasCreated = !(preDetectedTier === 'low' || preDetectVotes.weak >= 1);
 
   var renderer;
   try {
@@ -183,8 +180,9 @@
   }
   window.addEventListener('resize', resize);
 
-  // Lighting (dir light casts the one 1024 shadow map over the 48x48 arena)
-  scene.add(new THREE.HemisphereLight(0xaecbff, 0x262b44, 1.05));
+  // Lighting (dir light casts the one shadow map over the 48x48 arena; size per tier)
+  var hemiLight = new THREE.HemisphereLight(0xaecbff, 0x262b44, 1.05);
+  scene.add(hemiLight);
   var dirLight = new THREE.DirectionalLight(0xffffff, 1.15);
   dirLight.position.set(18, 32, 14);
   dirLight.castShadow = true;
@@ -225,10 +223,10 @@
   // --- Adaptive quality tiers (low-end performance) ---
   var QUALITY_STORAGE_KEY = 'scraplineQuality.v1';
   var QUALITY_TIERS = {
-    high: { pixelRatioCap: 1.5, shadows: true, botPartsCastShadow: true, fogFar: 110, far: 220, crosshairRate: 0.08, minimapRate: 0.10, label: 'High' },
-    balanced: { pixelRatioCap: 1.25, shadows: true, botPartsCastShadow: false, fogFar: 90, far: 180, crosshairRate: 0.12, minimapRate: 0.15, label: 'Balanced' },
-    low: { pixelRatioCap: 1.0, shadows: false, botPartsCastShadow: false, fogFar: 70, far: 140, crosshairRate: 0.20, minimapRate: 0.25, label: 'Low' },
-    low075: { pixelRatioCap: 0.75, shadows: false, botPartsCastShadow: false, fogFar: 70, far: 140, crosshairRate: 0.20, minimapRate: 0.25, label: 'Low emergency' }
+    high: { pixelRatioCap: 1.5, shadows: true, shadowSize: 1024, botPartsCastShadow: true, fogFar: 110, far: 220, crosshairRate: 0.08, minimapRate: 0.10, label: 'High' },
+    balanced: { pixelRatioCap: 1.25, shadows: true, shadowSize: 512, botPartsCastShadow: false, fogFar: 90, far: 180, crosshairRate: 0.12, minimapRate: 0.15, label: 'Balanced' },
+    low: { pixelRatioCap: 1.0, shadows: false, shadowSize: 0, botPartsCastShadow: false, fogFar: 70, far: 140, crosshairRate: 0.20, minimapRate: 0.25, label: 'Low' },
+    low075: { pixelRatioCap: 0.75, shadows: false, shadowSize: 0, botPartsCastShadow: false, fogFar: 70, far: 140, crosshairRate: 0.20, minimapRate: 0.25, label: 'Low emergency' }
   };
   var QUALITY_LADDER = ['high', 'balanced', 'low', 'low075'];
   var currentTier = 'high';
@@ -237,10 +235,18 @@
   var crosshairRate = 0.08;
   var minimapRate = 0.10;
   var botPartMeshes = [];
+  var lambertSwapMeshes = [];
+  var lambertCache = {};
+  var trimBasicCache = {};
   var govEmaMs = 16.7;
   var govAccum = 0;
   var govUpVotes = 0;
   var lastGovStepAt = 0;
+  var govLastNow = 0;
+  var govPlayTime = 0;
+  var govManualLowVotes = 0;
+  var probeRenderedCount = 0;
+  var renderedFrameCount = 0;
   var lockFallback = false;
   var lockRequestAt = 0;
   var probeFrameCount = 0;
@@ -268,6 +274,7 @@
     mesh.position.set(x, y, z);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    registerLambertMesh(mesh, false);
     scene.add(mesh);
 
     if (trimColor !== undefined && trimColor !== null) {
@@ -280,6 +287,7 @@
       var trim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, 0.14, d + 0.14), trimMat);
       trim.position.set(x, y + h * 0.5 + 0.07, z);
       trim.receiveShadow = true;
+      registerLambertMesh(trim, true);
       scene.add(trim);
     }
 
@@ -305,6 +313,7 @@
   );
   floorMesh.rotation.x = -Math.PI / 2;
   floorMesh.receiveShadow = true;
+  registerLambertMesh(floorMesh, false);
   scene.add(floorMesh);
   grappleTargets.push(floorMesh);
 
@@ -816,6 +825,11 @@
       spawnAtSim = simNow;
       shotsSinceRespawn = 0;
       burstSuppressUntil = simNow + 1.5;
+      playerHasActed = false;
+      for (var rbi2 = 0; rbi2 < bots.length; rbi2++) {
+        bots[rbi2].burstLeft = 0;
+        bots[rbi2].burstPause = 1.2 + Math.random() * 0.8;
+      }
       for (var rbi = 0; rbi < bots.length; rbi++) {
         if (bots[rbi].className === 'Sniper') {
           bots[rbi].sniperCooldown = Math.max(bots[rbi].sniperCooldown, 2.5);
@@ -1088,10 +1102,54 @@
 
   // --- Robot unit classes (spawn index -> class). No living creatures. ---
   var BOT_CLASSES = [
-    { name: 'Juggernaut', hp: 230, speedMul: 0.62, range: 7, css: '#f97316', color: 0xf97316, weapon: 'shotgun', boltSpeed: 22, boltDamage: 5, pellets: 4, burst: 1, burstInterval: 0.1, burstPause: 1.7, spread: 0.09, strafe: 2.6, scale: 1.3, grappleMin: 7, grappleMax: 12 },
-    { name: 'Sniper', hp: 90, speedMul: 0.85, range: 20, css: '#a855f7', color: 0xa855f7, weapon: 'railgun', boltSpeed: 60, boltDamage: 22, burst: 1, burstInterval: 0.1, burstPause: 2.2, spread: 0, strafe: 3.4, scale: 1.0, grappleMin: 6, grappleMax: 11 },
-    { name: 'Assault', hp: 130, speedMul: 1.0, range: 10, css: '#facc15', color: 0xfacc15, weapon: 'pulse', boltSpeed: 26, boltDamage: 5, burst: 5, burstInterval: 0.11, burstPause: 0.9, spread: 0.028, strafe: 5.0, scale: 1.05, grappleMin: 5, grappleMax: 9 }
+    { name: 'Juggernaut', hp: 180, speedMul: 0.62, range: 9, css: '#f97316', color: 0xf97316, weapon: 'shotgun', boltSpeed: 20, boltDamage: 4, pellets: 3, burst: 1, burstInterval: 0.1, burstPause: 2.6, spread: 0.12, lead: 0.55, strafe: 2.6, scale: 1.3, grappleMin: 7, grappleMax: 12 },
+    { name: 'Sniper', hp: 90, speedMul: 0.85, range: 23, css: '#a855f7', color: 0xa855f7, weapon: 'railgun', boltSpeed: 60, boltDamage: 18, burst: 1, burstInterval: 0.1, burstPause: 4.2, spread: 0, lead: 0.45, strafe: 3.2, scale: 1.0, grappleMin: 6, grappleMax: 11, postShotCd: 4.2, telegraph: 0.85 },
+    { name: 'Assault', hp: 120, speedMul: 1.0, range: 12, css: '#facc15', color: 0xfacc15, weapon: 'pulse', boltSpeed: 23, boltDamage: 4, burst: 3, burstInterval: 0.15, burstPause: 1.7, spread: 0.05, lead: 0.60, strafe: 4.6, scale: 1.05, grappleMin: 5, grappleMax: 9 }
   ];
+
+  var difficultyPref = 'normal';
+  try {
+    var rawDiffPref = window.localStorage ? window.localStorage.getItem('scraplineDifficulty.v1') : null;
+    if (rawDiffPref === 'casual' || rawDiffPref === 'normal' || rawDiffPref === 'expert') difficultyPref = rawDiffPref;
+  } catch (eDiffLoad) { /* default normal */ }
+
+  var DIFFICULTY_SCALARS = {
+    casual: { lead: 0.75, pause: 1.5, dmg: 0.75, boltSpeed: 0.88, spread: 1.4, sniperCd: 1.4, telegraph: 1.3, rangeAdd: 2, burstAssault: 2, burstJuggernaut: 2 },
+    normal: { lead: 1, pause: 1, dmg: 1, boltSpeed: 1, spread: 1, sniperCd: 1, telegraph: 1, rangeAdd: 0, burstAssault: 0, burstJuggernaut: 0 },
+    expert: { lead: 1.25, pause: 0.65, dmg: 1.25, boltSpeed: 1.13, spread: 0.6, sniperCd: 0.6, telegraph: 0.65, rangeAdd: -2, burstAssault: 5, burstJuggernaut: 4 }
+  };
+
+  function computeBotStats(baseCls, diff) {
+    var s = DIFFICULTY_SCALARS[diff] || DIFFICULTY_SCALARS.normal;
+    var out = {};
+    for (var bk in baseCls) {
+      if (Object.prototype.hasOwnProperty.call(baseCls, bk)) out[bk] = baseCls[bk];
+    }
+    out.lead = (baseCls.lead || 0.75) * s.lead;
+    out.burstPause = baseCls.burstPause * s.pause;
+    out.boltDamage = Math.max(1, Math.round(baseCls.boltDamage * s.dmg));
+    out.boltSpeed = baseCls.boltSpeed * s.boltSpeed;
+    out.spread = baseCls.spread * s.spread;
+    out.range = Math.max(4, baseCls.range + s.rangeAdd);
+    if (baseCls.name === 'Assault' && s.burstAssault) out.burst = s.burstAssault;
+    if (baseCls.name === 'Juggernaut' && s.burstJuggernaut) out.burst = s.burstJuggernaut;
+    if (baseCls.postShotCd) out.postShotCd = baseCls.postShotCd * s.sniperCd;
+    if (baseCls.telegraph) out.telegraph = baseCls.telegraph * s.telegraph;
+    return out;
+  }
+
+  if (difficultySelectEl) {
+    difficultySelectEl.addEventListener('change', function () {
+      var dv = difficultySelectEl.value;
+      if (dv !== 'casual' && dv !== 'normal' && dv !== 'expert') dv = 'normal';
+      difficultyPref = dv;
+      try {
+        if (window.localStorage) window.localStorage.setItem('scraplineDifficulty.v1', dv);
+      } catch (eDiffSave) {}
+      var diffLabels = { casual: 'Casual', normal: 'Normal', expert: 'Expert' };
+      setStatus('Robot skill: ' + diffLabels[dv] + ' — applies on bot reboot');
+    });
+  }
 
   // AI Enemy Robot Units (3-unit roster; Repairer heal code kept for future classes)
   var bots = [];
@@ -1107,7 +1165,7 @@
   var hullBgMat = new THREE.MeshBasicMaterial({ color: 0x111827, depthTest: false, transparent: true, opacity: 0.75 });
 
   function createBot(spawnIdx) {
-    var cls = BOT_CLASSES[spawnIdx % BOT_CLASSES.length];
+    var cls = computeBotStats(BOT_CLASSES[spawnIdx % BOT_CLASSES.length], difficultyPref);
     var group = new THREE.Group();
     var spawnPos = BOT_SPAWNS[spawnIdx % BOT_SPAWNS.length];
     group.position.copy(spawnPos);
@@ -1254,6 +1312,7 @@
       parts[i].mesh.userData.botRef = bot;
       parts[i].mesh.castShadow = true;
       botPartMeshes.push(parts[i].mesh);
+      registerLambertMesh(parts[i].mesh, false);
       parts[i].mesh.receiveShadow = true;
       group.add(parts[i].mesh);
       grappleTargets.push(parts[i].mesh);
@@ -1529,9 +1588,12 @@
     if (!boltMesh) return;
     boltMesh.material.color.setHex(0xff3355);
     boltMesh.position.copy(sentryTmpA);
+    boltMesh.scale.set(1, 1, 2.2);
+    boltMesh.quaternion.setFromUnitVectors(boltZAxisTmp, dir);
     enemyBolts.push({
       mesh: boltMesh,
       pos: sentryTmpA.clone(),
+      prevPos: sentryTmpA.clone(),
       vel: dir.clone().multiplyScalar(16),
       life: 2.5,
       damage: 0,
@@ -1574,6 +1636,8 @@
     var sp = BOT_SPAWNS[bot.id % BOT_SPAWNS.length];
     bot.pos.copy(sp);
     bot.vel.set(0, 0, 0);
+    bot.cls = computeBotStats(BOT_CLASSES[bot.id % BOT_CLASSES.length], difficultyPref);
+    bot.maxHp = bot.cls.hp;
     bot.hp = bot.maxHp;
     bot.alive = true;
     bot.ragdollTimer = 0;
@@ -2892,6 +2956,7 @@
   var muzzleScratch = new THREE.Vector3();
   var botAimTmp = new THREE.Vector3();
   var botPelletDirTmp = new THREE.Vector3();
+  var boltZAxisTmp = new THREE.Vector3(0, 0, 1);
 
   // Per-bot LOS cache (150ms TTL) so burst/sniper starts don't raycast every frame
   function botHasLOS(bot, target, now) {
@@ -2909,13 +2974,19 @@
     return m;
   }
 
-  function fireBotBolt(bot) {
+  function fireBotBolt(bot, now) {
     var cls = bot.cls;
     var muzzle = botMuzzle(bot);
     var dist = bot.pos.distanceTo(playerPos);
-    var leadTime = dist / cls.boltSpeed * 0.75;
+    var leadTime = dist / cls.boltSpeed * (cls.lead || 0.75);
     botAimTmp.copy(playerPos).addScaledVector(velocity, leadTime);
     botAimTmp.y += 0.15;
+    // LOS recheck before EACH bolt: abort the burst into its pause on blockage
+    if (!hasLOS(muzzle, botAimTmp)) {
+      bot.burstLeft = 0;
+      bot.burstPause = cls.burstPause * (0.85 + Math.random() * 0.4);
+      return false;
+    }
     var baseDir = botAimTmp.sub(muzzle).normalize();
     var pellets = cls.pellets || 1;
     for (var pp = 0; pp < pellets; pp++) {
@@ -2932,26 +3003,32 @@
       if (!boltMesh) continue;
       boltMesh.material.color.setHex(cls.color);
       boltMesh.position.copy(muzzle);
+      boltMesh.scale.set(1, 1, 2.2);
+      boltMesh.quaternion.setFromUnitVectors(boltZAxisTmp, dir);
       enemyBolts.push({
         mesh: boltMesh,
         pos: boltMesh.position.clone(),
+        prevPos: boltMesh.position.clone(),
         vel: dir.clone().multiplyScalar(cls.boltSpeed),
         life: 2.5,
         damage: cls.boltDamage,
         sourceClass: cls.name.toUpperCase()
       });
     }
+    return true;
   }
 
   function fireSniperShot(bot) {
     var muzzle = botMuzzle(bot);
     var target = bot.sniperTarget;
+    if (!hasLOS(muzzle, target)) return false;
     spawnTracer(muzzle, target, 0xc084fc, 0.05, 0.3);
     var d = pointSegmentDistance(playerPos, muzzle, target);
-    if (d < 1.2) {
+    if (d < 0.9) {
       damagePlayer(bot.cls.boltDamage, bot.className.toUpperCase());
     }
     shotsSinceRespawn += 1;
+    return true;
   }
 
   function tryRepairHeal(bot) {
@@ -2992,7 +3069,7 @@
   function persistQuality() {
     try {
       if (window.localStorage) {
-        window.localStorage.setItem(QUALITY_STORAGE_KEY, JSON.stringify({ mode: qualityMode, resolved: currentTier }));
+        window.localStorage.setItem(QUALITY_STORAGE_KEY, JSON.stringify({ mode: qualityMode, resolved: currentTier, detected: detectedTier }));
       }
     } catch (ePersistQ) { /* cosmetic */ }
   }
@@ -3001,6 +3078,9 @@
     govEmaMs = 16.7;
     govAccum = 0;
     govUpVotes = 0;
+    govLastNow = 0;
+    govPlayTime = 0;
+    govManualLowVotes = 0;
     try { lastGovStepAt = performance.now(); } catch (eGovNow) { lastGovStepAt = 0; }
   }
 
@@ -3013,6 +3093,36 @@
     return capIdx;
   }
 
+  function registerLambertMesh(mesh, isTrim) {
+    if (!mesh || mesh.userData._lamReg) return;
+    mesh.userData._lamReg = true;
+    mesh.userData.stdMat = mesh.material;
+    mesh.userData.isTrim = !!isTrim;
+    lambertSwapMeshes.push(mesh);
+  }
+
+  function lambertForMat(stdMat, isTrim) {
+    if (!stdMat || !stdMat.color) return stdMat;
+    if (isTrim) {
+      var trimHex = stdMat.emissive ? stdMat.emissive.getHex() : stdMat.color.getHex();
+      if (!trimBasicCache[trimHex]) {
+        trimBasicCache[trimHex] = new THREE.MeshBasicMaterial({ color: trimHex });
+      }
+      return trimBasicCache[trimHex];
+    }
+    var cHex = stdMat.color.getHex();
+    var emHex = 0;
+    if (stdMat.emissive) {
+      var emScaled = stdMat.emissive.clone().multiplyScalar(0.6);
+      emHex = emScaled.getHex();
+    }
+    var key = cHex + '|' + emHex;
+    if (!lambertCache[key]) {
+      lambertCache[key] = new THREE.MeshLambertMaterial({ color: cHex, emissive: emHex });
+    }
+    return lambertCache[key];
+  }
+
   function applyTier(tierName, reason) {
     var def = QUALITY_TIERS[tierName] || QUALITY_TIERS.high;
     if (!QUALITY_TIERS[tierName]) tierName = 'high';
@@ -3022,11 +3132,34 @@
     var shadowsOn = def.shadows;
     if (qualityMode === 'auto' && qualityToggleEl && !qualityToggleEl.checked) shadowsOn = false;
     dirLight.castShadow = shadowsOn;
+    if (shadowsOn && def.shadowSize && dirLight.shadow && dirLight.shadow.mapSize) {
+      if (dirLight.shadow.mapSize.x !== def.shadowSize) {
+        dirLight.shadow.mapSize.set(def.shadowSize, def.shadowSize);
+        if (dirLight.shadow.map) {
+          dirLight.shadow.map.dispose();
+          dirLight.shadow.map = null;
+        }
+      }
+    }
     if (scene.fog) scene.fog.far = def.fogFar;
     crosshairRate = def.crosshairRate;
     minimapRate = def.minimapRate;
     for (var bpi = 0; bpi < botPartMeshes.length; bpi++) {
       botPartMeshes[bpi].castShadow = def.botPartsCastShadow;
+    }
+    var isLowTier = (tierName === 'low' || tierName === 'low075');
+    if (isLowTier) {
+      for (var lmi = 0; lmi < lambertSwapMeshes.length; lmi++) {
+        var lmMesh = lambertSwapMeshes[lmi];
+        if (lmMesh.userData.stdMat) lmMesh.material = lambertForMat(lmMesh.userData.stdMat, lmMesh.userData.isTrim);
+      }
+      if (fillLight) fillLight.visible = false;
+    } else {
+      for (var lmi2 = 0; lmi2 < lambertSwapMeshes.length; lmi2++) {
+        var lmMesh2 = lambertSwapMeshes[lmi2];
+        if (lmMesh2.userData.stdMat) lmMesh2.material = lmMesh2.userData.stdMat;
+      }
+      if (fillLight) fillLight.visible = true;
     }
     camera.far = def.far;
     resize();
@@ -3035,21 +3168,25 @@
     if (rendererAntialiasCreated && (tierName === 'low' || tierName === 'low075')) statusTxt += ' · restart for full Low';
     setText(qualityStatusEl, statusTxt);
     persistQuality();
+    if (typeof reason === 'string' && (reason.indexOf('governor') === 0 || reason === 'manual-floor')) {
+      showToast('Quality → ' + def.label + ' · ' + scale.toFixed(2) + 'x' + ((rendererAntialiasCreated && isLowTier) ? ' restart for full Low' : ''));
+    }
   }
 
   function finishMenuProbe() {
     probeDone = true;
     if (!probeDts.length) return;
-    var sorted = probeDts.slice().sort(function (a, b) { return a - b; });
-    var medianMs = sorted[Math.floor(sorted.length / 2)];
-    if (!medianMs || medianMs <= 0) return;
-    var probeFps = 1000 / medianMs;
+    var sumMs = 0;
+    for (var pti = 0; pti < probeDts.length; pti++) sumMs += probeDts[pti];
+    var meanMs = sumMs / probeDts.length;
+    if (!meanMs || meanMs <= 0) return;
+    var effFps = 1000 / (meanMs * 0.65);
     var detIdx = QUALITY_LADDER.indexOf(detectedTier);
     if (detIdx < 0) detIdx = 0;
     var targetIdx = detIdx;
-    if (probeFps < 20) {
+    if (effFps < 30) {
       targetIdx = QUALITY_LADDER.indexOf('low');
-    } else if (probeFps < 30) {
+    } else if (effFps < 45) {
       targetIdx = Math.min(QUALITY_LADDER.indexOf('low'), detIdx + 1);
     }
     if (targetIdx > detIdx) {
@@ -3058,71 +3195,103 @@
     }
   }
 
-  function detectInitialTier() {
-    var weak = 0;
-    var med = 0;
+  function detectVotes() {
+    if (cachedDetectVotes) return cachedDetectVotes;
+    var votes = { weak: 0, med: 0 };
     try {
       var nav = window.navigator || {};
       if (typeof nav.deviceMemory === 'number') {
-        if (nav.deviceMemory <= 2) weak += 1;
-        else if (nav.deviceMemory <= 4) med += 1;
+        if (nav.deviceMemory <= 2) votes.weak += 1;
+        else if (nav.deviceMemory <= 4) votes.med += 1;
+      } else {
+        votes.med += 1;
       }
       if (typeof nav.hardwareConcurrency === 'number') {
-        if (nav.hardwareConcurrency <= 2) weak += 1;
-        else if (nav.hardwareConcurrency <= 4) med += 1;
+        if (nav.hardwareConcurrency <= 2) votes.weak += 1;
+        else if (nav.hardwareConcurrency <= 4) votes.med += 1;
       }
       var ua = String(nav.userAgent || '').toLowerCase();
       var coarse = false;
       try { coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (eMq) {}
-      if (coarse || /android|iphone|ipad|ipod|mobile/.test(ua)) med += 1;
+      if (coarse || /android|iphone|ipad|ipod|mobile/.test(ua)) votes.med += 1;
+      var gpuWeak = false;
       try {
         var probeCanvas = document.createElement('canvas');
         var gl = null;
         if (probeCanvas.getContext) {
           gl = probeCanvas.getContext('webgl2') || probeCanvas.getContext('webgl');
         }
+        var rs = '';
         if (gl) {
           var ext = null;
           try { ext = gl.getExtension('WEBGL_debug_renderer_info'); } catch (eExt) {}
-          var rstr = '';
           if (ext) {
-            try { rstr = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || ''); } catch (eR1) {}
+            try { rs = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || ''); } catch (eR1) {}
           }
-          if (!rstr) {
-            try { rstr = String(gl.getParameter(gl.RENDERER) || ''); } catch (eR2) {}
+          if (!rs) {
+            try { rs = String(gl.getParameter(gl.RENDERER) || ''); } catch (eR2) {}
           }
-          var rs = rstr.toLowerCase();
-          if (/swiftshader|llvmpipe|software/.test(rs)) weak += 1;
-          else if (/hd graphics (4000|4400|4600|5000|510|515|520|530|550|615|620)/.test(rs) || /adreno [345]\d\d/.test(rs)) weak += 1;
-          else if (/intel|adreno|mali/.test(rs)) med += 1;
         }
-      } catch (eGlProbe) { /* detection is best-effort */ }
+        rs = rs.toLowerCase();
+        if (/swiftshader|llvmpipe|software/.test(rs)) { votes.weak += 1; gpuWeak = true; }
+        else if (/hd graphics (4000|4400|4600|5000|510|515|520|530|550|615|620)/.test(rs) || /adreno [345]\d\d/.test(rs)) { votes.weak += 1; gpuWeak = true; }
+        else if (/(hd|uhd) graphics (610|620|630|640|650|655)/.test(rs) || /iris/.test(rs) || /adreno 6\d\d/.test(rs) || /mali-g(52|57)/.test(rs) || /intel|adreno|mali/.test(rs)) votes.med += 1;
+        else if (!/(nvidia|geforce|amd|radeon|apple|qualcomm|samsung|powervr|imgtec|vivante)/.test(rs)) votes.med += 1;
+      } catch (eGlProbe) { votes.med += 1; }
+      if (!gpuWeak) {
+        var bigScreen = false;
+        try { bigScreen = !!(window.screen && window.screen.width >= 2560 && window.screen.height >= 1440); } catch (eScreen) {}
+        if (bigScreen || (window.devicePixelRatio || 1) >= 2) votes.med += 1;
+      }
     } catch (eDetect) { /* detection is best-effort */ }
-    if (weak >= 2) return 'low';
-    if (weak >= 1 || med >= 2) return 'balanced';
+    cachedDetectVotes = votes;
+    return votes;
+  }
+
+  function tierFromVotes(votes) {
+    if (votes.weak >= 2) return 'low';
+    if (votes.weak >= 1 || votes.med >= 2) return 'balanced';
     return 'high';
+  }
+
+  function detectInitialTier() {
+    return tierFromVotes(detectVotes());
   }
 
   function initQuality() {
     var savedMode = null;
+    var savedResolved = null;
     try {
       var rawSaved = window.localStorage ? window.localStorage.getItem(QUALITY_STORAGE_KEY) : null;
       if (rawSaved) {
         var parsedSaved = JSON.parse(rawSaved);
-        if (parsedSaved && (parsedSaved.mode === 'auto' || parsedSaved.mode === 'high' || parsedSaved.mode === 'balanced' || parsedSaved.mode === 'low')) {
-          savedMode = parsedSaved.mode;
+        if (parsedSaved) {
+          if (parsedSaved.mode === 'auto' || parsedSaved.mode === 'high' || parsedSaved.mode === 'balanced' || parsedSaved.mode === 'low') {
+            savedMode = parsedSaved.mode;
+          }
+          if (parsedSaved.resolved && QUALITY_TIERS[parsedSaved.resolved]) savedResolved = parsedSaved.resolved;
         }
       }
     } catch (eLoadQ) { /* cosmetic */ }
-    var modeVal = 'auto';
-    if (qualitySelectEl && qualitySelectEl.value) modeVal = qualitySelectEl.value;
-    else if (savedMode) modeVal = savedMode;
+    // Storage wins over the DOM default; the select is then synced FROM storage.
+    var modeVal = savedMode || (qualitySelectEl && qualitySelectEl.value) || 'auto';
     if (modeVal !== 'auto' && modeVal !== 'high' && modeVal !== 'balanced' && modeVal !== 'low') modeVal = 'auto';
     qualityMode = modeVal;
     if (qualitySelectEl) qualitySelectEl.value = modeVal;
     detectedTier = detectInitialTier();
     resetGovernor();
-    applyTier(qualityMode === 'auto' ? detectedTier : qualityMode, 'init');
+    var startTier;
+    if (qualityMode === 'auto') {
+      var worstIdx = QUALITY_LADDER.indexOf(detectedTier);
+      if (savedResolved) {
+        worstIdx = Math.max(worstIdx, QUALITY_LADDER.indexOf(savedResolved));
+      }
+      worstIdx = Math.max(worstIdx, qualityAutoCapIndex());
+      startTier = QUALITY_LADDER[worstIdx];
+    } else {
+      startTier = qualityMode;
+    }
+    applyTier(startTier, 'init');
   }
 
   if (qualitySelectEl) {
@@ -3695,58 +3864,102 @@
     var resultsOpen = (runResultsEl && runResultsEl.classList && runResultsEl.classList.contains('show'));
     paused = (overlayEl ? !overlayEl.classList.contains('hidden') : false) || !!resultsOpen;
 
-    // Menu frame probe (Auto only): first ~75 paused rAF frames, skip 15 warmup, median fps
-    if (!probeDone && paused && qualityMode === 'auto' && !document.hidden) {
-      if (lastProbeNow > 0) {
-        var probeDtMs = now - lastProbeNow;
-        probeFrameCount += 1;
-        if (probeFrameCount > 15 && probeDtMs > 0 && probeDtMs < 1000) {
-          probeDts.push(probeDtMs);
-        }
-        if (probeFrameCount >= 75) finishMenuProbe();
-      }
-      lastProbeNow = now;
-    }
-
     if (paused) {
       govAccum = 0;
       govUpVotes = 0;
-      // Paused render decimation on lower tiers (probe above still sees every rAF timestamp)
-      if (currentTier === 'balanced' || currentTier === 'low' || currentTier === 'low075') {
+      govManualLowVotes = 0;
+      govLastNow = 0;
+      // Menu probe (Auto only): while probing, render every rAF from the arena spawn
+      // view and sample only frames where renderer.render actually executed.
+      var probingNow = (!probeDone && qualityMode === 'auto' && !document.hidden);
+      var probeSavedCam = null;
+      if (probingNow) {
+        probeSavedCam = { x: camera.position.x, y: camera.position.y, z: camera.position.z, rx: camera.rotation.x, ry: camera.rotation.y, rz: camera.rotation.z };
+        camera.position.set(0, PLAYER_HALF_H + EYE_OFFSET, 16);
+        camera.rotation.set(0, 0, 0);
+      }
+      var doRenderPaused = true;
+      if (!probingNow && (currentTier === 'balanced' || currentTier === 'low' || currentTier === 'low075')) {
         if (!resizePendingRender) {
           pausedFrameCount += 1;
-          if (pausedFrameCount % 3 !== 0) return;
+          if (pausedFrameCount % 3 !== 0) doRenderPaused = false;
         }
       }
-      renderer.render(scene, camera);
-      resizePendingRender = false;
+      if (doRenderPaused) {
+        renderer.render(scene, camera);
+        renderedFrameCount += 1;
+        resizePendingRender = false;
+        if (probingNow) {
+          probeRenderedCount += 1;
+          if (lastProbeNow > 0) {
+            var probeDtMs = now - lastProbeNow;
+            if (probeRenderedCount > 10 && probeDtMs > 0 && probeDtMs < 1000) {
+              probeDts.push(probeDtMs);
+            }
+            if (probeDts.length >= 30) finishMenuProbe();
+          }
+          lastProbeNow = now;
+        }
+      }
+      if (probeSavedCam) {
+        camera.position.set(probeSavedCam.x, probeSavedCam.y, probeSavedCam.z);
+        camera.rotation.set(probeSavedCam.rx, probeSavedCam.ry, probeSavedCam.rz);
+      }
       return;
     }
 
-    // Adaptive quality governor (auto mode only; manual tiers are never stepped)
-    if (qualityMode === 'auto') {
-      govEmaMs = govEmaMs * 0.92 + dt * 1000 * 0.08;
-      govAccum += dt;
-      if (govAccum >= 2) {
+    // Adaptive quality governor: RAW wall-clock frame times (unclamped), 1s evaluations.
+    // Auto steps freely; manual High only has a floor rule (never below Balanced). Manual Balanced/Low locked.
+    {
+      var rawDtMs = (govLastNow > 0) ? (now - govLastNow) : 16.7;
+      govLastNow = now;
+      if (rawDtMs > 0 && rawDtMs < 1000) {
+        govEmaMs = govEmaMs * 0.92 + rawDtMs * 0.08;
+        govAccum += rawDtMs / 1000;
+        govPlayTime += rawDtMs / 1000;
+      }
+      if (govAccum >= 1 && govPlayTime >= 1) {
         govAccum = 0;
-        var govFps = 1000 / Math.max(1, govEmaMs);
-        var govIdx = QUALITY_LADDER.indexOf(currentTier);
-        if (govIdx < 0) govIdx = 0;
-        if (govFps < 42) {
-          govUpVotes = 0;
-          if (govIdx < QUALITY_LADDER.length - 1 && now - lastGovStepAt > 4000) {
-            applyTier(QUALITY_LADDER[govIdx + 1], 'governor-down');
-            lastGovStepAt = now;
-          }
-        } else if (govFps > 57) {
-          govUpVotes += 1;
-          if (govUpVotes >= 3 && govIdx > qualityAutoCapIndex() && now - lastGovStepAt > 4000) {
-            applyTier(QUALITY_LADDER[govIdx - 1], 'governor-up');
-            lastGovStepAt = now;
+        var govFpsNow = 1000 / Math.max(1, govEmaMs);
+        var govIdxNow = QUALITY_LADDER.indexOf(currentTier);
+        if (govIdxNow < 0) govIdxNow = 0;
+        if (qualityMode === 'auto') {
+          if (govFpsNow < 18) {
+            govUpVotes = 0;
+            if (govIdxNow < 2) {
+              applyTier('low', 'governor-fast');
+              lastGovStepAt = now;
+            } else if (currentTier === 'low') {
+              applyTier('low075', 'governor-fast');
+              lastGovStepAt = now;
+            }
+          } else if (govFpsNow < 42) {
+            govUpVotes = 0;
+            if (govIdxNow < QUALITY_LADDER.length - 1 && (govFpsNow < 25 || now - lastGovStepAt > 2000)) {
+              applyTier(QUALITY_LADDER[govIdxNow + 1], (govFpsNow < 25) ? 'governor-fast' : 'governor-down');
+              lastGovStepAt = now;
+            }
+          } else if (govFpsNow > 57) {
+            govUpVotes += 1;
+            if (govUpVotes >= 3 && govIdxNow > qualityAutoCapIndex() && now - lastGovStepAt > 6000) {
+              applyTier(QUALITY_LADDER[govIdxNow - 1], 'governor-up');
+              lastGovStepAt = now;
+              govUpVotes = 0;
+            }
+          } else {
             govUpVotes = 0;
           }
-        } else {
-          govUpVotes = 0;
+        } else if (qualityMode === 'high' && currentTier === 'high') {
+          if (govFpsNow < 30) {
+            govManualLowVotes += 1;
+            if (govManualLowVotes >= 2) {
+              govManualLowVotes = 0;
+              applyTier('balanced', 'manual-floor');
+              lastGovStepAt = now;
+            }
+          } else {
+            govManualLowVotes = 0;
+          }
         }
       }
     }
@@ -4269,20 +4482,20 @@
             }
           }
           if (bot.sniperTimer <= 0) {
-            fireSniperShot(bot);
+            var sniperFiredOk = fireSniperShot(bot);
             bot.sniperState = 0;
-            bot.sniperCooldown = 2.2;
+            bot.sniperCooldown = sniperFiredOk ? (bot.cls.postShotCd || 2.2) : 1.0;
             if (bot.teleMesh) bot.teleMesh.visible = false;
             if (sniperTargetRing) sniperTargetRing.visible = false;
           }
         } else {
           bot.sniperCooldown -= dt;
           if (bot.sniperCooldown <= 0 && flatDist < 38 && flatDist > 4 && attacksAllowed() && simNow >= burstSuppressUntil) {
-            bot.sniperTarget.copy(playerPos).addScaledVector(velocity, 0.5 * 0.85);
+            bot.sniperTarget.copy(playerPos).addScaledVector(velocity, (bot.cls.telegraph || 0.85) * 0.45);
             bot.sniperTarget.y += 0.1;
             if (botHasLOS(bot, bot.sniperTarget, now)) {
               bot.sniperState = 1;
-              bot.sniperTimer = (shotsSinceRespawn < 2) ? 0.75 : 0.5;
+              bot.sniperTimer = (bot.cls.telegraph || 0.85) * ((shotsSinceRespawn < 2) ? 1.235 : 1);
             }
           }
         }
@@ -4299,16 +4512,17 @@
         } else if (bot.burstLeft > 0) {
           bot.burstTimer -= dt;
           if (bot.burstTimer <= 0 && flatDist < 38) {
-            fireBotBolt(bot);
-            bot.burstLeft -= 1;
-            bot.burstTimer = cls.burstInterval;
-            if (bot.burstLeft <= 0) {
-              bot.burstPause = cls.burstPause * (0.85 + Math.random() * 0.4);
+            if (fireBotBolt(bot, now)) {
+              bot.burstLeft -= 1;
+              bot.burstTimer = cls.burstInterval;
+              if (bot.burstLeft <= 0) {
+                bot.burstPause = cls.burstPause * (0.85 + Math.random() * 0.4);
+              }
             }
           }
         } else if (flatDist < 36 && attacksAllowed() && simNow >= burstSuppressUntil) {
           // Only start a burst with line-of-sight to the predicted aim point
-          botAimTmp.copy(playerPos).addScaledVector(velocity, flatDist / cls.boltSpeed * 0.75);
+          botAimTmp.copy(playerPos).addScaledVector(velocity, flatDist / cls.boltSpeed * (cls.lead || 0.75));
           botAimTmp.y += 0.15;
           if (botHasLOS(bot, botAimTmp, now)) {
             bot.burstLeft = cls.burst;
@@ -4318,14 +4532,17 @@
       }
     }
 
-    // Update enemy bolts (collide with arena colliders, not just the player)
+    // Update enemy bolts: swept segment vs player + sampled colliders (no tunneling)
     for (var ebi = enemyBolts.length - 1; ebi >= 0; ebi--) {
       var eb = enemyBolts[ebi];
       eb.life -= dt;
+      if (!eb.prevPos) eb.prevPos = eb.pos.clone();
+      eb.prevPos.copy(eb.pos);
       eb.pos.addScaledVector(eb.vel, dt);
       eb.mesh.position.copy(eb.pos);
+      var boltSegDist = pointSegmentDistance(playerPos, eb.prevPos, eb.pos);
 
-      if (gameMode === 'run' && eb.sentryRef && eb.pos.distanceTo(playerPos) < 0.95) {
+      if (gameMode === 'run' && eb.sentryRef && boltSegDist < 0.95) {
         velocity.x *= 0.55;
         velocity.z *= 0.55;
         velocity.y *= 0.7;
@@ -4338,13 +4555,23 @@
         enemyBolts.splice(ebi, 1);
         continue;
       }
-      if (eb.pos.distanceTo(playerPos) < 0.95) {
+      if (boltSegDist < 0.95) {
         damagePlayer(eb.damage || 8, eb.sourceClass || 'UNIT');
         poolRelease(boltPool, eb.mesh);
         enemyBolts.splice(ebi, 1);
         continue;
       }
-      if (eb.life <= 0 || eb.pos.y <= 0.2 || Math.abs(eb.pos.x) > ARENA_HALF + 0.5 || Math.abs(eb.pos.z) > ARENA_HALF + 0.5 || pointInAnyCollider(eb.pos)) {
+      var boltHitWall = false;
+      if (eb.pos.y <= 0.2 || Math.abs(eb.pos.x) > ARENA_HALF + 0.5 || Math.abs(eb.pos.z) > ARENA_HALF + 0.5) {
+        boltHitWall = true;
+      } else {
+        var boltSamples = [0.25, 0.5, 0.75, 1];
+        for (var bsi = 0; bsi < boltSamples.length && !boltHitWall; bsi++) {
+          tmpMid.lerpVectors(eb.prevPos, eb.pos, boltSamples[bsi]);
+          if (pointInAnyCollider(tmpMid)) boltHitWall = true;
+        }
+      }
+      if (eb.life <= 0 || boltHitWall) {
         poolRelease(boltPool, eb.mesh);
         enemyBolts.splice(ebi, 1);
       }
@@ -4384,6 +4611,7 @@
     }
 
     resizePendingRender = false;
+    renderedFrameCount += 1;
     renderer.render(scene, camera);
   }
 
@@ -4414,6 +4642,7 @@
   if (modeRunBtnEl && modeRunBtnEl.classList) modeRunBtnEl.classList.remove('active');
   updateRunBestHUD();
   initQuality();
+  if (difficultySelectEl) difficultySelectEl.value = difficultyPref;
   loadSettingsPref();
   applySettingsFromDOM();
   resize();

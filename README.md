@@ -201,6 +201,28 @@ look; everything else plays the same). In Auto, a short menu frame probe at laun
 also nudge the starting tier down on very slow devices, and paused menus render at a
 reduced rate on Balanced/Low to save battery.
 
+Quality v2 notes: antialiasing is decided from hardware detection *before* the
+renderer is created (weak/unknown GPUs start without it). Unknown signals count
+conservatively toward a lower tier. Balanced uses a 512px shadow map; Low swaps
+arena bodies/floor/bot hulls to cheap Lambert materials (and hides the fill light)
+for a flatter but much cheaper frame. The Auto governor reads raw wall-clock frame
+times every second: it steps down below 42fps (fast-paths below 25/18fps), steps back
+up after sustained 57fps+, and toasts every change. Manual High keeps a safety floor:
+sustained <30fps drops it to Balanced (never lower). Your last tier choice wins over
+the menu default on reload. On very slow devices the menu probe renders real frames
+from the spawn view and starts you a tier lower.
+
+### Robot skill (difficulty)
+
+The **Robot skill** select picks Casual / Normal (default) / Expert movement of the
+same three bots: Casual bots lead less, pause longer between bursts, hit softer,
+spread more, and the Sniper takes longer to fire; Expert tightens aim (lead up to
+0.75 on Assault), shortens pauses, and grows burst sizes. Normal is the tuned
+baseline in the table above (Juggernaut 180 hull shotgun volleys; Assault 120 hull
+pulse bursts; Sniper 90 hull with a 0.85s telegraph). Changes apply when a bot next
+reboots — mid-burst behavior never mutates — and persist under
+`scraplineDifficulty.v1`.
+
 ## Structure
 
 ```
