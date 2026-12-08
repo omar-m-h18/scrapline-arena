@@ -52,7 +52,7 @@
         <div id="runSplit" class="run-pill"></div>
         <div id="runCores" class="run-pill">CORES 0/4</div>
         <div id="runBest" class="run-pill">BEST --:--</div>
-        <div id="runGrades" class="run-pill">S &lt;0:45.00 + 4 cores · A &lt;1:00.00 · B &lt;1:25.00</div>
+        <div id="runGrades" class="run-pill"></div>
       </div>
 
       <div id="toast" role="status" aria-live="polite"></div>
@@ -130,6 +130,7 @@
         <div class="hud-group hud-right">
           <div class="hud-stat">
             <span class="hud-label">SPEED</span>
+            <span id="speedState"></span>
             <span class="speed-sub">slide 3+</span>
             <span id="hudSpeed" class="hud-value">0 m/s</span>
           </div>
@@ -146,6 +147,7 @@
           <button class="touch-btn" data-touch="grapple">GRAPPLE</button>
           <button class="touch-btn" data-touch="fire">FIRE</button>
           <button class="touch-btn" data-touch="jump">JUMP</button>
+          <button class="touch-btn" data-touch="slide">SLIDE</button>
         </div>
       </div>
 
@@ -156,11 +158,18 @@
           <p id="overlaySub" class="overlay-sub">Pilot a combat chassis. Grapple, boost and scrap rival units to complete contracts.</p>
           <div class="mode-select" role="group" aria-label="Game mode">
             <button id="modeArenaBtn" class="mode-card active">ARENA COMBAT<span>Dual grapples · rival units · quests</span></button>
-            <button id="modeRunBtn" class="mode-card">GAUNTLET RUN<span>No rival units here · fly through 6 pink rings · shoot 4 orange cores</span></button>
+            <button id="modeRunBtn" class="mode-card">GAUNTLET RUN<span>3 short factory courses · swing, slide &amp; perch · beat your best</span></button>
+          </div>
+          <div id="courseSelect">
+            <button class="course-row" data-course="0"><span class="course-num">01</span><span class="course-name">SWING SHIFT</span><span class="course-idea">Grapple the beams. Let go flying.</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
+            <button class="course-row" data-course="1"><span class="course-num">02</span><span class="course-name">SLIDE LINE</span><span class="course-idea">Stay low, stay fast. Slide the gaps.</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
+            <button class="course-row" data-course="2"><span class="course-num">03</span><span class="course-name">PERCH PROTOCOL</span><span class="course-idea">Kick off walls. Land the perches.</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
+            <div id="runTotalStrip">FACTORY TOTAL — sum of bests</div>
+            <div id="runLegacyBest"></div>
           </div>
           <p class="mode-note">Switching mode or Reset starts a fresh session.</p>
           <div id="arenaGoalBox"><strong>ARENA GOAL</strong> — Grapple anything: walls, floors, even bots (RMB). You start with the Pistol only — glowing cubes on platforms are new guns.<br><span class="chip chip-sniper">SNIPER</span> dodge the red beam · <span class="chip chip-assault">ASSAULT</span> bursts · <span class="chip chip-juggernaut">JUGGERNAUT</span> huge shotgun, keep away.<br>First contract: fire 3 grapples. Kills +1 · contracts +25 to +150.</div>
-          <div id="runGoalBox">GAUNTLET GOAL — Fly through the pink rings 1 → 6 in order. There are no enemies in this mode. Shoot the orange cores (1 pistol hit) while you fly — all 4 for S rank. Grapples are free here. Standing still far from the next ring too long = reboot, +3s. Touch: drag stick to move — timer starts on first move or grapple.</div>
+          <div id="runGoalBox">GAUNTLET GOAL — Fly through the 4 pink rings in order. <span id="runGoalText">Only one sentry turret per course — its bolts scrub your speed, they can't hurt you. Shoot the orange cores (1 pistol hit) while you fly — all 3 cores + the sentry for S rank.</span> Grapples are free here. Standing still far from the next ring too long = free recall to last ring. R restarts instantly. Touch: drag stick to move — timer starts on first move or grapple.</div>
           <ul class="controls-list">
             <li><span class="control-name">Move</span><span class="control-keys"><kbd>WASD</kbd></span></li>
             <li><span class="control-name">Look</span><span class="control-keys"><kbd class="key-mouse">Mouse</kbd><span class="control-note">— click Play</span></span></li>
@@ -169,11 +178,17 @@
             <li><span class="control-name">Jump</span><span class="control-keys"><kbd>Space</kbd></span></li>
             <li><span class="control-name">Switch</span><span class="control-keys"><span class="control-note">Wheel or</span><kbd>1–5</kbd></span></li>
             <li><span class="control-name">Release</span><span class="control-keys"><kbd>R</kbd><span class="control-note">/</span><kbd>Space</kbd><span class="control-note">boost-release</span></span></li>
-            <li class="run-only-row"><span class="control-name">Gauntlet</span><span class="control-keys"><kbd>R×2</kbd><span class="control-note">Restart run ·</span><kbd>C</kbd><span class="control-note">Slide (fast, grounded) ·</span><span class="control-note">Shoot orange cores (</span><kbd>F</kbd><span class="control-note">/ smart-LMB) ·</span><span class="control-note">Still too long = reboot +3s</span></span></li>
+            <li class="run-only-row"><span class="control-name">Gauntlet</span><span class="control-keys"><kbd>R</kbd><span class="control-note">Restart run ·</span><kbd>C</kbd><span class="control-note">Slide ·</span><kbd>Space</kbd><span class="control-note">wall-kick ·</span><span class="control-note">Shoot orange cores (</span><kbd>F</kbd><span class="control-note">/ smart-LMB)</span></span></li>
           </ul>
           <p class="controls-advanced">C slide · hold Space to bhop · Q last weapon · E/Shift hold-fire</p>
-          <div id="touchHelp">Touch — left stick move · drag canvas to look · GRAPPLE smart-clicks · guns auto-equip on pickup · tap a gun slot to equip</div>
+          <div id="touchHelp">Touch — left stick move · drag canvas to look · GRAPPLE smart-clicks · guns auto-equip on pickup · tap a gun slot to equip · SLIDE button: slide on longer runs</div>
           <div class="settings-group">
+            <label class="setting-check"><input type="checkbox" id="easyControlsToggle" checked> Easy controls — smart click (fires when no grapple in range)</label>
+            <label class="setting-check">Graphics quality <select id="qualitySelect"><option value="auto" selected>Auto (recommended)</option><option value="high">High</option><option value="balanced">Balanced</option><option value="low">Low</option></select></label>
+            <p class="settings-note">Low-end devices: Auto recommended — may adjust resolution/shadows live.</p>
+            <span id="qualityStatus"></span>
+            <label class="setting-check">Robot skill <select id="difficultySelect"><option value="casual">Casual</option><option value="normal" selected>Normal</option><option value="expert">Expert</option></select></label>
+            <p class="settings-note">Casual: calmer bots · Expert: today's pressure</p>
             <details id="settingsDetails">
               <summary class="settings-heading">SETTINGS</summary>
               <div class="setting-row">
@@ -186,12 +201,8 @@
                 <input type="range" id="fovRange" min="55" max="120" step="1" value="78">
                 <span id="fovVal" class="setting-val">78°</span>
               </div>
-              <label class="setting-check">Graphics quality <select id="qualitySelect"><option value="auto" selected>Auto (recommended)</option><option value="high">High</option><option value="balanced">Balanced</option><option value="low">Low</option></select></label>
-              <p class="settings-note">Low-end devices: Auto recommended — may adjust resolution/shadows live.</p>
-              <span id="qualityStatus"></span>
               <label class="setting-check"><input type="checkbox" id="qualityToggle" checked> Shadows (Auto quality only)</label>
             </details>
-            <label class="setting-check"><input type="checkbox" id="easyControlsToggle" checked> Easy controls — smart click (fires when no grapple in range)</label>
           </div>
           <div class="play-bar"><button id="playBtn" class="btn">Click to Play</button></div>
           <p class="overlay-foot">No pilots. No crews. Just chassis, charge and scrap.</p>
@@ -208,11 +219,15 @@
             <span id="runResultCores">CORES 0/4</span>
             <span id="runResultBest">BEST --:--</span>
           </div>
+          <div id="runResultTargets"></div>
           <div id="runResultGradeLabel"></div>
           <div id="runResultSplits"></div>
+          <div id="runResultTotal"></div>
           <div id="runResultNext"></div>
           <div class="run-results-actions">
             <button id="runRetryBtn" class="btn">RUN AGAIN (R)</button>
+            <button id="runNextBtn" class="btn run-next-btn">NEXT COURSE ▸</button>
+            <button id="runCoursesBtn" class="btn run-arena-btn">COURSES</button>
             <button id="runArenaBtn" class="btn run-arena-btn">ARENA MODE</button>
           </div>
         </div>

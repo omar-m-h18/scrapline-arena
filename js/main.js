@@ -67,6 +67,15 @@
   var runResultGradeLabelEl = document.getElementById('runResultGradeLabel');
   var runResultNextEl = document.getElementById('runResultNext');
   var runResultSplitsEl = document.getElementById('runResultSplits');
+  var runTotalStripEl = document.getElementById('runTotalStrip');
+  var runLegacyBestEl = document.getElementById('runLegacyBest');
+  var runGoalTextEl = document.getElementById('runGoalText');
+  var speedStateEl = document.getElementById('speedState');
+  var runResultTargetsEl = document.getElementById('runResultTargets');
+  var runResultTotalEl = document.getElementById('runResultTotal');
+  var runNextBtnEl = document.getElementById('runNextBtn');
+  var runCoursesBtnEl = document.getElementById('runCoursesBtn');
+  var runGradesEl = document.getElementById('runGrades');
   var overlayArenaKicker = overlayKickerEl ? overlayKickerEl.textContent : '';
   var overlayArenaSub = overlaySubEl ? overlaySubEl.textContent : '';
 
@@ -377,24 +386,85 @@
   createHoloRing(-10, 9.5, -10, 2.2, 0xa855f7);
   createHoloRing(10, 9.5, 10, 2.2, 0xf97316);
 
-  // Gauntlet Run checkpoint rings (route over existing arena geometry)
+  // Gauntlet Run v3: three data-driven courses (rings built here; cores/sentries below)
   var RUN_RING_COLOR = 0xff2fd6;
-  var RUN_CPS = [
-    { label: 'PAD LAUNCH', pos: new THREE.Vector3(10, 6, 10) },
-    { label: 'BEAM SWING', pos: new THREE.Vector3(0, 11, 0) },
-    { label: 'PILLAR SLALOM', pos: new THREE.Vector3(16, 6, -16) },
-    { label: 'CENTER PLATFORM', pos: new THREE.Vector3(0, 8, 0) },
-    { label: 'NORTH PERCH', pos: new THREE.Vector3(0, 10.5, -18) },
-    { label: 'CORE GATE', pos: new THREE.Vector3(0, 3.5, -22), isFinish: true }
+  var RUN_COURSES = [
+    {
+      name: 'SWING SHIFT', spawn: new THREE.Vector3(0, 1.05, 16), yaw: -1.03, pitch: 0.20,
+      goal: 'Ride the cyan pad, grapple the pink beams, release with SPACE to fly. Shoot orange cores on your line, down the sentry.',
+      grades: { S: 10, A: 15, B: 23 },
+      rings: [
+        { label: 'PAD LAUNCH', pos: new THREE.Vector3(10, 6, 10), padTrigger: true },
+        { label: 'BEAM SWING', pos: new THREE.Vector3(0, 11, 0) },
+        { label: 'NW PAD', pos: new THREE.Vector3(-10, 8, -10) },
+        { label: 'CORE GATE', pos: new THREE.Vector3(-16, 3.5, -16) }
+      ],
+      corePositions: [[5, 9.5, 5], [-5, 10, -5], [0, 3.8, 5]],
+      sentryPos: [-3, 6.5, -3]
+    },
+    {
+      name: 'SLIDE LINE', spawn: new THREE.Vector3(-19, 1.05, 12.5), yaw: -1.62, pitch: 0.05,
+      goal: 'Hold C to slide fast lanes, hop the gaps, ride the pad. Body-height cores — shoot while you slide.',
+      grades: { S: 8.5, A: 13, B: 20 },
+      rings: [
+        { label: 'SLIDE START', pos: new THREE.Vector3(-8, 2, 13) },
+        { label: 'LOW LINE', pos: new THREE.Vector3(3, 2, 13.5) },
+        { label: 'PAD LAUNCH', pos: new THREE.Vector3(10, 6.5, 10), padTrigger: true },
+        { label: 'EAST GATE', pos: new THREE.Vector3(12, 5.5, 0) }
+      ],
+      corePositions: [[-2, 2.2, 13.8], [6, 3.5, 11.5], [15, 8, 5]],
+      sentryPos: [8, 0, 16]
+    },
+    {
+      name: 'PERCH PROTOCOL', spawn: new THREE.Vector3(20, 1.05, 14), yaw: 0, pitch: 0.15,
+      goal: 'SPACE off walls to kick upward, grapple the pillar, land the perch. Kicks are the fast line, grapples always work.',
+      grades: { S: 12, A: 17, B: 26 },
+      rings: [
+        { label: 'EAST KICK', pos: new THREE.Vector3(20, 5, 4) },
+        { label: 'FIN KICK', pos: new THREE.Vector3(17, 8, -8) },
+        { label: 'PILLAR LEAP', pos: new THREE.Vector3(8, 10.5, -16) },
+        { label: 'NORTH PERCH', pos: new THREE.Vector3(0, 10.5, -18) }
+      ],
+      corePositions: [[18, 7, -4], [11, 9.5, -14], [16, 12, -16]],
+      sentryPos: [16, 18, -16]
+    }
   ];
-  var runRingGeom = new THREE.TorusGeometry(2.2, 0.12, 10, 40);
-  for (var rpi = 0; rpi < RUN_CPS.length; rpi++) {
-    var rdef = RUN_CPS[rpi];
-    rdef.ringMat = new THREE.MeshStandardMaterial({ color: 0x1a0b16, emissive: RUN_RING_COLOR, emissiveIntensity: 0.9, roughness: 0.4 });
-    rdef.ringMesh = new THREE.Mesh(runRingGeom, rdef.ringMat);
-    rdef.ringMesh.position.copy(rdef.pos);
-    rdef.ringMesh.visible = false;
-    scene.add(rdef.ringMesh);
+
+  function currentCourse() {
+    return RUN_COURSES[currentCourseIdx] || RUN_COURSES[0];
+  }
+
+  var runRingGeom = new THREE.TorusGeometry(3.0, 0.16, 10, 40);
+  for (var rci = 0; rci < RUN_COURSES.length; rci++) {
+    var courseDef = RUN_COURSES[rci];
+    courseDef.group = new THREE.Group();
+    courseDef.group.visible = false;
+    courseDef.cores = [];
+    courseDef.sentry = null;
+    courseDef.sentryDown = false;
+    scene.add(courseDef.group);
+    for (var rpi = 0; rpi < courseDef.rings.length; rpi++) {
+      var rdef = courseDef.rings[rpi];
+      rdef.ringMat = new THREE.MeshStandardMaterial({ color: 0x1a0b16, emissive: RUN_RING_COLOR, emissiveIntensity: 0.9, roughness: 0.4 });
+      rdef.ringMesh = new THREE.Mesh(runRingGeom, rdef.ringMat);
+      rdef.ringMesh.position.copy(rdef.pos);
+      courseDef.group.add(rdef.ringMesh);
+    }
+  }
+
+  // Kick-fin wall for Perch Protocol (visible in arena too, grappleable)
+  var kickFinMesh = addBoxBlock(23.2, 5, -2, 1.6, 10, 5, 0xb45309, true, 0xfbbf24);
+  if (colliderMeshes && kickFinMesh) colliderMeshes.push(kickFinMesh);
+
+  // Slide-lane floor strips along z=13.5 (decals, no colliders)
+  var slideStripMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.35, depthWrite: false });
+  var slideStripGeom = new THREE.PlaneGeometry(8.5, 1.2);
+  var slideStripCenters = [-13.75, -5.25, 3.25];
+  for (var ssi = 0; ssi < slideStripCenters.length; ssi++) {
+    var stripMesh = new THREE.Mesh(slideStripGeom, slideStripMat);
+    stripMesh.rotation.x = -Math.PI / 2;
+    stripMesh.position.set(slideStripCenters[ssi], 0.03, 13.5);
+    scene.add(stripMesh);
   }
 
   // Reusable beacon column that marks the current ring in run mode
@@ -504,6 +574,7 @@
   var heldFiring = false;
   var mouseFiring = false;
   var touchFiring = false;
+  var touchSlideHeld = false;
   var paused = true; // overlay visible at load; recomputed every frame in animate
   var touchMoveX = 0;
   var touchMoveY = 0;
@@ -515,7 +586,29 @@
   var GRADE_A_TIME = 60;
   var GRADE_B_TIME = 85;
   var RUN_PENALTY_SECS = 3;
-  var CP_RADIUS = 3.2;
+  var CP_RADIUS = 4.2;
+  var CP_FINISH_RADIUS = 5.0;
+  var currentCourseIdx = 0;
+  var GAUNTLET_V3_KEY = 'scraplineGauntletV3.v1';
+  var v3Data = { courses: [{ best: null, grade: null, cores: 0, sentry: false, splits: [] }, { best: null, grade: null, cores: 0, sentry: false, splits: [] }, { best: null, grade: null, cores: 0, sentry: false, splits: [] }] };
+  try {
+    var rawV3 = window.localStorage ? window.localStorage.getItem(GAUNTLET_V3_KEY) : null;
+    if (rawV3) {
+      var parsedV3 = JSON.parse(rawV3);
+      if (parsedV3 && parsedV3.courses) {
+        for (var vci = 0; vci < 3; vci++) {
+          var pc = parsedV3.courses[vci];
+          if (pc) {
+            if (typeof pc.best === 'number') v3Data.courses[vci].best = pc.best;
+            if (pc.grade) v3Data.courses[vci].grade = pc.grade;
+            if (typeof pc.cores === 'number') v3Data.courses[vci].cores = pc.cores;
+            v3Data.courses[vci].sentry = !!pc.sentry;
+            if (pc.splits && pc.splits.length) v3Data.courses[vci].splits = pc.splits;
+          }
+        }
+      }
+    }
+  } catch (eV3Load) { /* cosmetic */ }
   var runStarted = false;
   var runFinished = false;
   var runTime = 0;
@@ -526,7 +619,19 @@
   var stuckTimerRun = 0;
   var rebootCount = 0;
   var rebootWarned = false;
-  var wrongRingAt = [0, 0, 0, 0, 0, 0];
+  var wrongRingAt = [0, 0, 0, 0];
+  var spacePressedEdge = false;
+  var jumpBufferUntil = -9999;
+  var lastGroundedAt = -9999;
+  var landGraceUntil = -9999;
+  var bhopGraceUntil = -9999;
+  var bhopChainCount = 0;
+  var bhopChainUntil = -9999;
+  var prevGroundedFrame = false;
+  var lastWallNormalX = 0;
+  var lastWallNormalZ = 0;
+  var lastWallAt = -9999;
+  var lastWallJumpAt = -9999;
   var touchMoveTimerRun = 0;
   var slideHintRunShown = false;
   var bhopHintRunShown = false;
@@ -545,6 +650,15 @@
       if (parsedBest && typeof parsedBest.total === 'number') bestRun = parsedBest;
     }
   } catch (eBestLoad) { /* best time is cosmetic */ }
+  try {
+    if (runLegacyBestEl) {
+      if (typeof bestRun.total === 'number') {
+        setText(runLegacyBestEl, 'OLD COURSE BEST ' + fmtTime(bestRun.total));
+      } else {
+        runLegacyBestEl.style.display = 'none';
+      }
+    }
+  } catch (eLegacyEl) { /* cosmetic */ }
 
   // --- Quests ---
   var stats = { grapples: 0, airKills: 0, padLaunches: 0, pickups: 0, juggernautKills: 0, railLongKills: 0, rocketJumps: 0, kills: 0 };
@@ -1162,19 +1276,24 @@
   sniperTargetRing.visible = false;
   scene.add(sniperTargetRing);
 
-  // --- Gauntlet husk cores (big emissive glow cube in a cap-plate frame + light beacon) ---
+  // --- Gauntlet husk cores + sentries (built per course into course groups) ---
   var coreGlowGeom = new THREE.BoxGeometry(1.5, 1.5, 1.5);
   var coreCapGeom = new THREE.BoxGeometry(1.7, 0.18, 1.7);
   var coreBeaconGeom = new THREE.CylinderGeometry(0.18, 0.18, 12, 10);
   var coreBeaconMat = new THREE.MeshBasicMaterial({ color: 0xff7722, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false });
   var coreRaycastNoop = function () {};
   var huskCores = [];
-  var coreMeshes = [];
-  var CORE_POSITIONS = [[10, 7, 4], [0, 11, -3], [13, 8, -13], [0, 11, -14]];
-  for (var cci = 0; cci < CORE_POSITIONS.length; cci++) {
-    var cpPos = CORE_POSITIONS[cci];
+  var sentryTmpA = new THREE.Vector3();
+  var sentryTmpB = new THREE.Vector3();
+  var sentryBaseGeom = new THREE.BoxGeometry(1.2, 0.5, 1.2);
+  var sentryTorsoGeom = new THREE.BoxGeometry(0.9, 0.9, 0.9);
+  var sentryHeadGeom = new THREE.BoxGeometry(0.62, 0.5, 0.62);
+  var sentryVisorGeom = new THREE.BoxGeometry(0.5, 0.16, 0.05);
+  var sentryBarrelGeom = new THREE.CylinderGeometry(0.09, 0.11, 0.85, 10);
+
+  function buildCore(posArr, parentGroup, courseIdx, localIdx) {
     var cGroup = new THREE.Group();
-    cGroup.position.set(cpPos[0], cpPos[1], cpPos[2]);
+    cGroup.position.set(posArr[0], posArr[1], posArr[2]);
     var glowMat = new THREE.MeshStandardMaterial({ color: 0x2a1206, emissive: 0xff7722, emissiveIntensity: 1.5, roughness: 0.35 });
     var chassisMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.6, metalness: 0.4 });
     var glowMesh = new THREE.Mesh(coreGlowGeom, glowMat);
@@ -1192,15 +1311,16 @@
     cGroup.add(capBottom);
     cGroup.add(beaconMesh);
     var coreObj = {
-      idx: cci,
+      idx: localIdx,
+      courseIdx: courseIdx,
       group: cGroup,
       glowMesh: glowMesh,
       glowMat: glowMat,
       chassisMat: chassisMat,
       beaconMesh: beaconMesh,
       meshes: [glowMesh, capTop, capBottom],
-      pos: new THREE.Vector3(cpPos[0], cpPos[1], cpPos[2]),
-      baseY: cpPos[1],
+      pos: new THREE.Vector3(posArr[0], posArr[1], posArr[2]),
+      baseY: posArr[1],
       hp: 30,
       alive: true,
       flashTimer: 0
@@ -1211,18 +1331,101 @@
     glowMesh.userData.origRaycast = glowMesh.raycast;
     capTop.userData.origRaycast = capTop.raycast;
     capBottom.userData.origRaycast = capBottom.raycast;
-    cGroup.visible = false;
-    scene.add(cGroup);
+    parentGroup.add(cGroup);
     huskCores.push(coreObj);
-    coreMeshes.push(glowMesh);
-    coreMeshes.push(capTop);
-    coreMeshes.push(capBottom);
+    return coreObj;
   }
 
-  // Weapon raycasts hit bots, world AND cores; grapple raycasts stay grappleTargets-only
+  function buildSentry(course, courseIdx) {
+    var sp = course.sentryPos;
+    var sGroup = new THREE.Group();
+    sGroup.position.set(sp[0], sp[1], sp[2]);
+    var darkMat = new THREE.MeshStandardMaterial({ color: 0x232b3a, roughness: 0.55, metalness: 0.45 });
+    var baseM = new THREE.Mesh(sentryBaseGeom, darkMat);
+    baseM.position.y = 0.25;
+    baseM.castShadow = true;
+    baseM.receiveShadow = true;
+    var torsoM = new THREE.Mesh(sentryTorsoGeom, darkMat);
+    torsoM.position.y = 0.95;
+    torsoM.castShadow = true;
+    torsoM.receiveShadow = true;
+    sGroup.add(baseM);
+    sGroup.add(torsoM);
+    var yawGroup = new THREE.Group();
+    yawGroup.position.y = 1.55;
+    sGroup.add(yawGroup);
+    var headM = new THREE.Mesh(sentryHeadGeom, darkMat);
+    headM.castShadow = true;
+    yawGroup.add(headM);
+    var visorMat = new THREE.MeshStandardMaterial({ color: 0x111827, emissive: 0xff3355, emissiveIntensity: 0.6, roughness: 0.4 });
+    var visorM = new THREE.Mesh(sentryVisorGeom, visorMat);
+    visorM.position.set(0, 0.02, 0.33);
+    yawGroup.add(visorM);
+    var pitchGroup = new THREE.Group();
+    pitchGroup.position.set(0, -0.08, 0.2);
+    yawGroup.add(pitchGroup);
+    var barrelM = new THREE.Mesh(sentryBarrelGeom, darkMat);
+    barrelM.rotation.x = Math.PI / 2;
+    barrelM.position.z = 0.45;
+    pitchGroup.add(barrelM);
+    var muzzleObj = new THREE.Object3D();
+    muzzleObj.position.set(0, 0, 0.9);
+    pitchGroup.add(muzzleObj);
+    var sentryObj = {
+      courseIdx: courseIdx,
+      group: sGroup,
+      yawGroup: yawGroup,
+      pitchGroup: pitchGroup,
+      visorMat: visorMat,
+      darkMat: darkMat,
+      muzzleObj: muzzleObj,
+      pos: new THREE.Vector3(sp[0], sp[1], sp[2]),
+      hp: 30,
+      alive: true,
+      state: 0,
+      timer: 0,
+      cooldown: 1.2,
+      losCacheAt: -9999,
+      losCacheOk: false,
+      lastBoltToastAt: -9999,
+      flashTimer: 0,
+      meshes: [baseM, torsoM, headM, visorM, barrelM]
+    };
+    for (var smi = 0; smi < sentryObj.meshes.length; smi++) {
+      sentryObj.meshes[smi].userData.sentryRef = sentryObj;
+      sentryObj.meshes[smi].userData.origRaycast = sentryObj.meshes[smi].raycast;
+    }
+    course.group.add(sGroup);
+    course.sentry = sentryObj;
+    return sentryObj;
+  }
+
+  for (var gci = 0; gci < RUN_COURSES.length; gci++) {
+    var gCourse = RUN_COURSES[gci];
+    for (var gki = 0; gki < gCourse.corePositions.length; gki++) {
+      gCourse.cores.push(buildCore(gCourse.corePositions[gki], gCourse.group, gci, gki));
+    }
+    buildSentry(gCourse, gci);
+  }
+
+  // Weapon raycasts: grappleTargets + current course cores/sentry in run; grappleTargets only otherwise
   var weaponTargets = [];
   function refreshWeaponTargets() {
-    weaponTargets = grappleTargets.concat(coreMeshes);
+    weaponTargets = grappleTargets.slice();
+    if (gameMode === 'run') {
+      var cc = currentCourse();
+      var cmi;
+      for (cmi = 0; cmi < cc.cores.length; cmi++) {
+        for (var cmj = 0; cmj < cc.cores[cmi].meshes.length; cmj++) {
+          weaponTargets.push(cc.cores[cmi].meshes[cmj]);
+        }
+      }
+      if (cc.sentry) {
+        for (cmi = 0; cmi < cc.sentry.meshes.length; cmi++) {
+          weaponTargets.push(cc.sentry.meshes[cmi]);
+        }
+      }
+    }
   }
   refreshWeaponTargets();
 
@@ -1246,14 +1449,125 @@
     core.group.rotation.z += 0.4;
     core.group.position.y = core.baseY - 0.3;
     var surged = false;
-    if (velocity.length() > 8) {
+    if (velocity.length() > 0.1) {
       var surgeDir = velocity.clone().normalize();
       velocity.addScaledVector(surgeDir, 4.5);
       surged = true;
     }
-    setText(runCoresEl, 'CORES ' + runCoresDown + '/4');
-    showToast('CORE DOWN ' + runCoresDown + '/4' + (surged ? ' · SPEED SURGE' : ''));
-    setStatus('HUSK CORE DOWN ' + runCoresDown + '/4');
+    setText(runCoresEl, 'CORES ' + runCoresDown + '/3');
+    updateRunTargetsHUD();
+    showToast('CORE DOWN ' + runCoresDown + '/3' + (surged ? ' · SPEED SURGE' : ''));
+    setStatus('HUSK CORE DOWN ' + runCoresDown + '/3');
+  }
+
+  function updateRunTargetsHUD() {
+    if (!runResultTargetsEl) return;
+    var cc = currentCourse();
+    var sentryTxt = (cc && cc.sentry && cc.sentry.alive) ? 'UP' : 'DOWN';
+    setText(runResultTargetsEl, 'CORES ' + runCoresDown + '/3 · SENTRY ' + sentryTxt);
+  }
+
+  function sentryHasLOS(sentry, now) {
+    if ((now - sentry.losCacheAt) < 150) return sentry.losCacheOk;
+    sentry.muzzleObj.getWorldPosition(sentryTmpA);
+    var ok = hasLOS(sentryTmpA, playerPos);
+    sentry.losCacheAt = now;
+    sentry.losCacheOk = ok;
+    return ok;
+  }
+
+  function damageSentry(sentry, dmg) {
+    if (!sentry || !sentry.alive || gameMode !== 'run') return;
+    sentry.hp -= dmg;
+    sentry.flashTimer = 0.15;
+    sentry.visorMat.emissiveIntensity = 3.2;
+    showHitmarker();
+    if (sentry.hp > 0) return;
+    sentry.alive = false;
+    sentry.state = 0;
+    var sCourse = RUN_COURSES[sentry.courseIdx];
+    if (sCourse) sCourse.sentryDown = true;
+    sentry.visorMat.emissive.setHex(0x000000);
+    sentry.visorMat.emissiveIntensity = 0.05;
+    if (sentry.darkMat) sentry.darkMat.color.setHex(0x14181f);
+    for (var smi2 = 0; smi2 < sentry.meshes.length; smi2++) {
+      sentry.meshes[smi2].raycast = coreRaycastNoop;
+    }
+    sentry.group.rotation.z += 0.35;
+    if (velocity.length() > 0.1) {
+      var sSurgeDir = velocity.clone().normalize();
+      velocity.addScaledVector(sSurgeDir, 4.5);
+    }
+    updateRunTargetsHUD();
+    showToast('SENTRY DOWN · SPEED SURGE');
+    setStatus('Sentry down!');
+  }
+
+  function updateSentryAim(sentry, dt) {
+    sentry.muzzleObj.getWorldPosition(sentryTmpA);
+    var dx = playerPos.x - sentryTmpA.x;
+    var dy = playerPos.y + 0.2 - sentryTmpA.y;
+    var dz = playerPos.z - sentryTmpA.z;
+    var targetYaw = Math.atan2(dx, dz);
+    var dyaw = targetYaw - sentry.yawGroup.rotation.y;
+    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    sentry.yawGroup.rotation.y += dyaw * Math.min(1, 10 * dt);
+    var horiz = Math.sqrt(dx * dx + dz * dz) || 0.001;
+    var targetPitch = -Math.atan2(dy, horiz);
+    sentry.pitchGroup.rotation.x += (targetPitch - sentry.pitchGroup.rotation.x) * Math.min(1, 10 * dt);
+  }
+
+  function fireSentryBolt(sentry) {
+    sentry.muzzleObj.getWorldPosition(sentryTmpA);
+    var dist = sentryTmpA.distanceTo(playerPos);
+    sentryTmpB.copy(playerPos).addScaledVector(velocity, dist / 16 * 0.45);
+    var dir = sentryTmpB.sub(sentryTmpA).normalize();
+    var boltMesh = poolAcquire(boltPool, function () {
+      return new THREE.Mesh(boltGeom, new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    });
+    if (!boltMesh) return;
+    boltMesh.material.color.setHex(0xff3355);
+    boltMesh.position.copy(sentryTmpA);
+    enemyBolts.push({
+      mesh: boltMesh,
+      pos: sentryTmpA.clone(),
+      vel: dir.clone().multiplyScalar(16),
+      life: 2.5,
+      damage: 0,
+      sourceClass: 'SENTRY',
+      sentryRef: sentry
+    });
+  }
+
+  function updateSentryCycle(sentry, dt, now) {
+    if (!sentry.alive) return;
+    updateSentryAim(sentry, dt);
+    if (sentry.flashTimer > 0) {
+      sentry.flashTimer -= dt;
+      if (sentry.flashTimer <= 0 && sentry.state !== 1) sentry.visorMat.emissiveIntensity = 0.6;
+    }
+    if (sentry.state === 1) {
+      sentry.timer -= dt;
+      var elapsed = Math.max(0, Math.min(1, (0.6 - sentry.timer) / 0.6));
+      sentry.visorMat.emissiveIntensity = 0.6 + elapsed * 2.4;
+      if (sentry.timer <= 0) {
+        fireSentryBolt(sentry);
+        sentry.state = 0;
+        sentry.cooldown = 2.2;
+        sentry.visorMat.emissiveIntensity = 0.6;
+      }
+      return;
+    }
+    sentry.cooldown -= dt;
+    if (sentry.cooldown <= 0) {
+      sentry.muzzleObj.getWorldPosition(sentryTmpA);
+      var sDist = sentryTmpA.distanceTo(playerPos);
+      if (sDist < 26 && sentryHasLOS(sentry, now)) {
+        sentry.state = 1;
+        sentry.timer = 0.6;
+      }
+    }
   }
 
   function resetBot(bot) {
@@ -1659,6 +1973,9 @@
       if (hObj.userData && hObj.userData.coreRef && !hObj.userData.coreRef.alive) {
         continue;
       }
+      if (hObj.userData && hObj.userData.sentryRef && !hObj.userData.sentryRef.alive) {
+        continue;
+      }
       return hits[i];
     }
     return null;
@@ -1737,10 +2054,43 @@
     }
   }
 
+  function doWallJump() {
+    if (simNow - lastWallJumpAt < 0.25) return false;
+    if (simNow - lastWallAt > 0.25) return false;
+    if (lastWallNormalX === 0 && lastWallNormalZ === 0) return false;
+    lastWallJumpAt = simNow;
+    var vnWall = velocity.x * lastWallNormalX + velocity.z * lastWallNormalZ;
+    if (vnWall < 0) {
+      velocity.x -= lastWallNormalX * vnWall;
+      velocity.z -= lastWallNormalZ * vnWall;
+    }
+    velocity.x += lastWallNormalX * 9;
+    velocity.z += lastWallNormalZ * 9;
+    velocity.y = Math.max(velocity.y, 11.5);
+    return true;
+  }
+
   function doJumpOrBoost() {
     if (hooks[0].active || hooks[1].active) {
-      // Tangential release: keep some horizontal swing momentum as a forward boost
       var hsNow = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
+      if (gameMode === 'run') {
+        // Run fling: 70% velocity direction + 30% look azimuth, boost capped at 8
+        if (hsNow > 0.5) {
+          var lookXNow = -Math.sin(yaw);
+          var lookZNow = -Math.cos(yaw);
+          var blendX = velocity.x / hsNow * 0.7 + lookXNow * 0.3;
+          var blendZ = velocity.z / hsNow * 0.7 + lookZNow * 0.3;
+          var blendLen = Math.sqrt(blendX * blendX + blendZ * blendZ) || 1;
+          var flingBoost = Math.min(hsNow * 0.35, 8);
+          velocity.x += blendX / blendLen * flingBoost;
+          velocity.z += blendZ / blendLen * flingBoost;
+        }
+        releaseAllHooks();
+        velocity.y = Math.max(velocity.y + HOOK_JUMP_BOOST, 11);
+        grounded = false;
+        return;
+      }
+      // Arena tangential release: keep some horizontal swing momentum as a forward boost
       if (hsNow > 0.5) {
         var tangBoost = Math.min(hsNow * 0.35, 6) / hsNow;
         velocity.x += velocity.x * tangBoost;
@@ -1748,9 +2098,17 @@
       }
       releaseAllHooks();
       velocity.y = Math.max(velocity.y + HOOK_JUMP_BOOST, HOOK_JUMP_BOOST);
+    } else if (gameMode === 'run' && !grounded && spacePressedEdge && doWallJump()) {
+      spacePressedEdge = false;
+      jumpBufferUntil = -9999;
     } else if (grounded) {
-      velocity.y = JUMP_SPEED;
+      velocity.y = (gameMode === 'run') ? 11.5 : JUMP_SPEED;
       grounded = false;
+    } else if (gameMode === 'run' && (simNow - lastGroundedAt) <= 0.12) {
+      // Coyote jump (run only)
+      velocity.y = 11.5;
+      lastGroundedAt = -9999;
+      jumpBufferUntil = -9999;
     }
   }
 
@@ -1814,7 +2172,7 @@
     var w = WEAPONS[currentWeapon];
     if (!w) return;
 
-    if (weaponAmmo <= 0) {
+    if (weaponAmmo <= 0 && gameMode !== 'run') {
       if (w.infinite) {
         reloadTimer = w.reloadTime;
         setStatus('Reloading Pistol...');
@@ -1824,14 +2182,15 @@
       return;
     }
 
-    weaponAmmo -= 1;
-    ammoStore[currentWeapon] = weaponAmmo;
+    if (gameMode !== 'run') {
+      weaponAmmo -= 1;
+      ammoStore[currentWeapon] = weaponAmmo;
+      if (weaponAmmo <= 0 && w.infinite) {
+        reloadTimer = w.reloadTime;
+      }
+    }
     fireCooldown = w.cooldown;
     vmRecoil = 0.14;
-
-    if (weaponAmmo <= 0 && w.infinite) {
-      reloadTimer = w.reloadTime;
-    }
 
     var muzzle = getMuzzleWorldPos();
     var lookDir = lookDirTmp;
@@ -1875,6 +2234,10 @@
             damageBot(obj.userData.botRef, w.damage, dir, w.knockback);
             endPt.copy(hits[hi].point);
             break;
+          } else if (obj.userData && obj.userData.sentryRef) {
+            if (obj.userData.sentryRef.alive) damageSentry(obj.userData.sentryRef, w.damage);
+            endPt.copy(hits[hi].point);
+            break;
           } else if (obj.userData && obj.userData.coreRef) {
             damageCore(obj.userData.coreRef, w.damage);
             endPt.copy(hits[hi].point);
@@ -1893,7 +2256,10 @@
         );
       }
       if (currentWeapon === 'shotgun') {
-        velocity.addScaledVector(lookDir, -3.2);
+        velocity.addScaledVector(lookDir, (gameMode === 'run') ? -5.5 : -3.2);
+      }
+      if (currentWeapon === 'railgun' && gameMode === 'run') {
+        velocity.addScaledVector(lookDir, -4);
       }
     }
 
@@ -1911,20 +2277,18 @@
       e.preventDefault();
     }
     keys[k] = true;
-    if (k === ' ') spaceHeld = true;
+    if (k === ' ') {
+      spaceHeld = true;
+      if (!e.repeat) {
+        spacePressedEdge = true;
+        jumpBufferUntil = simNow + 0.10;
+      }
+    }
 
-    // Gauntlet restart works even while paused/results are up; mid-run needs R×2 within 300ms
+    // Gauntlet restart works even while paused/results are up (single R)
     if (gameMode === 'run' && k === 'r' && (runStarted || runFinished)) {
       if (e.repeat) return;
-      var nowMsR = performance.now();
-      if (runFinished || (lastRTapAt && nowMsR - lastRTapAt < 300)) {
-        lastRTapAt = 0;
-        restartRunKey();
-      } else {
-        lastRTapAt = nowMsR;
-        setStatus('Press R again to restart run');
-        showToast('R×2 to restart');
-      }
+      restartRunKey();
       return;
     }
 
@@ -2080,6 +2444,8 @@
             fireWeapon();
           } else if (kind === 'jump') {
             doJumpOrBoost();
+          } else if (kind === 'slide') {
+            touchSlideHeld = true;
           }
         }, { passive: false });
         btn.addEventListener('touchend', function (e) {
@@ -2089,6 +2455,8 @@
             touchFiring = false;
           } else if (kind === 'fire') {
             touchFiring = false;
+          } else if (kind === 'slide') {
+            touchSlideHeld = false;
           }
         }, { passive: false });
       })(touchBtns[tbi]);
@@ -2105,7 +2473,7 @@
   });
 
   // AABB collision resolution
-  function resolveEntityAABB(pos, vel, halfW, halfH, halfD) {
+  function resolveEntityAABB(pos, vel, halfW, halfH, halfD, recordWall) {
     var isGrounded = false;
 
     // Floor clamp
@@ -2126,6 +2494,11 @@
 
       // Push along minimum penetration axis
       if (ox <= oy && ox <= oz) {
+        if (recordWall) {
+          lastWallNormalX = (pos.x < (c.minX + c.maxX) * 0.5) ? -1 : 1;
+          lastWallNormalZ = 0;
+          lastWallAt = simNow;
+        }
         if (pos.x < (c.minX + c.maxX) * 0.5) {
           pos.x -= ox;
           if (vel.x > 0) vel.x = 0;
@@ -2134,6 +2507,11 @@
           if (vel.x < 0) vel.x = 0;
         }
       } else if (oz <= oy && oz <= ox) {
+        if (recordWall) {
+          lastWallNormalX = 0;
+          lastWallNormalZ = (pos.z < (c.minZ + c.maxZ) * 0.5) ? -1 : 1;
+          lastWallAt = simNow;
+        }
         if (pos.z < (c.minZ + c.maxZ) * 0.5) {
           pos.z -= oz;
           if (vel.z > 0) vel.z = 0;
@@ -2199,6 +2577,16 @@
       }
     }
 
+    // Splash also damages the course sentry (Gauntlet Run)
+    var runCourseSplash = currentCourse();
+    if (runCourseSplash && runCourseSplash.sentry && runCourseSplash.sentry.alive) {
+      var sPosSplash = runCourseSplash.sentry.pos;
+      var sDistSplash = sPosSplash.distanceTo(pos);
+      if (sDistSplash < w.splashRadius && hasLOS(pos, sPosSplash)) {
+        damageSentry(runCourseSplash.sentry, w.damage * (1 - sDistSplash / w.splashRadius));
+      }
+    }
+
     // Splash also damages husk cores (Gauntlet Run)
     for (var hci2 = 0; hci2 < huskCores.length; hci2++) {
       var hcore3 = huskCores[hci2];
@@ -2219,7 +2607,7 @@
       velocity.addScaledVector(pDir, 18 * pFalloff);
       if (pFalloff > 0.15) {
         incrementStat('rocketJumps', 1);
-        damagePlayer(Math.round(18 * pFalloff), 'OWN RPG');
+        if (gameMode !== 'run') damagePlayer(Math.round(18 * pFalloff), 'OWN RPG');
       }
     }
   }
@@ -2277,7 +2665,19 @@
         : w.name + ' (' + weaponAmmo + ')');
     }
     if (hudSpeedEl) {
-      setText(hudSpeedEl, velocity.length().toFixed(1) + ' m/s');
+      if (gameMode === 'run') {
+        var hSpdHud = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
+        setText(hudSpeedEl, hSpdHud.toFixed(1) + ' m/s');
+        try { hudSpeedEl.classList.toggle('fast', hSpdHud > 16); } catch (eFastCls) {}
+        if (speedStateEl) {
+          var speedStateTxt = isSliding ? 'SLIDE' : (!grounded ? 'AIR' : ((bhopChainCount > 0 && simNow < bhopChainUntil) ? 'BHOP' : ''));
+          setText(speedStateEl, speedStateTxt);
+        }
+      } else {
+        setText(hudSpeedEl, velocity.length().toFixed(1) + ' m/s');
+        try { hudSpeedEl.classList.remove('fast'); } catch (eFastCls2) {}
+        if (speedStateEl) setText(speedStateEl, '');
+      }
     }
     if (leftHookDot) {
       if (hooks[0].active) leftHookDot.classList.add('active');
@@ -2313,7 +2713,7 @@
     var inRange = false;
     var isBot = false;
     if (hit) {
-      var bRef = hit.object.userData && (hit.object.userData.botRef || hit.object.userData.coreRef);
+      var bRef = hit.object.userData && (hit.object.userData.botRef || hit.object.userData.coreRef || hit.object.userData.sentryRef);
       isBot = !!bRef;
       inRange = playerPos.distanceTo(hit.point) <= MAX_HOOK_DIST;
     }
@@ -2344,7 +2744,7 @@
     } else if (touchUiHint) {
       hintTxt = touchHintTxt;
     } else if (gameMode === 'run') {
-      hintTxt = 'Gauntlet: first move starts timer · shoot husk cores · R×2 restart';
+      hintTxt = 'Gauntlet: first move starts timer · shoot husk cores · R restart';
     } else if (!isEasyControls()) {
       hintTxt = 'Hold LMB/RMB grapple · F fire';
     } else if (hit && isBot) {
@@ -2397,31 +2797,43 @@
         ctx.fillRect(mapV(pickups[j].pos.x) - 3, mapV(pickups[j].pos.z) - 3, 6, 6);
       }
       if (gameMode === 'run') {
-        // Dashed route polyline through the checkpoints in order
+        var mmCourse = currentCourse();
+        var mmRings = mmCourse.rings;
         try {
           ctx.setLineDash([4, 3]);
           ctx.strokeStyle = 'rgba(255,47,214,0.55)';
           ctx.lineWidth = 1.5;
           ctx.beginPath();
-          for (j = 0; j < RUN_CPS.length; j++) {
-            var rpx = mapV(RUN_CPS[j].pos.x);
-            var rpy = mapV(RUN_CPS[j].pos.z);
+          for (j = 0; j < mmRings.length; j++) {
+            var rpx = mapV(mmRings[j].pos.x);
+            var rpy = mapV(mmRings[j].pos.z);
             if (j === 0) ctx.moveTo(rpx, rpy);
             else ctx.lineTo(rpx, rpy);
           }
           ctx.stroke();
           ctx.setLineDash([]);
         } catch (eRouteDash) {}
-        for (j = 0; j < huskCores.length; j++) {
-          if (!huskCores[j].alive) continue;
+        for (j = 0; j < mmCourse.cores.length; j++) {
+          if (!mmCourse.cores[j].alive) continue;
           ctx.fillStyle = '#ff7722';
-          ctx.fillRect(mapV(huskCores[j].pos.x) - 3, mapV(huskCores[j].pos.z) - 3, 6, 6);
+          ctx.fillRect(mapV(mmCourse.cores[j].pos.x) - 3, mapV(mmCourse.cores[j].pos.z) - 3, 6, 6);
+        }
+        if (mmCourse.sentry && mmCourse.sentry.alive) {
+          var smx = mapV(mmCourse.sentry.pos.x);
+          var smy = mapV(mmCourse.sentry.pos.z);
+          ctx.fillStyle = '#ff3355';
+          ctx.beginPath();
+          ctx.moveTo(smx, smy - 5);
+          ctx.lineTo(smx + 5, smy + 4);
+          ctx.lineTo(smx - 5, smy + 4);
+          ctx.closePath();
+          ctx.fill();
         }
         ctx.font = '9px monospace';
         ctx.textAlign = 'center';
-        for (j = 0; j < RUN_CPS.length; j++) {
-          var cpx = mapV(RUN_CPS[j].pos.x);
-          var cpy = mapV(RUN_CPS[j].pos.z);
+        for (j = 0; j < mmRings.length; j++) {
+          var cpx = mapV(mmRings[j].pos.x);
+          var cpy = mapV(mmRings[j].pos.z);
           if (j < currentCP) {
             ctx.fillStyle = '#8a2a77';
             ctx.fillRect(cpx - 2.5, cpy - 2.5, 5, 5);
@@ -2739,7 +3151,8 @@
   }
 
   function updateRunBestHUD() {
-    setText(runBestEl, (bestRun && typeof bestRun.total === 'number') ? 'BEST ' + fmtTime(bestRun.total) : 'BEST --:--');
+    var recB = v3Data.courses[currentCourseIdx];
+    setText(runBestEl, (recB && typeof recB.best === 'number') ? 'BEST ' + fmtTime(recB.best) : 'BEST --:--');
   }
 
   function startRunTimer() {
@@ -2751,13 +3164,17 @@
     setStatus('Gauntlet running - go!');
   }
 
-  function setupRun() {
+  function setupRun(courseIdx) {
+    if (typeof courseIdx === 'number' && RUN_COURSES[courseIdx]) currentCourseIdx = courseIdx;
+    var course = currentCourse();
+    gameMode = 'run';
     runStarted = false;
     runFinished = false;
     runTime = 0;
     runPenalty = 0;
     runSplits = [];
     runCoresDown = 0;
+    course.sentryDown = false;
     currentCP = 0;
     stuckTimerRun = 0;
     rebootCount = 0;
@@ -2769,6 +3186,8 @@
     for (var wri = 0; wri < wrongRingAt.length; wri++) wrongRingAt[wri] = 0;
     isSliding = false;
     spaceHeld = false;
+    spacePressedEdge = false;
+    jumpBufferUntil = -9999;
     mouseFiring = false;
     touchFiring = false;
     heldFiring = false;
@@ -2778,10 +3197,10 @@
     releaseAllHooks();
     clearKeys();
     resetPools();
-    playerPos.set(0, PLAYER_HALF_H + 0.15, 16);
+    playerPos.copy(course.spawn);
     velocity.set(0, 0, 0);
-    yaw = -1.03;
-    pitch = 0.20;
+    yaw = course.yaw;
+    pitch = course.pitch;
     playerHealth = 100;
     playerBattery = 100;
     vignetteAmt = 0;
@@ -2793,7 +3212,9 @@
     currentWeapon = 'pistol';
     weaponAmmo = WEAPONS.pistol.maxAmmo;
     equipWeapon('pistol');
-    lastPassedCenter.set(0, PLAYER_HALF_H + 0.15, 16);
+    lastPassedCenter.copy(course.spawn);
+    prevGroundedFrame = false;
+    lastGroundedAt = simNow;
     for (var sbi = 0; sbi < bots.length; sbi++) {
       bots[sbi].group.visible = false;
       bots[sbi].grappleActive = false;
@@ -2804,19 +3225,21 @@
     for (var spi = 0; spi < pickups.length; spi++) {
       pickups[spi].mesh.visible = false;
     }
-    for (var rci2 = 0; rci2 < RUN_CPS.length; rci2++) {
-      var rdef2 = RUN_CPS[rci2];
+    for (var gvi = 0; gvi < RUN_COURSES.length; gvi++) {
+      RUN_COURSES[gvi].group.visible = (gvi === currentCourseIdx);
+    }
+    for (var rci2 = 0; rci2 < course.rings.length; rci2++) {
+      var rdef2 = course.rings[rci2];
       if (rdef2.ringMat) {
         rdef2.ringMat.emissive.setHex(RUN_RING_COLOR);
         rdef2.ringMat.emissiveIntensity = 0.9;
       }
       if (rdef2.ringMesh) {
         rdef2.ringMesh.scale.set(1, 1, 1);
-        rdef2.ringMesh.visible = true;
       }
     }
-    for (var hci = 0; hci < huskCores.length; hci++) {
-      var hcore2 = huskCores[hci];
+    for (var hci = 0; hci < course.cores.length; hci++) {
+      var hcore2 = course.cores[hci];
       hcore2.alive = true;
       hcore2.hp = 30;
       hcore2.flashTimer = 0;
@@ -2830,21 +3253,103 @@
           hcore2.meshes[rmi].raycast = hcore2.meshes[rmi].userData.origRaycast;
         }
       }
-      hcore2.group.rotation.z = 0;
+      hcore2.group.rotation.set(0, 0, 0);
       hcore2.group.position.y = hcore2.baseY;
-      hcore2.group.visible = true;
     }
+    if (course.sentry) {
+      var sentryReset = course.sentry;
+      sentryReset.alive = true;
+      sentryReset.hp = 30;
+      sentryReset.state = 0;
+      sentryReset.timer = 0;
+      sentryReset.cooldown = 1.2;
+      sentryReset.flashTimer = 0;
+      sentryReset.losCacheAt = -9999;
+      sentryReset.losCacheOk = false;
+      sentryReset.lastBoltToastAt = -9999;
+      sentryReset.visorMat.emissive.setHex(0xff3355);
+      sentryReset.visorMat.emissiveIntensity = 0.6;
+      if (sentryReset.darkMat) sentryReset.darkMat.color.setHex(0x232b3a);
+      for (var smi3 = 0; smi3 < sentryReset.meshes.length; smi3++) {
+        if (sentryReset.meshes[smi3].userData && sentryReset.meshes[smi3].userData.origRaycast) {
+          sentryReset.meshes[smi3].raycast = sentryReset.meshes[smi3].userData.origRaycast;
+        }
+      }
+      sentryReset.group.rotation.set(0, 0, 0);
+      sentryReset.yawGroup.rotation.set(0, 0, 0);
+      sentryReset.pitchGroup.rotation.set(0, 0, 0);
+    }
+    refreshWeaponTargets();
     if (runResultsEl && runResultsEl.classList) runResultsEl.classList.remove('show');
     setText(runTimerEl, '0:00.00');
-    setText(runCheckpointEl, 'CHECKPOINT 1/6');
+    setText(runCheckpointEl, 'RING 1/4 · ' + course.rings[0].label);
     setText(runSplitEl, '');
-    setText(runCoresEl, 'CORES 0/4');
+    setText(runCoresEl, 'CORES 0/3');
+    updateRunTargetsHUD();
     updateRunBestHUD();
-    setText(controlHintEl, 'Gauntlet: first move starts timer · shoot husk cores · R×2 restart');
-    showToast('Ring 1 · Pad Launch — ride the cyan pad up through the pink ring');
-    setStatus('Gauntlet Run - follow the pink ring. Timer starts when you move.');
+    if (runGradesEl) {
+      setText(runGradesEl, 'S <' + fmtTime(course.grades.S) + ' + 3/3 cores + sentry · A <' + fmtTime(course.grades.A) + ' · B <' + fmtTime(course.grades.B));
+    }
+    if (runGoalTextEl) setText(runGoalTextEl, course.goal);
+    refreshCourseSelect();
+    setText(controlHintEl, 'Gauntlet: first move starts timer · shoot husk cores · R restart');
+    showToast('Ring 1 · ' + course.rings[0].label + ' — follow the pink beacon');
+    setStatus('Gauntlet Run — follow the pink ring. Timer starts when you move.');
     updateHUD();
   }
+
+  function gradeForCourse(course, timeVal, cores, sentryDown) {
+    if (timeVal < course.grades.S && cores >= 3 && sentryDown) return 'S';
+    if (timeVal < course.grades.A) return 'A';
+    if (timeVal < course.grades.B) return 'B';
+    return 'C';
+  }
+
+  function saveV3Data() {
+    try {
+      if (window.localStorage) window.localStorage.setItem(GAUNTLET_V3_KEY, JSON.stringify(v3Data));
+    } catch (eV3Save) { /* cosmetic */ }
+  }
+
+  function refreshCourseSelect() {
+    try {
+      var rows = document.querySelectorAll('.course-row');
+      for (var cri = 0; cri < rows.length; cri++) {
+        var rowEl = rows[cri];
+        var cIdx = parseInt(rowEl.getAttribute('data-course'), 10);
+        if (isNaN(cIdx)) continue;
+        if (rowEl.classList) {
+          if (cIdx === currentCourseIdx) rowEl.classList.add('active');
+          else rowEl.classList.remove('active');
+        }
+        var bestSpan = rowEl.querySelector ? rowEl.querySelector('.course-best') : null;
+        var gradeSpan = rowEl.querySelector ? rowEl.querySelector('.course-grade') : null;
+        var rec = v3Data.courses[cIdx];
+        if (bestSpan) {
+          bestSpan.textContent = (rec && typeof rec.best === 'number') ? fmtTime(rec.best) : '—';
+        }
+        if (gradeSpan) {
+          gradeSpan.textContent = (rec && rec.grade) ? rec.grade : '—';
+        }
+      }
+    } catch (eCourseRows) { /* cosmetic */ }
+  }
+
+  try {
+    var courseRowNodes = document.querySelectorAll('.course-row');
+    for (var crni = 0; crni < courseRowNodes.length; crni++) {
+      (function (rowNode) {
+        rowNode.addEventListener('click', function () {
+          var cIdx2 = parseInt(rowNode.getAttribute('data-course'), 10);
+          if (!isNaN(cIdx2) && RUN_COURSES[cIdx2]) {
+            currentCourseIdx = cIdx2;
+            refreshCourseSelect();
+            if (gameMode === 'run') setupRun(cIdx2);
+          }
+        });
+      })(courseRowNodes[crni]);
+    }
+  } catch (eCourseRowBind) { /* cosmetic */ }
 
   function switchMode(mode) {
     resetGovernor();
@@ -2877,12 +3382,10 @@
       // Mode select alone must not capture the mouse: Play launches (lock or fallback).
       setupRun();
     } else {
-      for (var rci3 = 0; rci3 < RUN_CPS.length; rci3++) {
-        if (RUN_CPS[rci3].ringMesh) RUN_CPS[rci3].ringMesh.visible = false;
+      for (var rci3 = 0; rci3 < RUN_COURSES.length; rci3++) {
+        RUN_COURSES[rci3].group.visible = false;
       }
-      for (var hci3 = 0; hci3 < huskCores.length; hci3++) {
-        huskCores[hci3].group.visible = false;
-      }
+      refreshWeaponTargets();
       camera.fov = settingsFov;
       camera.updateProjectionMatrix();
       resetGame();
@@ -2900,14 +3403,18 @@
   }
 
   function passCheckpoint() {
-    var cp = RUN_CPS[currentCP];
+    var course = currentCourse();
+    var rings = course.rings;
+    var cp = rings[currentCP];
     if (!cp) return;
-    var splitT = runTime + runPenalty;
+    var splitT = runTime;
     runSplits[currentCP] = splitT;
-    var bestSplit = (bestRun && bestRun.splits) ? bestRun.splits[currentCP] : undefined;
+    var prevCourseRec = v3Data.courses[currentCourseIdx];
+    var bestSplit = (prevCourseRec && prevCourseRec.splits) ? prevCourseRec.splits[currentCP] : undefined;
     var deltaTxt = '';
+    var dd = 0;
     if (typeof bestSplit === 'number') {
-      var dd = splitT - bestSplit;
+      dd = splitT - bestSplit;
       deltaTxt = (dd <= 0 ? '-' : '+') + Math.abs(dd).toFixed(2);
     }
     setText(runSplitEl, 'SPLIT ' + fmtTime(splitT) + (deltaTxt ? '  ' + deltaTxt : ''));
@@ -2915,10 +3422,8 @@
       try {
         runSplitEl.classList.remove('split-good');
         runSplitEl.classList.remove('split-bad');
-        if (deltaTxt) {
-          runSplitEl.classList.add(dd <= 0 ? 'split-good' : 'split-bad');
-        }
-      } catch (eSplitCls) {}
+        if (deltaTxt) runSplitEl.classList.add(dd <= 0 ? 'split-good' : 'split-bad');
+      } catch (eSplitCls2) {}
     }
     if (cp.ringMat) {
       cp.ringMat.emissive.setHex(0x22c55e);
@@ -2928,14 +3433,14 @@
     lastPassedCenter.copy(cp.pos);
     var passedLabel = cp.label;
     currentCP += 1;
-    var nextLabel = (currentCP < RUN_CPS.length) ? RUN_CPS[currentCP].label : 'DONE';
+    var nextLabel = (currentCP < rings.length) ? rings[currentCP].label : 'DONE';
     showToast('✓ ' + passedLabel + ' · Split ' + fmtTime(splitT) + (deltaTxt ? ' · ' + deltaTxt : '') + ' · Next: ' + nextLabel);
-    if (currentCP >= RUN_CPS.length) {
+    if (currentCP >= rings.length) {
       setStatus(passedLabel + ' split ' + fmtTime(splitT) + (deltaTxt ? ' (' + deltaTxt + ')' : ''));
       finishRun();
     } else {
-      setText(runCheckpointEl, 'RING ' + (currentCP + 1) + '/6 · ' + RUN_CPS[currentCP].label);
-      setStatus(passedLabel + ' split ' + fmtTime(splitT) + (deltaTxt ? ' (' + deltaTxt + ')' : '') + ' - next: ' + RUN_CPS[currentCP].label);
+      setText(runCheckpointEl, 'RING ' + (currentCP + 1) + '/' + rings.length + ' · ' + rings[currentCP].label);
+      setStatus(passedLabel + ' split ' + fmtTime(splitT) + (deltaTxt ? ' (' + deltaTxt + ')' : '') + ' - next: ' + rings[currentCP].label);
     }
   }
 
@@ -2945,32 +3450,31 @@
     touchFiring = false;
     heldFiring = false;
     releaseAllHooks();
-    var finalTime = runTime + runPenalty;
-    var grade;
-    if (finalTime < GRADE_S_TIME && runCoresDown >= 4) { grade = 'S'; }
-    else if (finalTime < GRADE_A_TIME) { grade = 'A'; }
-    else if (finalTime < GRADE_B_TIME) { grade = 'B'; }
-    else { grade = 'C'; }
-    var prevBestTotal = bestRun.total;
-    var prevSplits = bestRun.splits;
-    var isFirstRun = (typeof prevBestTotal !== 'number');
-    var isNewBest = isFirstRun || finalTime < prevBestTotal;
+    if (ringBeaconMesh) ringBeaconMesh.visible = false;
+    var course = currentCourse();
+    var finalTime = runTime;
+    var grade = gradeForCourse(course, finalTime, runCoresDown, course.sentryDown);
+    var rec = v3Data.courses[currentCourseIdx];
+    var prevBest = rec.best;
+    var prevSplits = rec.splits;
+    var isFirstRun = (typeof prevBest !== 'number');
+    var isNewBest = isFirstRun || finalTime < prevBest;
     if (isNewBest) {
-      bestRun = { total: finalTime, splits: runSplits.slice(), cores: runCoresDown };
-      saveBestRun();
+      v3Data.courses[currentCourseIdx] = { best: finalTime, grade: grade, cores: runCoresDown, sentry: !!course.sentryDown, splits: runSplits.slice() };
+      saveV3Data();
     }
     var gradeLabel = grade + ' RANK';
     var gradeNext = '';
     if (grade === 'S') {
       gradeNext = 'Perfect run — chase a new record';
-    } else if (finalTime < GRADE_S_TIME && runCoresDown < 4) {
-      gradeNext = 'S blocked by cores (' + runCoresDown + '/4) — shoot every orange cube';
+    } else if (finalTime < course.grades.S && !(runCoresDown >= 3 && course.sentryDown)) {
+      gradeNext = 'S blocked by targets — cores ' + runCoresDown + '/3 · sentry ' + (course.sentryDown ? 'down' : 'up');
     } else if (grade === 'A') {
-      gradeNext = 'S needs <' + fmtTime(GRADE_S_TIME) + ' and 4/4 cores';
+      gradeNext = 'S needs <' + fmtTime(course.grades.S) + ' + 3/3 cores + sentry';
     } else if (grade === 'B') {
-      gradeNext = 'A needs <' + fmtTime(GRADE_A_TIME) + ' (' + (finalTime - GRADE_A_TIME).toFixed(2) + 's to go)';
+      gradeNext = 'A needs <' + fmtTime(course.grades.A) + ' (' + (finalTime - course.grades.A).toFixed(2) + 's to go)';
     } else {
-      gradeNext = 'B needs <' + fmtTime(GRADE_B_TIME) + ' (' + (finalTime - GRADE_B_TIME).toFixed(2) + 's to go)';
+      gradeNext = 'B needs <' + fmtTime(course.grades.B) + ' (' + (finalTime - course.grades.B).toFixed(2) + 's to go)';
     }
     setText(runResultTimeEl, fmtTime(finalTime));
     setText(runResultGradeEl, grade);
@@ -2979,8 +3483,10 @@
     }
     setText(runResultGradeLabelEl, gradeLabel);
     setText(runResultNextEl, gradeNext);
-    setText(runResultCoresEl, 'CORES ' + runCoresDown + '/4');
-    setText(runResultBestEl, isFirstRun ? 'FIRST RUN — this is your best to beat' : (isNewBest ? 'NEW BEST!' : 'BEST ' + fmtTime(bestRun.total)));
+    setText(runResultCoresEl, 'CORES ' + runCoresDown + '/3');
+    updateRunTargetsHUD();
+    var bestNow = v3Data.courses[currentCourseIdx].best;
+    setText(runResultBestEl, isFirstRun ? 'FIRST RUN — this is your best to beat' : (isNewBest ? 'NEW BEST!' : 'BEST ' + fmtTime(bestNow)));
     if (runResultSplitsEl) {
       var splitRows = [];
       for (var sri = 0; sri < runSplits.length; sri++) {
@@ -2989,12 +3495,33 @@
           var sdVal = runSplits[sri] - prevSplits[sri];
           sDelta = (sdVal <= 0 ? '-' : '+') + Math.abs(sdVal).toFixed(2);
         }
-        splitRows.push(RUN_CPS[sri].label + '  ' + fmtTime(runSplits[sri]) + '  ' + sDelta);
+        splitRows.push(course.rings[sri].label + '  ' + fmtTime(runSplits[sri]) + '  ' + sDelta);
       }
       setText(runResultSplitsEl, splitRows.join('\n'));
     }
     setText(runTimerEl, fmtTime(finalTime));
+    // Total strip across all three course bests
+    var totalBest = 0;
+    var totalS = 0, totalA = 0, totalB = 0;
+    var allBest = true;
+    for (var tci = 0; tci < RUN_COURSES.length; tci++) {
+      totalS += RUN_COURSES[tci].grades.S;
+      totalA += RUN_COURSES[tci].grades.A;
+      totalB += RUN_COURSES[tci].grades.B;
+      var tb = v3Data.courses[tci].best;
+      if (typeof tb === 'number') totalBest += tb;
+      else allBest = false;
+    }
+    if (runResultTotalEl) {
+      if (allBest) {
+        var totalGrade = (totalBest < totalS) ? 'S' : ((totalBest < totalA) ? 'A' : ((totalBest < totalB) ? 'B' : 'C'));
+        setText(runResultTotalEl, 'TOTAL ' + fmtTime(totalBest) + ' · ' + totalGrade);
+      } else {
+        setText(runResultTotalEl, 'TOTAL — clear all 3 courses');
+      }
+    }
     updateRunBestHUD();
+    refreshCourseSelect();
     if (runResultsEl && runResultsEl.classList) runResultsEl.classList.add('show');
     if (overlayEl) overlayEl.classList.add('hidden');
     try { if (document.exitPointerLock) document.exitPointerLock(); } catch (eExitLock) {}
@@ -3003,10 +3530,12 @@
 
   function updateRunMode(dt, now) {
     if (gameMode !== 'run') return;
+    var course = currentCourse();
+    var rings = course.rings;
     if (runStarted && !runFinished) runTime += dt;
     var rci4;
-    for (rci4 = 0; rci4 < RUN_CPS.length; rci4++) {
-      var rdef4 = RUN_CPS[rci4];
+    for (rci4 = 0; rci4 < rings.length; rci4++) {
+      var rdef4 = rings[rci4];
       if (!rdef4.ringMesh) continue;
       if (rci4 === currentCP && !runFinished) {
         if (rdef4.ringMat) rdef4.ringMat.emissiveIntensity = 1.25 + 0.65 * Math.sin(now * 0.006);
@@ -3018,15 +3547,15 @@
       }
     }
     if (ringBeaconMesh) {
-      if (currentCP < RUN_CPS.length && !runFinished) {
+      if (currentCP < rings.length && !runFinished) {
         ringBeaconMesh.visible = true;
-        ringBeaconMesh.position.copy(RUN_CPS[currentCP].pos);
+        ringBeaconMesh.position.copy(rings[currentCP].pos);
       } else {
         ringBeaconMesh.visible = false;
       }
     }
-    for (rci4 = 0; rci4 < huskCores.length; rci4++) {
-      var hcore4 = huskCores[rci4];
+    for (rci4 = 0; rci4 < course.cores.length; rci4++) {
+      var hcore4 = course.cores[rci4];
       if (hcore4.alive) {
         // Spin ONLY the glow cube; cap frame and beacon stay vertical/static
         hcore4.glowMesh.rotation.y += dt * 0.9;
@@ -3038,50 +3567,56 @@
         }
       }
     }
-    // Touch stick held off-center starts the timer (sustained ~0.25s)
+    if (course.sentry && course.sentry.alive && runStarted && !runFinished) {
+      updateSentryCycle(course.sentry, dt, now);
+    }
+    // Touch slide button / stick held off-center starts the timer (sustained ~0.25s)
     if (!runStarted && !runFinished) {
       var touchMag2 = touchMoveX * touchMoveX + touchMoveY * touchMoveY;
-      if (touchMag2 > 0.04) {
+      if (touchMag2 > 0.04 || touchSlideHeld) {
         touchMoveTimerRun += dt;
         if (touchMoveTimerRun >= 0.25) startRunTimer();
       } else {
         touchMoveTimerRun = 0;
       }
     }
-    // Run-mode FOV kick with speed (settings FOV is the base; restored in arena)
-    var spdNow = velocity.length();
-    var targetFov = settingsFov + Math.max(0, Math.min(10, spdNow * 0.3));
+    // Run-mode FOV kick with horizontal speed: settingsFov + min(14, hSpeed*0.55), lerp 6/s
+    var hSpdNow = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
+    var targetFov = settingsFov + Math.max(0, Math.min(14, hSpdNow * 0.55));
     if (Math.abs(camera.fov - targetFov) > 0.05) {
-      camera.fov += (targetFov - camera.fov) * Math.min(1, 8 * dt);
+      camera.fov += (targetFov - camera.fov) * Math.min(1, 6 * dt);
       camera.updateProjectionMatrix();
     }
     if (runFinished) return;
-    if (currentCP < RUN_CPS.length && playerPos.distanceTo(RUN_CPS[currentCP].pos) < CP_RADIUS) {
-      passCheckpoint();
-      if (runFinished) return;
+    if (currentCP < rings.length) {
+      var passR = (currentCP === rings.length - 1) ? CP_FINISH_RADIUS : CP_RADIUS;
+      if (playerPos.distanceTo(rings[currentCP].pos) < passR) {
+        passCheckpoint();
+        if (runFinished) return;
+      }
     }
     // Wrong-ring nudge (throttled 3s per ring)
     if (runStarted) {
-      for (var wri2 = 0; wri2 < RUN_CPS.length; wri2++) {
+      for (var wri2 = 0; wri2 < rings.length; wri2++) {
         if (wri2 === currentCP) continue;
-        if (playerPos.distanceTo(RUN_CPS[wri2].pos) < CP_RADIUS && now - wrongRingAt[wri2] > 3000) {
+        if (playerPos.distanceTo(rings[wri2].pos) < CP_RADIUS && now - wrongRingAt[wri2] > 3000) {
           wrongRingAt[wri2] = now;
-          showToast('Wrong ring — next is ' + RUN_CPS[currentCP].label + ' (magenta arrow)');
+          showToast('Wrong ring — next is ' + rings[currentCP].label + ' (magenta arrow)');
         }
       }
     }
-    // Stuck reboot: warn at 1.2s, teleport at 3.5s; first reboot of the run is free
-    if (runStarted && currentCP < RUN_CPS.length) {
-      var nextCp = RUN_CPS[currentCP];
+    // Stuck recall (free, no penalty): warn at 1.2s, teleport at 3.5s toward next ring
+    if (runStarted && currentCP < rings.length) {
+      var nextCp = rings[currentCP];
       var hSpeed2 = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
       var cpDx = nextCp.pos.x - playerPos.x;
       var cpDz = nextCp.pos.z - playerPos.z;
       var cpDistH = Math.sqrt(cpDx * cpDx + cpDz * cpDz);
-      if (grounded && hSpeed2 < 0.5 && cpDistH > 12 && currentCP >= 1 && runTime > 5) {
+      if (grounded && hSpeed2 < 0.5 && cpDistH > 12 && (currentCP >= 1 || runTime > 5)) {
         stuckTimerRun += dt;
         if (stuckTimerRun >= 1.2 && !rebootWarned) {
           rebootWarned = true;
-          showToast('REBOOT IN 2s — keep moving, or R×2 to restart free');
+          showToast('RECALL IN 2s — keep moving');
         }
         if (stuckTimerRun >= 3.5) {
           playerPos.copy(lastPassedCenter);
@@ -3090,12 +3625,10 @@
           var rbDz = nextCp.pos.z - playerPos.z;
           var rbLen = Math.sqrt(rbDx * rbDx + rbDz * rbDz) || 1;
           velocity.set(rbDx / rbLen * 6, 0, rbDz / rbLen * 6);
-          if (rebootCount >= 1) runPenalty += RUN_PENALTY_SECS;
-          rebootCount += 1;
           stuckTimerRun = 0;
           rebootWarned = false;
-          showToast(rebootCount === 1 ? 'Rebooted to last ring — next reboot +3s' : 'Rebooted to last ring +3s');
-          setStatus('REBOOTED AT CHECKPOINT' + (rebootCount === 1 ? ' (free)' : ' +3s'));
+          showToast('RECALLED — no penalty · R to restart');
+          setStatus('RECALLED AT CHECKPOINT (free)');
         }
       } else {
         stuckTimerRun = 0;
@@ -3108,17 +3641,32 @@
   if (modeArenaBtnEl) modeArenaBtnEl.addEventListener('click', function () { if (gameMode !== 'arena') switchMode('arena'); });
   if (runRetryBtnEl) runRetryBtnEl.addEventListener('click', function () { restartRunKey(); });
   if (runArenaBtnEl) runArenaBtnEl.addEventListener('click', function () { switchMode('arena'); });
+  if (runNextBtnEl) {
+    runNextBtnEl.addEventListener('click', function () {
+      if (runResultsEl && runResultsEl.classList) runResultsEl.classList.remove('show');
+      setupRun((currentCourseIdx + 1) % RUN_COURSES.length);
+      tryRequestPointerLock();
+    });
+  }
+  if (runCoursesBtnEl) {
+    runCoursesBtnEl.addEventListener('click', function () {
+      if (runResultsEl && runResultsEl.classList) runResultsEl.classList.remove('show');
+      if (overlayEl) overlayEl.classList.remove('hidden');
+      refreshCourseSelect();
+    });
+  }
 
   function updateRunArrow() {
     if (gameMode !== 'run') return;
-    var cp = RUN_CPS[currentCP];
+    var rings = currentCourse().rings;
+    var cp = rings[currentCP];
     if (runCheckpointEl && runCheckpointEl.classList) {
       try { runCheckpointEl.classList.toggle('ready', !runStarted && !runFinished); } catch (eReadyTgl) {}
     }
     if (!nextRingArrowEl) return;
     if (!cp || runFinished) {
       nextRingArrowEl.style.opacity = '0';
-      if (runFinished) setText(runCheckpointEl, 'FINISH · ' + fmtTime(runTime + runPenalty));
+      if (runFinished) setText(runCheckpointEl, 'FINISH · ' + fmtTime(runTime));
       return;
     }
     var dx = cp.pos.x - playerPos.x;
@@ -3130,7 +3678,7 @@
     var deg = -signed * 180 / Math.PI;
     nextRingArrowEl.style.transform = 'translate(-50%, 0) rotate(' + deg.toFixed(1) + 'deg)';
     nextRingArrowEl.style.opacity = Math.abs(signed) < 0.15 ? '0.35' : '1';
-    setText(runCheckpointEl, 'RING ' + (currentCP + 1) + '/6 · ' + cp.label + ' · ' + Math.round(playerPos.distanceTo(cp.pos)) + 'm');
+    setText(runCheckpointEl, 'RING ' + (currentCP + 1) + '/' + rings.length + ' · ' + cp.label + ' · ' + Math.round(playerPos.distanceTo(cp.pos)) + 'm');
   }
 
   var lastTime = performance.now();
@@ -3276,11 +3824,17 @@
     }
 
     var anyHooked = hooks[0].active || hooks[1].active;
-    var accel = grounded && !anyHooked ? GROUND_ACCEL : AIR_ACCEL;
-    // Slide: C / Control while grounded and fast; exempts ground damping, drops accel, lowers camera
+    var accel;
+    if (gameMode === 'run') {
+      accel = grounded && !anyHooked ? 90 : 42;
+    } else {
+      accel = grounded && !anyHooked ? GROUND_ACCEL : AIR_ACCEL;
+    }
+    // Slide: C / Control (or touch slide) while grounded and fast; exempts ground damping, drops accel, lowers camera
     var horizSpeedNow = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
-    var slideKey = keys['c'] || keys['control'];
-    if (!isSliding && slideKey && grounded && horizSpeedNow > 3) {
+    var slideKey = keys['c'] || keys['control'] || touchSlideHeld;
+    var slideEntrySpeed = (gameMode === 'run') ? 5 : 3;
+    if (!isSliding && slideKey && grounded && horizSpeedNow > slideEntrySpeed) {
       isSliding = true;
       if (gameMode === 'run' && !slideHintRunShown) {
         slideHintRunShown = true;
@@ -3295,8 +3849,8 @@
         setStatus('Sliding! Release C to stand - Space jumps out of a slide');
       }
     }
-    if (isSliding && (!slideKey || !grounded || horizSpeedNow < 2.5)) isSliding = false;
-    if (isSliding) accel *= 0.35;
+    if (isSliding && (!slideKey || !grounded || horizSpeedNow < ((gameMode === 'run') ? 3.5 : 2.5))) isSliding = false;
+    if (isSliding) accel *= (gameMode === 'run' ? 0.25 : 0.35);
     if (anyHooked) {
       hookHeldTime += dt;
       if (hookHeldTime > 1.5 && !hookHintShownCtx) {
@@ -3306,8 +3860,22 @@
     } else {
       hookHeldTime = 0;
     }
-    velocity.x += moveX * accel * dt;
-    velocity.z += moveZ * accel * dt;
+    var accXNow = moveX * accel;
+    var accZNow = moveZ * accel;
+    if (gameMode === 'run' && !grounded) {
+      // Air-accel projection guard: drop the component opposing current velocity
+      var vDotAcc = accXNow * velocity.x + accZNow * velocity.z;
+      if (vDotAcc < 0) {
+        var vLen2Acc = velocity.x * velocity.x + velocity.z * velocity.z;
+        if (vLen2Acc > 0.0001) {
+          var accProj = vDotAcc / vLen2Acc;
+          accXNow -= velocity.x * accProj;
+          accZNow -= velocity.z * accProj;
+        }
+      }
+    }
+    velocity.x += accXNow * dt;
+    velocity.z += accZNow * dt;
 
     // Gravity
     velocity.y += GRAVITY * dt;
@@ -3338,10 +3906,12 @@
       var dist = tmpVecA.length();
       if (dist > 0.1) {
         var dir = tmpVecA.divideScalar(dist);
-        h.restLength = Math.max(2.2, h.restLength - HOOK_REEL_SPEED * dt);
+        var reelRateNow = (gameMode === 'run') ? 18 : HOOK_REEL_SPEED;
+        var pullAccNow = (gameMode === 'run') ? 46 : HOOK_PULL_ACCEL;
+        h.restLength = Math.max(2.2, h.restLength - reelRateNow * dt);
 
         // Pull player toward anchor
-        velocity.addScaledVector(dir, HOOK_PULL_ACCEL * dt);
+        velocity.addScaledVector(dir, pullAccNow * dt);
 
         // Taut-rope pendulum constraint
         if (dist > h.restLength) {
@@ -3360,14 +3930,32 @@
       }
     }
 
-    // Frame-rate independent damping
-    var xzDamp = grounded && !anyHooked && !isSliding ? Math.exp(-9.5 * dt) : Math.exp(-0.55 * dt);
+    // Frame-rate independent damping (run cruise: 5.5 ground / 0.35 air, grace windows use air coeff)
+    var xzDamp;
+    if (gameMode === 'run') {
+      var runAirDamp = !grounded || anyHooked || isSliding || simNow < landGraceUntil || simNow < bhopGraceUntil;
+      xzDamp = runAirDamp ? Math.exp(-0.35 * dt) : Math.exp(-5.5 * dt);
+    } else {
+      xzDamp = grounded && !anyHooked && !isSliding ? Math.exp(-9.5 * dt) : Math.exp(-0.55 * dt);
+    }
     velocity.x *= xzDamp;
     velocity.z *= xzDamp;
 
     // Integrate player & resolve AABB collisions
     playerPos.addScaledVector(velocity, dt);
-    grounded = resolveEntityAABB(playerPos, velocity, PLAYER_HALF_W, PLAYER_HALF_H, PLAYER_HALF_D);
+    grounded = resolveEntityAABB(playerPos, velocity, PLAYER_HALF_W, PLAYER_HALF_H, PLAYER_HALF_D, true);
+    if (grounded && !prevGroundedFrame) landGraceUntil = simNow + 0.12;
+    if (grounded) lastGroundedAt = simNow;
+    // Run: buffered jump consumed on landing
+    if (gameMode === 'run' && !anyHooked && grounded && simNow <= jumpBufferUntil) {
+      velocity.y = 11.5;
+      grounded = false;
+      jumpBufferUntil = -9999;
+      bhopGraceUntil = simNow + 0.12;
+      if (simNow > bhopChainUntil) bhopChainCount = 0;
+      bhopChainCount += 1;
+      bhopChainUntil = simNow + 1.2;
+    }
     // Bhop: holding Space re-jumps on landing (keydown path handles the initial jump/boost)
     if (spaceHeld && grounded && !anyHooked) {
       if (gameMode === 'run' && !bhopHintRunShown) {
@@ -3378,9 +3966,17 @@
         bhopHintShownArena = true;
         showToast('Bhop! Holding Space re-jumps on landing');
       }
-      velocity.y = JUMP_SPEED;
+      velocity.y = (gameMode === 'run') ? 11.5 : JUMP_SPEED;
       grounded = false;
+      if (gameMode === 'run') {
+        bhopGraceUntil = simNow + 0.12;
+        if (simNow > bhopChainUntil) bhopChainCount = 0;
+        bhopChainCount += 1;
+        bhopChainUntil = simNow + 1.2;
+      }
     }
+    prevGroundedFrame = grounded;
+    spacePressedEdge = false;
 
     // Jump pads (player)
     for (var jpi = 0; jpi < jumpPads.length; jpi++) {
@@ -3392,6 +3988,9 @@
         velocity.y = jp.boostY;
         grounded = false;
         jp.cooldown = 0.35;
+        if (gameMode === 'run' && currentCP < currentCourse().rings.length && currentCourse().rings[currentCP].padTrigger) {
+          passCheckpoint();
+        }
         setStatus('Jump Pad Boost!');
         incrementStat('padLaunches', 1);
       }
@@ -3726,6 +4325,19 @@
       eb.pos.addScaledVector(eb.vel, dt);
       eb.mesh.position.copy(eb.pos);
 
+      if (gameMode === 'run' && eb.sentryRef && eb.pos.distanceTo(playerPos) < 0.95) {
+        velocity.x *= 0.55;
+        velocity.z *= 0.55;
+        velocity.y *= 0.7;
+        vignetteAmt = 0.85;
+        if (now - eb.sentryRef.lastBoltToastAt > 3000) {
+          eb.sentryRef.lastBoltToastAt = now;
+          showToast('BOLT HIT — SPEED SCRAMBLED');
+        }
+        poolRelease(boltPool, eb.mesh);
+        enemyBolts.splice(ebi, 1);
+        continue;
+      }
       if (eb.pos.distanceTo(playerPos) < 0.95) {
         damagePlayer(eb.damage || 8, eb.sourceClass || 'UNIT');
         poolRelease(boltPool, eb.mesh);

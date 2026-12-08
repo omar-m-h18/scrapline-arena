@@ -98,31 +98,37 @@ Boot Sequence (3 grapples) → Air Superiority (2 airborne kills) → Pad Dream
 
 ### Gauntlet Run
 
-A timed factory course over the same arena (pick the **Gauntlet Run** card, then Play).
-**There are no enemies in run mode by design** — it's a time trial. **Hooks are free**
-— no charge cost, battery pinned at 100% — and you start with every weapon unlocked.
-Bots and pickups are hidden; instead, shoot the four orange **husk cores** scattered
-along the route: big glowing cubes in dark cap frames with a vertical light beacon
-(30 hull each; a kill while moving fast flings you forward with a speed surge). Cores
-can't be grappled — they're targets, not anchors.
+A timed factory course over the same arena (pick the **Gauntlet Run** card, choose a
+course, then Play). **There are no rival bots in run mode** — it's a time trial against
+one **sentry** per course. **Hooks are free** — no charge cost, battery pinned at 100%,
+weapons never run dry — and you start with every weapon unlocked. Bots and pickups are
+hidden; bring speed, not damage.
 
-Route (6 checkpoint rings, only the current ring counts): **Pad Launch → Beam Swing →
-Pillar Slalom → Center Platform → North Perch → Core Gate (finish)**. The current ring
-has a magenta light column and a HUD arrow points you toward it; the minimap shows the
-numbered rings on a dashed route line plus orange core squares. The timer starts on
-your first move, hook, shot, or touch-stick push, and freezes while paused. Each split
-shows its delta against your best. Get properly stuck (grounded, near-stationary, far
-from the next ring after the first checkpoint, past 5s) and you'll get a warning toast,
-then reboot to your last ring moving toward the next one — the **first reboot is free**,
-later ones add **+3s**; the clock keeps running.
+Three courses (pick on the overlay course select):
 
-Finish grades: **S** under 45s with all 4 cores, **A** under 60s, **B** under 85s, else
-**C** (the results card explains the gap to the next grade, e.g. an S blocked by cores).
-Best time + splits persist in `localStorage` under `scraplineGauntletBest.v1`.
-The HUD shows timer, `RING n/6 · label · distance`, last split, cores n/4, and best.
-Press **R twice quickly** mid-run to restart (single **R** on the results screen);
-the results card offers **Run Again (R)** or **Arena Mode**. Speed also kicks your
-FOV out a little in run mode.
+- **Swing Shift** — pad launch, beam swing, NW pad, core gate. Grapple-and-fly basics.
+- **Slide Line** — low slide lanes along the south floor, pad launch, east gate.
+- **Perch Protocol** — wall-kick fins up the east side, pillar leap, north perch.
+
+Each course has 4 rings (only the current counts; the finish ring is generous), 3
+glowing orange **husk cores** (big emissive cubes in dark cap frames with light
+beacons — targets, never grappleable; kills while moving surge you forward), and one
+**sentry** that tracks you, telegraphs with a charging visor, and fires scramble bolts:
+getting hit slows you down instead of damaging hull. The current ring has a magenta
+light column, a HUD arrow points you to it, and the minimap shows the numbered route,
+cores, and sentry. Movement is tuned for a balanced ~16 m/s cruise: stronger ground/
+air accel, gentle air damping with an anti-backpedal guard, wall-jumps (Space against
+a wall), coyote time + jump buffering, hold-Space bhop, and slide exits that keep
+speed. The timer starts on your first move, hook, shot, or stick push, and freezes
+while paused. Get properly stuck and you **recall free** to your last ring (warning
+toast first, no time penalty — press **R** any time to restart instantly).
+
+Finish grades are per course (Swing Shift S<10s / A<15 / B<23; Slide Line S<8.5 /
+A<13 / B<20; Perch Protocol S<12 / A<17 / B<26) and **S also needs all 3 cores plus
+the sentry down**. Per-course bests, grades, and splits persist under
+`scraplineGauntletV3.v1` (a legacy v1 best, if you have one, shows as OLD COURSE
+BEST). The results card shows splits per ring, targets, grade with the gap to the
+next, and your 3-course total grade. Speed also kicks your FOV out in run mode.
 
 ### HUD
 
