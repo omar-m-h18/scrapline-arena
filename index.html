@@ -24,6 +24,7 @@
         <div id="minimapPanel" class="hud-panel">
           <div class="panel-label">TACTICAL</div>
           <canvas id="minimap" width="140" height="140" aria-label="Tactical minimap"></canvas>
+          <div id="minimapLegend">◆ NEXT RING · ○ LATER · ■ DONE · ● PAD · ■ CORE</div>
         </div>
       </div>
 
@@ -50,6 +51,7 @@
         <div id="runSplit" class="run-pill"></div>
         <div id="runCores" class="run-pill">CORES 0/4</div>
         <div id="runBest" class="run-pill">BEST --:--</div>
+        <div id="runGrades" class="run-pill">S &lt;0:45.00 + 4 cores · A &lt;1:00.00 · B &lt;1:25.00</div>
       </div>
 
       <div id="toast" role="status" aria-live="polite"></div>
@@ -65,6 +67,8 @@
         <span class="hook-dot right"></span>
       </div>
 
+      <div id="nextRingArrow" aria-hidden="true">▲</div>
+
       <div id="controlHint" aria-live="polite">Hold LMB/RMB to grapple · LMB fires when no target in range</div>
 
       <div id="hud">
@@ -76,14 +80,14 @@
           <div class="bar-track">
             <div id="healthFill" class="bar-fill health-fill"></div>
           </div>
-          <div class="vital-row">
+          <div class="vital-row run-hide">
             <span class="hud-label">CHARGE</span>
             <span class="vital-note">Grapple energy</span>
           </div>
-          <div class="bar-track">
+          <div class="bar-track run-hide">
             <div id="batteryFill" class="bar-fill battery-fill"></div>
           </div>
-          <div class="weapon-readout">
+          <div class="weapon-readout run-hide">
             <span class="hud-label">Weapon</span>
             <span id="hudWeapon" class="hud-value">Pistol (12)</span>
           </div>
@@ -119,10 +123,10 @@
 
         <div class="hud-group hud-right">
           <div class="hud-stat">
-            <span class="hud-label">Spd</span>
+            <span class="hud-label">SPEED</span>
             <span id="hudSpeed" class="hud-value">0 m/s</span>
           </div>
-          <div class="hud-stat">
+          <div class="hud-stat run-hide">
             <span class="hud-label">Score</span>
             <span id="hudScore" class="hud-value">0</span>
           </div>
@@ -140,13 +144,14 @@
 
       <div id="overlay">
         <div class="overlay-card">
-          <p class="overlay-kicker">Robot Arena // Unit Combat</p>
+          <p id="overlayKicker" class="overlay-kicker">Robot Arena // Unit Combat</p>
           <h2>SCRAPLINE ARENA</h2>
-          <p class="overlay-sub">Pilot a combat chassis. Grapple, boost and scrap rival units to complete contracts.</p>
+          <p id="overlaySub" class="overlay-sub">Pilot a combat chassis. Grapple, boost and scrap rival units to complete contracts.</p>
           <div class="mode-select" role="group" aria-label="Game mode">
             <button id="modeArenaBtn" class="mode-card active">ARENA COMBAT<span>Dual grapples · rival units · quests</span></button>
-            <button id="modeRunBtn" class="mode-card">GAUNTLET RUN<span>Timed factory course · husk cores · beat the clock</span></button>
+            <button id="modeRunBtn" class="mode-card">GAUNTLET RUN<span>No rival units here · fly through 6 pink rings · shoot 4 orange cores</span></button>
           </div>
+          <div id="runGoalBox">GAUNTLET GOAL — Fly through the pink rings 1 → 6 in order. There are no enemies in this mode. Shoot the orange cores (1 pistol hit) while you fly — all 4 for S rank. Grapples are free here. Standing still far from the next ring too long = reboot, +3s. Touch: drag stick to move — timer starts on first move or grapple.</div>
           <ul class="controls-list">
             <li><span class="control-name">Move</span><span class="control-keys"><kbd>WASD</kbd></span></li>
             <li><span class="control-name">Look</span><span class="control-keys"><kbd class="key-mouse">Mouse</kbd><span class="control-note">— click Play</span></span></li>
@@ -154,9 +159,9 @@
             <li><span class="control-name">Fire</span><span class="control-keys"><kbd>LMB</kbd><span class="control-note">when nothing in grapple range</span><span class="control-note">/</span><span class="control-note">hold</span><kbd>F</kbd></span></li>
             <li><span class="control-name">Jump</span><span class="control-keys"><kbd>Space</kbd></span></li>
             <li><span class="control-name">Switch</span><span class="control-keys"><span class="control-note">Wheel or</span><kbd>1–5</kbd></span></li>
-            <li><span class="control-name">Release</span><span class="control-keys"><kbd>R</kbd><span class="control-note">/</span><kbd>Space</kbd></span></li>
+            <li><span class="control-name">Release</span><span class="control-keys"><kbd>R</kbd><span class="control-note">/</span><kbd>Space</kbd><span class="control-note">boost-release</span></span></li>
             <li><span class="control-name">Pause</span><span class="control-keys"><kbd>Esc</kbd></span></li>
-            <li><span class="control-name">Gauntlet</span><span class="control-keys"><kbd>R</kbd><span class="control-note">Restart run ·</span><kbd>C</kbd><span class="control-note">Slide ·</span><kbd>F</kbd><span class="control-note">or smart-LMB shoot cores</span></span></li>
+            <li><span class="control-name">Gauntlet</span><span class="control-keys"><kbd>R×2</kbd><span class="control-note">Restart run ·</span><kbd>C</kbd><span class="control-note">Slide (fast, grounded) ·</span><span class="control-note">Shoot orange cores (</span><kbd>F</kbd><span class="control-note">/ smart-LMB) ·</span><span class="control-note">Still too long = reboot +3s</span></span></li>
           </ul>
           <div class="settings-group">
             <h3 class="settings-heading">Settings</h3>
@@ -191,6 +196,9 @@
             <span id="runResultCores">CORES 0/4</span>
             <span id="runResultBest">BEST --:--</span>
           </div>
+          <div id="runResultGradeLabel"></div>
+          <div id="runResultSplits"></div>
+          <div id="runResultNext"></div>
           <div class="run-results-actions">
             <button id="runRetryBtn" class="btn">RUN AGAIN (R)</button>
             <button id="runArenaBtn" class="btn run-arena-btn">ARENA MODE</button>

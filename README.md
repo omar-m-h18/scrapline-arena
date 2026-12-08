@@ -86,24 +86,30 @@ Boot Sequence (3 grapples) → Air Superiority (2 airborne kills) → Pad Dream
 ### Gauntlet Run
 
 A timed factory course over the same arena (pick the **Gauntlet Run** card, then Play).
-**Hooks are free** in run mode — no charge cost, battery pinned at 100% — and you start
-with every weapon unlocked. Bots and pickups are hidden; instead, shoot the four orange
-**husk cores** scattered along the route (30 hull each; a fast kill while moving flings
-you forward).
+**There are no enemies in run mode by design** — it's a time trial. **Hooks are free**
+— no charge cost, battery pinned at 100% — and you start with every weapon unlocked.
+Bots and pickups are hidden; instead, shoot the four orange **husk cores** scattered
+along the route: big glowing cubes in dark cap frames with a vertical light beacon
+(30 hull each; a kill while moving fast flings you forward with a speed surge). Cores
+can't be grappled — they're targets, not anchors.
 
-Route (6 checkpoints, only the current ring counts): **Pad Launch → Beam Swing →
-Pillar Slalom → Center Platform → North Perch → Core Gate (finish)**. The timer starts
-on your first move or hook shot, and freezes while paused. Each split shows its delta
-against your best. Get properly stuck (grounded, near-stationary, far from the next
-checkpoint for 2s) and you reboot at the last checkpoint with a **+3s penalty** — the
-clock keeps running.
+Route (6 checkpoint rings, only the current ring counts): **Pad Launch → Beam Swing →
+Pillar Slalom → Center Platform → North Perch → Core Gate (finish)**. The current ring
+has a magenta light column and a HUD arrow points you toward it; the minimap shows the
+numbered rings on a dashed route line plus orange core squares. The timer starts on
+your first move, hook, shot, or touch-stick push, and freezes while paused. Each split
+shows its delta against your best. Get properly stuck (grounded, near-stationary, far
+from the next ring after the first checkpoint, past 5s) and you'll get a warning toast,
+then reboot to your last ring moving toward the next one — the **first reboot is free**,
+later ones add **+3s**; the clock keeps running.
 
 Finish grades: **S** under 45s with all 4 cores, **A** under 60s, **B** under 85s, else
-**C**. Best time + splits persist in `localStorage` under `scraplineGauntletBest.v1`.
-The HUD shows timer, checkpoint n/6, last split, cores n/4, and best; the minimap marks
-the next ring with a magenta diamond. Press **R** at any point in a run (even on the
-results screen) to instantly restart; the results card offers **Run Again (R)** or
-**Arena Mode**. Speed also kicks your FOV out a little in run mode.
+**C** (the results card explains the gap to the next grade, e.g. an S blocked by cores).
+Best time + splits persist in `localStorage` under `scraplineGauntletBest.v1`.
+The HUD shows timer, `RING n/6 · label · distance`, last split, cores n/4, and best.
+Press **R twice quickly** mid-run to restart (single **R** on the results screen);
+the results card offers **Run Again (R)** or **Arena Mode**. Speed also kicks your
+FOV out a little in run mode.
 
 ### HUD
 
