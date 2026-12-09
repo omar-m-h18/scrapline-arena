@@ -73,9 +73,7 @@ under `scraplineArenaBest.v1`.
 First time? Hit **TRAINING** on the overlay for a live 9-step arena tutorial
 (move, grapple, swing-boost, dual hook, shoot, pickup, slide, wall-kick,
 contracts) with a guiding beacon and arrow — bots can't attack during the
-early steps. The whole arena mode has a goal now: **clear all 8 contracts**
-(top-right tracker + match bar) to win the match screen with your time,
-score, kills, and reboots; then Freeplay or run it back.
+early steps. Arena mode has a goal now: the **Scrap Race** (see below).
 
 ### Gauntlet Practice
 
@@ -99,13 +97,19 @@ Every hook shot costs **12 charge** from your battery (100 max). Charge regenera
 runs dry the hook fails with a `CHARGE LOW` warning instead of firing. Hooks can also
 attach to (and drag) robot units, tracking the exact body part you hit.
 
-### Quests
+### Scrap Race (arena goal)
 
-Eight sequential contracts pay score rewards and track in the quest panel:
-Boot Sequence (3 grapples) → Air Superiority (2 airborne kills) → Pad Dream
-(2 pad launches) → Scrap Collector (2 pickups) → Juggernaut Down → Long Shot
-(railgun kill beyond 22m) → Rocket Surgeon (rocket-jump) → Robot Rampage
-(10 total kills). After that: freeplay.
+Arena mode is a race to a scrap target locked in at match start by robot
+skill: **Casual** first to 100 (units +15 when you go down), **Normal**
+first to 200 (+30), **Expert** first to 200 (+45). Destroying a unit pays
++10 scrap (Juggernaut +15) plus a one-time +5 style bonus for a true air
+kill (rising, airborne, not bot-hooked) or a >22m railgun kill. Changing
+robot skill mid-match applies next match. First side to the target wins
+the match screen (your scrap, unit scrap, kills, reboots, time); then keep
+playing free-for-all or run it back. The race bars sit top-center;
+the **compass** strip shows cardinal direction, rival units (class-colored
+diamonds), unowned weapon cubes, and pads, and an **enemy arrow** points at
+the nearest off-screen bot. (The old 8-contract quest chain has been removed.)
 
 ### Gauntlet Run
 

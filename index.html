@@ -9,7 +9,7 @@
 <body>
   <header class="header">
     <h1>Scrapline Arena</h1>
-    <button id="menuBtn" class="btn" title="Restart session — clears score and quests">RESTART</button>
+    <button id="menuBtn" class="btn" aria-label="Restart session — clears score and progress" title="Restart session — clears score and progress">RESTART</button>
   </header>
   <main>
     <section class="arena">
@@ -30,19 +30,6 @@
       </div>
 
       <div class="right-stack">
-        <section id="questPanel" class="hud-panel" aria-live="polite">
-          <div class="panel-label quest-label">Objective</div>
-          <h3 id="questTitle">Boot sequence</h3>
-          <p id="questDesc">Deploy your unit and make first contact.</p>
-          <div class="quest-progress-head">
-            <span>Progress</span>
-            <span id="questProgressText">0 / 0</span>
-          </div>
-          <div class="bar-track quest-track">
-            <div id="questProgressFill" class="bar-fill quest-fill"></div>
-          </div>
-          <p id="questReward">+25 SCORE</p>
-        </section>
         <div id="killfeed" aria-live="polite"></div>
       </div>
 
@@ -56,11 +43,14 @@
         <div id="practiceHud" class="run-pill">PRACTICE — timer off</div>
       </div>
 
-      <div id="matchHud" aria-label="Match progress">
-        <div id="matchTitle">CONTRACTS 0/8</div>
-        <div class="bar-track match-track"><div id="matchProgressFill" class="bar-fill match-fill"></div></div>
-        <div id="matchSub">Clear all 8 contracts to win</div>
+      <div id="matchHud" aria-label="Scrap race progress">
+        <div id="matchTitle">SCRAP RACE · FIRST TO 100</div>
+        <div class="race-row"><span class="race-label you">YOU</span><div class="race-track"><div id="matchYouFill" class="race-fill you"></div></div><span id="matchYouScore" class="race-score">0</span></div>
+        <div class="race-row"><span class="race-label units">UNITS</span><div class="race-track"><div id="matchUnitsFill" class="race-fill units"></div></div><span id="matchUnitsScore" class="race-score">0</span></div>
+        <div id="matchSub">Destroy rival units +10 scrap · they earn scrap by scrapping you · reach 100 first</div>
       </div>
+
+      <canvas id="compass" width="440" height="28" aria-label="Compass"></canvas>
 
       <div id="tutorialHud" aria-label="Training mission">
         <div id="tutorialKicker">TRAINING MISSION</div>
@@ -90,6 +80,8 @@
       <div id="nextRingArrow" aria-hidden="true">▲</div>
 
       <div id="tutorialArrow" aria-hidden="true">▲</div>
+
+      <div id="enemyArrow" aria-hidden="true">▲</div>
 
       <div id="coachTip" aria-live="polite"></div>
 
@@ -178,11 +170,12 @@
         <div class="overlay-card">
           <p id="overlayKicker" class="overlay-kicker">Robot Arena // Unit Combat</p>
           <h2>SCRAPLINE ARENA</h2>
-          <p id="overlaySub" class="overlay-sub">Pilot a combat chassis. Grapple, boost and scrap rival units to complete contracts.</p>
+          <p id="overlaySub" class="overlay-sub">Pilot a combat chassis. Grapple, boost and scrap rival units — first to 100 scrap wins.</p>
           <div class="mode-select" role="group" aria-label="Game mode">
-            <button id="modeArenaBtn" class="mode-card active">ARENA COMBAT<span>Dual grapples · rival units · quests</span></button>
+            <button id="modeArenaBtn" class="mode-card active">ARENA COMBAT<span>Dual grapples · rival units · first to 100 scrap</span></button>
             <button id="modeRunBtn" class="mode-card">GAUNTLET RUN<span>3 short factory courses · swing, slide &amp; perch · beat your best</span></button>
           </div>
+          <div class="play-bar"><button id="playBtn" class="btn" autofocus>Click to Play</button></div>
           <div id="courseSelect">
             <button class="course-row" data-course="0"><span class="course-num">01</span><span class="course-name">SWING SHIFT</span><span class="course-idea">Grapple the beams. Let go flying.</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
             <button class="course-row" data-course="1"><span class="course-num">02</span><span class="course-name">SLIDE LINE</span><span class="course-idea">Stay low, stay fast. Slide the gaps.</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
@@ -191,10 +184,10 @@
             <div id="runLegacyBest"></div>
             <label class="setting-check course-practice"><input type="checkbox" id="practiceToggle"> Practice mode — untimed, coach tips, calmer sentries</label>
           </div>
-          <p class="mode-note">Switching mode or Reset starts a fresh session.</p>
-          <button id="tutorialBtn" class="btn tutorial-entry-btn">START TRAINING MISSION</button>
+          <p class="mode-note">Esc pauses · Reset/Restart clears the match.</p>
+          <button id="tutorialBtn" class="btn tutorial-entry-btn" aria-label="Start training mission">START TRAINING MISSION</button>
           <p id="tutorialNote">9 steps · grapple, swing, shoot, slide, wall-kick · skip anytime</p>
-          <div id="arenaGoalBox"><strong>ARENA GOAL</strong> — Clear all 8 contracts to win the match. Grapple anything: walls, floors, even bots (RMB). You start with the Pistol only — glowing cubes on platforms are new guns.<br><span class="chip chip-sniper">SNIPER</span> dodge the red beam · <span class="chip chip-assault">ASSAULT</span> bursts · <span class="chip chip-juggernaut">JUGGERNAUT</span> huge shotgun, keep away.<br>First contract: fire 3 grapples. Kills +1 · contracts +25 to +150.</div>
+          <div id="arenaGoalBox"><strong>SCRAP RACE</strong> — First to 100 scrap wins. Destroy rival units (+10). If a unit scraps you, UNITS gain scrap instead. Grapple anything: walls, floors, even bots (RMB). You start with the Pistol only — glowing cubes on platforms are new guns.<br><span class="chip chip-sniper">SNIPER</span> dodge the red beam · <span class="chip chip-assault">ASSAULT</span> bursts · <span class="chip chip-juggernaut">JUGGERNAUT</span> huge shotgun, keep away.<br>Style bonuses: air kills and long shots pay extra.</div>
           <div id="runGoalBox">GAUNTLET GOAL — Fly through the 4 pink rings in order. <span id="runGoalText">Only one sentry turret per course — its bolts scrub your speed, they can't hurt you. Shoot the orange cores (1 pistol hit) while you fly — all 3 cores + the sentry for S rank.</span> Grapples are free here. Standing still far from the next ring too long = free recall to last ring. R restarts instantly. Practice mode is untimed — learn the line first. Touch: drag stick to move — timer starts on first move or grapple.</div>
           <ul class="controls-list">
             <li><span class="control-name">Move</span><span class="control-keys"><kbd>WASD</kbd></span></li>
@@ -217,7 +210,7 @@
             <label class="setting-check">Robot skill <select id="difficultySelect"><option value="casual">Casual</option><option value="normal" selected>Normal</option><option value="expert">Expert</option></select></label>
             <p class="settings-note">Casual: calmer bots · Expert: today's pressure</p>
             <details id="settingsDetails">
-              <summary class="settings-heading">SETTINGS</summary>
+              <summary class="settings-heading">Mouse & view</summary>
               <div class="setting-row">
                 <label for="sensRange">Mouse sensitivity</label>
                 <input type="range" id="sensRange" min="0.2" max="3.5" step="0.1" value="1">
@@ -229,9 +222,9 @@
                 <span id="fovVal" class="setting-val">78°</span>
               </div>
               <label class="setting-check"><input type="checkbox" id="qualityToggle" checked> Shadows (Auto quality only)</label>
+              <label class="setting-check"><input type="checkbox" id="fovKickToggle"> Reduce speed FOV kick</label>
             </details>
           </div>
-          <div class="play-bar"><button id="playBtn" class="btn">Click to Play</button></div>
           <p class="overlay-foot">No pilots. No crews. Just chassis, charge and scrap.</p>
         </div>
       </div>
@@ -262,9 +255,10 @@
 
       <div id="winResults" role="dialog" aria-modal="true" aria-label="Match won">
         <div class="win-results-card">
-          <p class="overlay-kicker">Arena Match // All Contracts</p>
-          <h2>MATCH WON</h2>
-          <div id="winGradeLine">All 8 contracts cleared</div>
+          <p class="overlay-kicker">Arena Match // Scrap Race</p>
+          <h2 id="winHeading">MATCH WON</h2>
+          <div id="winGradeLine">First to 100 scrap</div>
+          <div id="winResultLine"></div>
           <div id="winStats"></div>
           <div class="run-results-actions win-actions">
             <button id="winFreeBtn" class="btn">KEEP PLAYING — FREEPLAY</button>

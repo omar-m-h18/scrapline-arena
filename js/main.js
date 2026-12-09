@@ -1,7 +1,7 @@
 // Scrapline Arena - 3D first-person robot physics arena shooter
 // Uses global THREE (r160 UMD) from CDN three.min.js (no modules, works from file:// and GitHub Pages)
 // v2: robot units (no living creatures), class-based smarter bots, Pulse weapon,
-// grapple battery, sequential quests, shadows/trim/minimap/killfeed/hitmarker/vignette.
+// grapple battery, scrap race, shadows/trim/minimap/compass/killfeed/hitmarker/vignette.
 
 (function () {
   var canvas = document.getElementById('gameCanvas');
@@ -22,12 +22,6 @@
   var minimapEl = document.getElementById('minimap');
   var minimapCtx = null;
   try { if (minimapEl && minimapEl.getContext) minimapCtx = minimapEl.getContext('2d'); } catch (e0) { minimapCtx = null; }
-  var questPanelEl = document.getElementById('questPanel');
-  var questTitleEl = document.getElementById('questTitle');
-  var questDescEl = document.getElementById('questDesc');
-  var questProgressTextEl = document.getElementById('questProgressText');
-  var questProgressFillEl = document.getElementById('questProgressFill');
-  var questRewardEl = document.getElementById('questReward');
   var killfeedEl = document.getElementById('killfeed');
   var toastEl = document.getElementById('toast');
   var hitmarkerEl = document.getElementById('hitmarker');
@@ -43,6 +37,7 @@
   var qualitySelectEl = document.getElementById('qualitySelect');
   var qualityStatusEl = document.getElementById('qualityStatus');
   var difficultySelectEl = document.getElementById('difficultySelect');
+  var fovKickToggleEl = document.getElementById('fovKickToggle');
   var easyControlsToggleEl = document.getElementById('easyControlsToggle');
   var controlHintEl = document.getElementById('controlHint');
   var touchControlsEl = document.getElementById('touchControls');
@@ -90,7 +85,16 @@
   var tutorialArrowEl = document.getElementById('tutorialArrow');
   var matchHudEl = document.getElementById('matchHud');
   var matchTitleEl = document.getElementById('matchTitle');
-  var matchProgressFillEl = document.getElementById('matchProgressFill');
+  var matchYouFillEl = document.getElementById('matchYouFill');
+  var matchUnitsFillEl = document.getElementById('matchUnitsFill');
+  var matchYouScoreEl = document.getElementById('matchYouScore');
+  var matchUnitsScoreEl = document.getElementById('matchUnitsScore');
+  var compassEl = document.getElementById('compass');
+  var compassCtx = null;
+  try { if (compassEl && compassEl.getContext) compassCtx = compassEl.getContext('2d'); } catch (eCompassCtx) { compassCtx = null; }
+  var enemyArrowEl = document.getElementById('enemyArrow');
+  var winHeadingEl = document.getElementById('winHeading');
+  var winResultLineEl = document.getElementById('winResultLine');
   var matchSubEl = document.getElementById('matchSub');
   var winResultsEl = document.getElementById('winResults');
   var winGradeLineEl = document.getElementById('winGradeLine');
@@ -248,9 +252,9 @@
   var QUALITY_STORAGE_KEY = 'scraplineQuality.v1';
   var QUALITY_TIERS = {
     high: { pixelRatioCap: 1.5, shadows: true, shadowSize: 1024, botPartsCastShadow: true, fogFar: 110, far: 220, crosshairRate: 0.08, minimapRate: 0.10, label: 'High' },
-    balanced: { pixelRatioCap: 1.25, shadows: true, shadowSize: 512, botPartsCastShadow: false, fogFar: 90, far: 180, crosshairRate: 0.12, minimapRate: 0.15, label: 'Balanced' },
-    low: { pixelRatioCap: 1.0, shadows: false, shadowSize: 0, botPartsCastShadow: false, fogFar: 70, far: 140, crosshairRate: 0.20, minimapRate: 0.25, label: 'Low' },
-    low075: { pixelRatioCap: 0.75, shadows: false, shadowSize: 0, botPartsCastShadow: false, fogFar: 70, far: 140, crosshairRate: 0.20, minimapRate: 0.25, label: 'Low emergency' }
+    balanced: { pixelRatioCap: 1.25, shadows: true, shadowSize: 512, botPartsCastShadow: false, fogFar: 90, far: 180, crosshairRate: 0.08, minimapRate: 0.10, label: 'Balanced' },
+    low: { pixelRatioCap: 1.0, shadows: false, shadowSize: 0, botPartsCastShadow: false, fogFar: 70, far: 140, crosshairRate: 0.08, minimapRate: 0.10, label: 'Low' },
+    low075: { pixelRatioCap: 0.75, shadows: false, shadowSize: 0, botPartsCastShadow: false, fogFar: 70, far: 140, crosshairRate: 0.08, minimapRate: 0.10, label: 'Low emergency' }
   };
   var QUALITY_LADDER = ['high', 'balanced', 'low', 'low075'];
   var currentTier = 'high';
@@ -621,6 +625,29 @@
   var matchKills = 0;
   var matchDeaths = 0;
   var matchStartSimNow = 0;
+  var SCRAP_TARGET = 100;
+  var SCRAP_KILL = 10;
+  var SCRAP_DOWN = 15;
+  var SCRAP_BONUS = 5;
+  var playerScrap = 0;
+  var unitsScrap = 0;
+  var MATCH_PROFILES = {
+    casual: { target: 100, down: 15 },
+    normal: { target: 200, down: 30 },
+    expert: { target: 200, down: 45 }
+  };
+  var matchProfile = { target: 200, down: 30 };
+  var fovKickReduce = false;
+
+  function lockMatchProfile() {
+    var prof = MATCH_PROFILES[difficultyPref] || MATCH_PROFILES.normal;
+    matchProfile = { target: prof.target, down: prof.down };
+    setText(matchTitleEl, 'SCRAP RACE · FIRST TO ' + matchProfile.target);
+    setText(matchSubEl, 'Destroy rival units +10 scrap · they earn scrap by scrapping you · reach ' + matchProfile.target + ' first');
+    if (typeof TUTORIAL_STEPS !== 'undefined' && TUTORIAL_STEPS[8]) {
+      TUTORIAL_STEPS[8].text = 'Training complete! SCRAP RACE: first to ' + matchProfile.target + ' scrap wins the match — destroy rival units (+10).';
+    }
+  }
   var practiceMode = false;
   var coachTipTimerId = null;
   try {
@@ -724,22 +751,11 @@
     }
   } catch (eLegacyEl) { /* cosmetic */ }
 
-  // --- Quests ---
-  var stats = { grapples: 0, airKills: 0, padLaunches: 0, pickups: 0, juggernautKills: 0, railLongKills: 0, rocketJumps: 0, kills: 0 };
-  var QUESTS = [
-    { id: 'boot', title: 'Boot Sequence', desc: 'Hold LMB on a wall or floor to grapple — 3 times', stat: 'grapples', target: 3, reward: 25 },
-    { id: 'air', title: 'Air Superiority', desc: 'Kill while jumping, hooked, or flying off a pad (jumping counts!) — 2 kills', stat: 'airKills', target: 2, reward: 50 },
-    { id: 'pad', title: 'Pad Dream', desc: 'Ride the cyan pads (SE and NW corners) — 2 launches', stat: 'padLaunches', target: 2, reward: 40 },
-    { id: 'scrap', title: 'Scrap Collector', desc: 'Touch 2 glowing weapon cubes on the platforms', stat: 'pickups', target: 2, reward: 40 },
-    { id: 'jug', title: 'Juggernaut Down', desc: 'Destroy the Juggernaut unit', stat: 'juggernautKills', target: 1, reward: 100 },
-    { id: 'long', title: 'Long Shot', desc: 'Railgun kill from beyond 22m', stat: 'railLongKills', target: 1, reward: 75 },
-    { id: 'rocket', title: 'Rocket Surgeon', desc: 'Rocket-jump yourself with your RPG', stat: 'rocketJumps', target: 1, reward: 50 },
-    { id: 'rampage', title: 'Robot Rampage', desc: 'Total units downed', stat: 'kills', target: 10, reward: 150 }
-  ];
-  var questIndex = 0;
+  // --- Scrap Race (replaces the old quest chain) ---
   var lastKillWeapon = null;
   var lastKillDist = 0;
   var lastKillAirborne = false;
+  var lastKillAirStyle = false;
 
   function showToast(msg, opts) {
     if (toastEl) {
@@ -803,73 +819,7 @@
     hitmarkerTimer = 0.09;
   }
 
-  function updateQuestHUD() {
-    if (questIndex >= QUESTS.length) {
-      setText(questTitleEl, 'ALL QUESTS COMPLETE');
-      setText(questDescEl, 'Freeplay - chase your score, Unit.');
-      setText(questProgressTextEl, QUESTS.length + '/' + QUESTS.length);
-      if (questProgressFillEl && questProgressFillEl._lastW !== '100%') {
-        questProgressFillEl.style.width = '100%';
-        questProgressFillEl._lastW = '100%';
-      }
-      setText(questRewardEl, '');
-      return;
-    }
-    var q = QUESTS[questIndex];
-    var cur = Math.min(stats[q.stat] || 0, q.target);
-    setText(questTitleEl, q.title);
-    setText(questDescEl, q.desc);
-    setText(questProgressTextEl, cur + '/' + q.target);
-    if (questProgressFillEl) {
-      var pctW = Math.round(100 * cur / q.target) + '%';
-      if (questProgressFillEl._lastW !== pctW) {
-        questProgressFillEl.style.width = pctW;
-        questProgressFillEl._lastW = pctW;
-      }
-    }
-    setText(questRewardEl, '+' + q.reward + ' SCORE');
-  }
-
-  function checkQuestComplete() {
-    var completedAny = false;
-    while (questIndex < QUESTS.length) {
-      var q = QUESTS[questIndex];
-      if ((stats[q.stat] || 0) < q.target) break;
-      score += q.reward;
-      bumpArenaBest();
-      questIndex += 1;
-      completedAny = true;
-      if (questIndex >= QUESTS.length) {
-        if (gameMode === 'arena' && !tutorialActive && !matchWon) {
-          showMatchWin();
-        } else {
-          showToast('ALL QUESTS COMPLETE - freeplay');
-          setStatus('All quests complete! Freeplay - hull ' + Math.ceil(playerHealth) + ' | Score: ' + score);
-        }
-      } else {
-        showToast('QUEST COMPLETE: ' + q.title + ' +' + q.reward);
-        setStatus('Quest complete: ' + q.title + ' (+' + q.reward + ') | Score: ' + score);
-      }
-    }
-    if (completedAny) {
-      updateQuestHUD();
-      updateHUD();
-    }
-  }
-
-  function incrementStat(name, amount) {
-    stats[name] = (stats[name] || 0) + (amount || 1);
-    checkQuestComplete();
-    if (questPanelEl && questPanelEl.classList) {
-      try {
-        questPanelEl.classList.add('quest-tick');
-        setTimeout(function () {
-          try { questPanelEl.classList.remove('quest-tick'); } catch (eQtRm) {}
-        }, 300);
-      } catch (eQtAdd) {}
-    }
-    updateQuestHUD();
-  }
+  function incrementStat() {}
 
   function damagePlayer(dmg, sourceLabel) {
     playerHealth -= dmg;
@@ -881,12 +831,15 @@
       vignetteAmt = 0;
       playerPos.set(0, PLAYER_HALF_H + 0.05, 16);
       velocity.set(0, 0, 0);
+      yaw = 0;
+      pitch = 0;
       releaseAllHooks();
       spawnAtSim = simNow;
       shotsSinceRespawn = 0;
       burstSuppressUntil = simNow + 1.5;
       playerHasActed = false;
       matchDeaths += 1;
+      if (gameMode === 'arena' && !tutorialActive) unitsScrap += matchProfile.down;
       for (var rbi2 = 0; rbi2 < bots.length; rbi2++) {
         bots[rbi2].burstLeft = 0;
         bots[rbi2].burstPause = 1.2 + Math.random() * 0.8;
@@ -898,6 +851,8 @@
       }
       showToast('DOWNED BY ' + (sourceLabel || 'UNIT').toUpperCase() + ' — hull restored · move off spawn!', { death: true });
       setStatus('Unit rebooted - hull restored!');
+      updateMatchHUD();
+      checkScrapWin();
     }
     updateHUD();
   }
@@ -1209,8 +1164,7 @@
       try {
         if (window.localStorage) window.localStorage.setItem('scraplineDifficulty.v1', dv);
       } catch (eDiffSave) {}
-      var diffLabels = { casual: 'Casual', normal: 'Normal', expert: 'Expert' };
-      setStatus('Robot skill: ' + diffLabels[dv] + ' — applies on bot reboot');
+      setStatus('Robot skill applies next match');
     });
   }
 
@@ -1750,22 +1704,16 @@
     score += 1;
     matchKills += 1;
     bumpArenaBest();
-    var killfeedTxt = bot.className.toUpperCase() + ' DOWN +1';
-    if (questIndex < QUESTS.length) {
-      var activeQ = QUESTS[questIndex];
-      if (activeQ.id === 'air' && lastKillAirborne) {
-        killfeedTxt += ' · Air ' + Math.min((stats.airKills || 0) + 1, activeQ.target) + '/' + activeQ.target;
-      } else if (activeQ.id === 'rampage') {
-        killfeedTxt += ' · ' + Math.min((stats.kills || 0) + 1, activeQ.target) + '/' + activeQ.target;
-      }
+    var scrapGain = (bot.className === 'Juggernaut') ? 15 : SCRAP_KILL;
+    if (lastKillAirStyle || (lastKillWeapon === 'railgun' && lastKillDist > 22)) {
+      scrapGain += SCRAP_BONUS;
     }
-    addKillfeed(killfeedTxt);
+    if (!tutorialActive) playerScrap += scrapGain;
+    addKillfeed(bot.className.toUpperCase() + ' DOWN +' + (tutorialActive ? 0 : scrapGain));
     setStatus(bot.className + ' unit down! Score: ' + score);
-    incrementStat('kills', 1);
-    if (bot.className === 'Juggernaut') incrementStat('juggernautKills', 1);
-    if (lastKillWeapon === 'railgun' && lastKillDist > 22) incrementStat('railLongKills', 1);
-    if (lastKillAirborne) incrementStat('airKills', 1);
     updateHUD();
+    updateMatchHUD();
+    checkScrapWin();
 
     // Detach any hook attached to this unit
     for (var hi = 0; hi < 2; hi++) {
@@ -1819,6 +1767,8 @@
 
     if (bot.hp <= 0) {
       lastKillAirborne = (!grounded || hooks[0].active || hooks[1].active || velocity.y > 3);
+      var hookedToBotNow = (hooks[0].active && hooks[0].attachedBot) || (hooks[1].active && hooks[1].attachedBot);
+      lastKillAirStyle = (!grounded && velocity.y > 3 && !hookedToBotNow);
       triggerBotRagdoll(bot, impulseDir, Math.max(8, knockback * 0.65));
     }
   }
@@ -1909,11 +1859,8 @@
       if (!runResultsOpen && !winResultsOpen && !lockFallback) {
         if (playBtn) playBtn.textContent = 'RESUME';
         if (gameMode === 'arena' && overlaySubEl) {
-          var pauseQ = QUESTS[questIndex];
-          var pauseSummary = 'Score ' + score;
-          if (pauseQ) {
-            pauseSummary += ' · Quest: ' + pauseQ.title + ' ' + Math.min(stats[pauseQ.stat] || 0, pauseQ.target) + '/' + pauseQ.target;
-          }
+          var pauseSummary = overlayArenaSub || ('Score ' + score);
+          if (!tutorialActive) pauseSummary += ' · You ' + playerScrap + '/' + matchProfile.target + ' · Units ' + unitsScrap;
           if (arenaBestScore > 0) pauseSummary += ' · Best score ' + arenaBestScore;
           setText(overlaySubEl, pauseSummary);
         }
@@ -1964,7 +1911,6 @@
     playerBattery = 100;
     vignetteAmt = 0;
     score = 0;
-    stats = { grapples: 0, airKills: 0, padLaunches: 0, pickups: 0, juggernautKills: 0, railLongKills: 0, rocketJumps: 0, kills: 0 };
     playerHasActed = false;
     spawnAtSim = simNow;
     shotsSinceRespawn = 0;
@@ -1983,7 +1929,9 @@
     if (gameMode === 'arena' && overlaySubEl && overlayArenaSub) {
       overlaySubEl.textContent = overlayArenaSub;
     }
-    questIndex = 0;
+    playerScrap = 0;
+    unitsScrap = 0;
+    lockMatchProfile();
     ownedWeapons = { pistol: true };
     ammoStore = { pistol: 12, pulse: 30, shotgun: 8, railgun: 5, rpg: 4 };
     prevWeapon = 'pistol';
@@ -2004,12 +1952,32 @@
     resetPools();
 
     setStatus('Game reset! Click Play or canvas to grapple.');
-    updateQuestHUD();
     updateHUD();
   }
 
   if (menuBtn) {
+    var menuArmTimer = null;
+    var menuArmed = false;
+    function disarmRestartBtn() {
+      menuArmed = false;
+      if (menuBtn) {
+        menuBtn.textContent = 'RESTART';
+        try { menuBtn.classList.remove('arm'); } catch (eArmCls) {}
+      }
+      if (menuArmTimer) {
+        try { clearTimeout(menuArmTimer); } catch (eArmClr) {}
+        menuArmTimer = null;
+      }
+    }
     menuBtn.addEventListener('click', function () {
+      if (!menuArmed) {
+        menuArmed = true;
+        menuBtn.textContent = 'SURE?';
+        try { menuBtn.classList.add('arm'); } catch (eArmCls2) {}
+        menuArmTimer = setTimeout(disarmRestartBtn, 2500);
+        return;
+      }
+      disarmRestartBtn();
       resetGame();
     });
   }
@@ -2025,7 +1993,8 @@
       window.localStorage.setItem('scraplineSettings.v1', JSON.stringify({
         sens: sensRangeEl ? parseFloat(sensRangeEl.value) : null,
         fov: fovRangeEl ? parseFloat(fovRangeEl.value) : null,
-        easy: easyControlsToggleEl ? !!easyControlsToggleEl.checked : null
+        easy: easyControlsToggleEl ? !!easyControlsToggleEl.checked : null,
+        fovKick: fovKickReduce
       }));
     } catch (eSetSave) { /* cosmetic */ }
   }
@@ -2039,6 +2008,12 @@
       if (sensRangeEl && typeof parsedSet.sens === 'number') sensRangeEl.value = String(parsedSet.sens);
       if (fovRangeEl && typeof parsedSet.fov === 'number') fovRangeEl.value = String(parsedSet.fov);
       if (easyControlsToggleEl && typeof parsedSet.easy === 'boolean') easyControlsToggleEl.checked = parsedSet.easy;
+      if (typeof parsedSet.fovKick === 'boolean') {
+        fovKickReduce = parsedSet.fovKick;
+        if (fovKickToggleEl) fovKickToggleEl.checked = fovKickReduce;
+      } else if (fovKickToggleEl) {
+        fovKickReduce = !!fovKickToggleEl.checked;
+      }
     } catch (eSetLoad) { /* cosmetic */ }
   }
 
@@ -2069,6 +2044,12 @@
       applyTier(currentTier, 'toggle');
     }
     persistSettings();
+  }
+  if (fovKickToggleEl) {
+    fovKickToggleEl.addEventListener('change', function () {
+      fovKickReduce = !!fovKickToggleEl.checked;
+      persistSettings();
+    });
   }
   if (sensRangeEl) sensRangeEl.addEventListener('input', applySettingsFromDOM);
   if (fovRangeEl) fovRangeEl.addEventListener('input', applySettingsFromDOM);
@@ -2421,9 +2402,15 @@
     }
   }
 
+  var CODE_KEY_MAP = { KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd', KeyQ: 'q', KeyE: 'e', KeyF: 'f', KeyC: 'c', KeyR: 'r', KeyT: 't', Digit1: '1', Digit2: '2', Digit3: '3', Digit4: '4', Digit5: '5', Space: ' ' };
+  function codeToKey(e) {
+    if (e && e.code && CODE_KEY_MAP[e.code]) return CODE_KEY_MAP[e.code];
+    return (e && typeof e.key === 'string') ? e.key.toLowerCase() : '';
+  }
+
   document.addEventListener('keydown', function (e) {
-    if (typeof e.key !== 'string') return;
-    var k = e.key.toLowerCase();
+    if (typeof e.key !== 'string' && !e.code) return;
+    var k = codeToKey(e);
     if (k === ' ' || k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright') {
       e.preventDefault();
     }
@@ -2440,6 +2427,11 @@
     if (gameMode === 'run' && k === 'r' && (runStarted || runFinished)) {
       if (e.repeat) return;
       restartRunKey();
+      return;
+    }
+
+    if (k === 't' && tutorialActive && !(overlayEl && !overlayEl.classList.contains('hidden'))) {
+      finishTutorial(false);
       return;
     }
 
@@ -2480,8 +2472,8 @@
   });
 
   document.addEventListener('keyup', function (e) {
-    if (typeof e.key !== 'string') return;
-    var k = e.key.toLowerCase();
+    if (typeof e.key !== 'string' && !e.code) return;
+    var k = codeToKey(e);
     keys[k] = false;
     if (k === ' ') spaceHeld = false;
     if (k === 'f' || k === 'e' || k === 'shift') {
@@ -2772,7 +2764,7 @@
       }
     }
 
-    // Rocket-jump knockback for player (a real self-hit counts for the quest)
+    // Rocket-jump knockback for player (self-hit also costs hull in arena)
     var pDist = playerPos.distanceTo(pos);
     if (pDist < w.splashRadius && hasLOS(pos, playerPos)) {
       var pFalloff = 1 - pDist / w.splashRadius;
@@ -2879,7 +2871,6 @@
         setText(slot.ammoEl, !ownedWeapons[wt] ? '-' : String(wt === currentWeapon ? weaponAmmo : ammoStore[wt]));
       }
     }
-    updateQuestHUD();
   }
 
   function updateCrosshairRange() {
@@ -2959,6 +2950,16 @@
       ctx.strokeStyle = '#38bdf8';
       ctx.lineWidth = 2;
       ctx.strokeRect(2, 2, size - 4, size - 4);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 10px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('N', size * 0.5, 13);
+      ctx.textAlign = 'left';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(mapV(0), mapV(16), 4, 0, Math.PI * 2);
+      ctx.stroke();
       var j;
       for (j = 0; j < jumpPads.length; j++) {
         ctx.fillStyle = '#22d3ee';
@@ -3044,6 +3045,15 @@
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 1;
         ctx.stroke();
+        ctx.font = '9px monospace';
+        ctx.textAlign = 'center';
+        var botLetter = bots[j].className ? bots[j].className.charAt(0) : '?';
+        ctx.strokeStyle = '#0b1020';
+        ctx.lineWidth = 3;
+        ctx.strokeText(botLetter, mapV(bots[j].pos.x), mapV(bots[j].pos.z) + 3);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(botLetter, mapV(bots[j].pos.x), mapV(bots[j].pos.z) + 3);
+        ctx.textAlign = 'left';
       }
       // Player triangle rotated by yaw (forward = -sin/-cos yaw in XZ)
       var px = mapV(playerPos.x), py = mapV(playerPos.z);
@@ -3424,7 +3434,7 @@
     { id: 'pickup', title: 'PICKUP', text: 'Grab a glowing weapon cube. The yellow PULSE crate is dead ahead of spawn.', pos: new THREE.Vector3(0, 2, 11) },
     { id: 'slide', title: 'SLIDE', text: 'Run fast, then hold C to slide and keep your speed.', pos: new THREE.Vector3(-6, 1.5, 13) },
     { id: 'wallkick', title: 'WALL-KICK', text: 'Jump against a wall and press SPACE mid-air to wall-kick.', pos: new THREE.Vector3(22, 4, 0) },
-    { id: 'contracts', title: 'CONTRACTS', text: 'Training complete! Clear all 8 contracts (top-right) to win the match.', pos: null }
+    { id: 'contracts', title: 'CONTRACTS', text: 'Training complete! SCRAP RACE: first to 100 scrap wins the match — destroy rival units (+10).', pos: null }
   ];
 
   var tutorialBeaconGroup = new THREE.Group();
@@ -3522,16 +3532,19 @@
   function finishTutorial(success) {
     if (!tutorialActive) return;
     exitTutorialState();
+    playerScrap = 0;
+    unitsScrap = 0;
+    updateMatchHUD();
     if (success) {
       try {
         if (window.localStorage) window.localStorage.setItem('scraplineTutorial.v1', JSON.stringify({ done: true, at: Date.now() }));
       } catch (eTutSave) {}
       if (tutorialBtnEl) tutorialBtnEl.textContent = 'REPLAY TRAINING';
-      showToast('TRAINING COMPLETE — clear 8 contracts to win!');
-      setStatus('Training complete! Clear all 8 contracts (top-right) to win the match.');
+      showToast('TRAINING COMPLETE — first to ' + matchProfile.target + ' scrap wins!');
+      setStatus('Training complete! SCRAP RACE: first to ' + matchProfile.target + ' scrap wins the match.');
     } else {
-      showToast('Training skipped — clear 8 contracts to win');
-      setStatus('Training skipped — clear 8 contracts (top-right) to win the match.');
+      showToast('Training skipped — first to ' + matchProfile.target + ' scrap wins!');
+      setStatus('Training skipped — SCRAP RACE: first to ' + matchProfile.target + ' scrap wins.');
     }
   }
 
@@ -3546,6 +3559,7 @@
     tutPrevZ = playerPos.z;
     try { if (document.body && document.body.classList) document.body.classList.add('tutorial-mode'); } catch (eTutBody2) {}
     tutorialBeaconGroup.visible = true;
+    if (tutorialSkipBtnEl) tutorialSkipBtnEl.textContent = 'SKIP TRAINING (T)';
     updateTutorialHud();
     showToast('STEP 1 — MOVE');
     setStatus(TUTORIAL_STEPS[0].text);
@@ -3611,38 +3625,193 @@
     }
   }
 
-  function updateMatchHUD() {
-    if (!matchTitleEl && !matchProgressFillEl && !matchSubEl) return;
-    var completedQ = Math.min(questIndex, QUESTS.length);
-    setText(matchTitleEl, 'CONTRACTS ' + completedQ + '/8');
-    if (matchProgressFillEl) {
-      var mw = Math.round(100 * completedQ / QUESTS.length) + '%';
-      if (matchProgressFillEl._lastW !== mw) {
-        matchProgressFillEl.style.width = mw;
-        matchProgressFillEl._lastW = mw;
-      }
-    }
-    if (matchSubEl) {
-      if (matchWon) setText(matchSubEl, 'Match won — freeplay');
-      else if (questIndex < QUESTS.length) setText(matchSubEl, QUESTS[questIndex].title + ' — clear all 8 to win');
-      else setText(matchSubEl, 'Match won — freeplay');
-    }
+  function checkScrapWin() {
+    if (gameMode !== 'arena' || tutorialActive || matchWon) return;
+    if (playerScrap >= matchProfile.target) showMatchWin(true);
+    else if (unitsScrap >= matchProfile.target) showMatchWin(false);
   }
 
-  function showMatchWin() {
+  function updateMatchHUD() {
+    setText(matchYouScoreEl, String(playerScrap));
+    setText(matchUnitsScoreEl, String(unitsScrap));
+    if (matchYouFillEl) {
+      var yw = Math.min(100, Math.round(100 * playerScrap / matchProfile.target)) + '%';
+      if (matchYouFillEl._lastW !== yw) { matchYouFillEl.style.width = yw; matchYouFillEl._lastW = yw; }
+    }
+    if (matchUnitsFillEl) {
+      var uw = Math.min(100, Math.round(100 * unitsScrap / matchProfile.target)) + '%';
+      if (matchUnitsFillEl._lastW !== uw) { matchUnitsFillEl.style.width = uw; matchUnitsFillEl._lastW = uw; }
+    }
+    if (matchWon) setText(matchSubEl, 'Match decided — freeplay scoring continues');
+  }
+
+  function showMatchWin(won) {
     matchWon = true;
     var matchTime = Math.max(0, simNow - matchStartSimNow);
-    setText(winGradeLineEl, 'All 8 contracts cleared');
+    setText(winHeadingEl, won ? 'MATCH WON' : 'UNITS WIN');
+    setText(winResultLineEl, won ? ('You reached ' + matchProfile.target + ' scrap first') : ('The units reached ' + matchProfile.target + ' scrap first'));
+    setText(winGradeLineEl, won ? 'SCRAP RACE — CHAMPION' : 'SCRAP RACE — SCRAPED');
     if (winStatsEl) {
       try {
-        winStatsEl.innerHTML = '<div>TIME ' + fmtTime(matchTime) + '</div><div>SCORE ' + score + '</div><div>KILLS ' + matchKills + '</div><div>REBOOTS ' + matchDeaths + '</div>';
+        winStatsEl.innerHTML = '<div>YOUR SCRAP ' + playerScrap + '</div><div>UNIT SCRAP ' + unitsScrap + '</div><div>KILLS ' + matchKills + '</div><div>REBOOTS ' + matchDeaths + '</div><div>TIME ' + fmtTime(matchTime) + '</div>';
       } catch (eWinStats) {}
     }
-    showToast('ALL QUESTS COMPLETE - freeplay');
-    setStatus('All quests complete! Freeplay - hull ' + Math.ceil(playerHealth) + ' | Score: ' + score);
+    showToast(won ? 'MATCH WON' : 'UNITS WIN');
+    setStatus(won ? ('Match won — first to ' + matchProfile.target + ' scrap!') : ('Units reached ' + matchProfile.target + ' scrap first — match lost'));
+    if (matchSubEl) setText(matchSubEl, 'Match decided — freeplay scoring continues');
     if (overlayEl) overlayEl.classList.add('hidden');
     if (winResultsEl && winResultsEl.classList) winResultsEl.classList.add('show');
     try { if (document.exitPointerLock) document.exitPointerLock(); } catch (eWinUnlock) {}
+  }
+
+  function compassRelAngle(dx, dz) {
+    var bearing = Math.atan2(-dx, -dz);
+    var rel = bearing - yaw;
+    while (rel > Math.PI) rel -= Math.PI * 2;
+    while (rel < -Math.PI) rel += Math.PI * 2;
+    return rel;
+  }
+
+  function drawCompass() {
+    if (!compassEl || !compassCtx) return;
+    try {
+      var W = compassEl.width || 440;
+      var H = compassEl.height || 28;
+      var cxx = W * 0.5;
+      var cyy = H * 0.5;
+      var pxPerRad = (W * 0.5) / 1.4;
+      var ctx = compassCtx;
+      ctx.fillStyle = 'rgba(10,15,24,0.85)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.font = '10px monospace';
+      ctx.textAlign = 'center';
+      var ci;
+      for (ci = 0; ci < 24; ci++) {
+        var aBearing = -ci * Math.PI / 12;
+        var relT = aBearing - yaw;
+        while (relT > Math.PI) relT -= Math.PI * 2;
+        while (relT < -Math.PI) relT += Math.PI * 2;
+        if (Math.abs(relT) > 1.4) continue;
+        var tx = cxx - relT * pxPerRad;
+        ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(tx, cyy - 5);
+        ctx.lineTo(tx, cyy + 5);
+        ctx.stroke();
+        var cardLabel = '';
+        if (ci === 0) cardLabel = 'N';
+        else if (ci === 6) cardLabel = 'E';
+        else if (ci === 12) cardLabel = 'S';
+        else if (ci === 18) cardLabel = 'W';
+        if (cardLabel) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(cardLabel, tx, cyy + 3);
+        }
+      }
+      if (gameMode === 'arena') {
+        for (ci = 0; ci < bots.length; ci++) {
+          if (!bots[ci].alive) continue;
+          var relB = compassRelAngle(bots[ci].pos.x - playerPos.x, bots[ci].pos.z - playerPos.z);
+          if (Math.abs(relB) > 1.4) continue;
+          var bx = cxx - relB * pxPerRad;
+          ctx.fillStyle = bots[ci].classCss || '#ff4455';
+          ctx.beginPath();
+          ctx.moveTo(bx, cyy - 5);
+          ctx.lineTo(bx + 4, cyy);
+          ctx.lineTo(bx, cyy + 5);
+          ctx.lineTo(bx - 4, cyy);
+          ctx.closePath();
+          ctx.fill();
+        }
+        for (ci = 0; ci < pickups.length; ci++) {
+          if (pickups[ci].respawnTimer > 0 || ownedWeapons[pickups[ci].type]) continue;
+          var relP = compassRelAngle(pickups[ci].pos.x - playerPos.x, pickups[ci].pos.z - playerPos.z);
+          if (Math.abs(relP) > 1.4) continue;
+          ctx.fillStyle = (pickups[ci].type === 'pulse') ? '#facc15' : '#ffffff';
+          ctx.fillRect(cxx - relP * pxPerRad - 2, cyy - 2, 4, 4);
+        }
+        for (ci = 0; ci < jumpPads.length; ci++) {
+          var relPad = compassRelAngle(jumpPads[ci].x - playerPos.x, jumpPads[ci].z - playerPos.z);
+          if (Math.abs(relPad) > 1.4) continue;
+          ctx.fillStyle = '#22d3ee';
+          ctx.beginPath();
+          ctx.arc(cxx - relPad * pxPerRad, cyy, 2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
+        var runCourseNow = currentCourse();
+        if (currentCP < runCourseNow.rings.length) {
+          var ringNow = runCourseNow.rings[currentCP];
+          var relR = compassRelAngle(ringNow.pos.x - playerPos.x, ringNow.pos.z - playerPos.z);
+          if (Math.abs(relR) <= 1.4) {
+            var rx2 = cxx - relR * pxPerRad;
+            ctx.fillStyle = '#ff2fd6';
+            ctx.beginPath();
+            ctx.moveTo(rx2, cyy - 6);
+            ctx.lineTo(rx2 + 5, cyy);
+            ctx.lineTo(rx2, cyy + 6);
+            ctx.lineTo(rx2 - 5, cyy);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+        for (ci = 0; ci < runCourseNow.cores.length; ci++) {
+          if (!runCourseNow.cores[ci].alive) continue;
+          var relC = compassRelAngle(runCourseNow.cores[ci].pos.x - playerPos.x, runCourseNow.cores[ci].pos.z - playerPos.z);
+          if (Math.abs(relC) > 1.4) continue;
+          ctx.fillStyle = '#ff7722';
+          ctx.beginPath();
+          ctx.arc(cxx - relC * pxPerRad, cyy, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(cxx, 3);
+      ctx.lineTo(cxx - 5, H - 4);
+      ctx.lineTo(cxx + 5, H - 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.textAlign = 'left';
+    } catch (eCompassDraw) { /* compass is cosmetic */ }
+  }
+
+  function updateEnemyArrow() {
+    if (!enemyArrowEl) return;
+    if (gameMode !== 'arena' || tutorialActive) {
+      enemyArrowEl.style.opacity = '0';
+      return;
+    }
+    var nearBot = null;
+    var nearDist = Infinity;
+    for (var eai = 0; eai < bots.length; eai++) {
+      if (!bots[eai].alive) continue;
+      var ed2 = bots[eai].pos.distanceTo(playerPos);
+      if (ed2 < nearDist) { nearDist = ed2; nearBot = bots[eai]; }
+    }
+    if (!nearBot || nearDist > 40) {
+      enemyArrowEl.style.opacity = '0';
+      return;
+    }
+    var relA = compassRelAngle(nearBot.pos.x - playerPos.x, nearBot.pos.z - playerPos.z);
+    var vfovRad = camera.fov * Math.PI / 180;
+    var halfH = Math.atan(Math.tan(vfovRad * 0.5) * (camera.aspect || 1.33));
+    if (Math.abs(relA) < halfH) {
+      enemyArrowEl.style.opacity = '0';
+      return;
+    }
+    var sxA = -Math.sin(relA);
+    var syA = -Math.cos(relA);
+    var viewW = canvas.clientWidth || window.innerWidth || 1280;
+    var viewH = canvas.clientHeight || window.innerHeight || 800;
+    var edgeR = Math.min(viewW, viewH) * 0.5 - 70;
+    if (edgeR < 40) edgeR = 40;
+    enemyArrowEl.style.left = (viewW * 0.5 + sxA * edgeR) + 'px';
+    enemyArrowEl.style.top = (viewH * 0.5 + syA * edgeR) + 'px';
+    var degA = Math.atan2(sxA, -syA) * 180 / Math.PI;
+    enemyArrowEl.style.transform = 'translate(-50%, -50%) rotate(' + degA.toFixed(1) + 'deg)';
+    enemyArrowEl.style.opacity = (nearDist < 25) ? '0.9' : '0.5';
   }
 
   var PRACTICE_TIPS = [
@@ -4194,7 +4363,7 @@
     }
     // Run-mode FOV kick with horizontal speed: settingsFov + min(14, hSpeed*0.55), lerp 6/s
     var hSpdNow = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
-    var targetFov = settingsFov + Math.max(0, Math.min(14, hSpdNow * 0.55));
+    var targetFov = settingsFov + Math.max(0, Math.min(14, hSpdNow * 0.55)) * (fovKickReduce ? 0.35 : 1);
     if (Math.abs(camera.fov - targetFov) > 0.05) {
       camera.fov += (targetFov - camera.fov) * Math.min(1, 6 * dt);
       camera.updateProjectionMatrix();
@@ -4237,6 +4406,8 @@
           var rbDz = nextCp.pos.z - playerPos.z;
           var rbLen = Math.sqrt(rbDx * rbDx + rbDz * rbDz) || 1;
           velocity.set(rbDx / rbLen * 6, 0, rbDz / rbLen * 6);
+          yaw = Math.atan2(-rbDx, -rbDz);
+          pitch = 0.15;
           stuckTimerRun = 0;
           rebootWarned = false;
           showToast('RECALLED — no penalty · R to restart');
@@ -5069,6 +5240,8 @@
       updateHUD();
       updateCrosshairRange();
       updateMatchHUD();
+      drawCompass();
+      updateEnemyArrow();
       if (gameMode === 'run') {
         setText(runTimerEl, fmtTime(runTime + runPenalty));
         updateRunArrow();
@@ -5113,10 +5286,10 @@
   updateRunBestHUD();
   initQuality();
   if (difficultySelectEl) difficultySelectEl.value = difficultyPref;
+  lockMatchProfile();
   loadSettingsPref();
   applySettingsFromDOM();
   resize();
-  updateQuestHUD();
   updateHUD();
   setStatus('Click Play or canvas to grapple!');
   requestAnimationFrame(animate);

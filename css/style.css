@@ -58,6 +58,7 @@ html, body {
 }
 
 .btn {
+  min-height: 44px;
   background: linear-gradient(135deg, var(--btn-accent), #d92b4c);
   color: #fff;
   border: 1px solid rgba(255, 255, 255, 0.22);
@@ -80,8 +81,21 @@ html, body {
 
 .btn:active { transform: translateY(0); }
 
+#menuBtn.armed {
+  background: linear-gradient(135deg, #8f1212, #5f0a14);
+  border-color: #ff4d4d;
+  box-shadow: 0 0 0 2px rgba(255, 77, 77, 0.55), 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+
+summary:focus-visible {
+  outline: 2px solid #00e5ff;
+  outline-offset: 2px;
+}
+
 .btn:focus-visible,
-input:focus-visible {
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
   outline: 2px solid var(--hook-left);
   outline-offset: 2px;
 }
@@ -138,7 +152,7 @@ canvas { display: block; }
   align-items: center;
   gap: 0.55rem;
   font-family: var(--mono);
-  font-size: 0.66rem;
+  font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.22em;
   text-transform: uppercase;
@@ -150,11 +164,6 @@ canvas { display: block; }
   flex: 1;
   height: 1px;
   background: linear-gradient(90deg, rgba(0, 229, 255, 0.5), transparent);
-}
-
-.panel-label.quest-label { color: var(--quest); }
-.panel-label.quest-label::after {
-  background: linear-gradient(90deg, rgba(255, 176, 32, 0.55), transparent);
 }
 
 /* Top-left stack: status + minimap */
@@ -194,7 +203,7 @@ canvas { display: block; }
   background: rgba(4, 10, 16, 0.9);
 }
 
-/* Top-right stack: quest + killfeed */
+/* Top-right stack: killfeed */
 .right-stack {
   position: absolute;
   top: 1rem;
@@ -205,62 +214,6 @@ canvas { display: block; }
   flex-direction: column;
   gap: 0.6rem;
   pointer-events: none;
-}
-
-#questPanel {
-  border-top: 2px solid rgba(255, 176, 32, 0.65);
-  padding: 0.8rem 0.95rem 0.85rem;
-}
-
-#questPanel.quest-tick { animation: questTick 300ms ease; }
-
-@keyframes questTick {
-  from { border-color: #ffb020; transform: scale(1.03); }
-  to { transform: scale(1); }
-}
-
-#questTitle {
-  margin: 0.45rem 0 0.2rem;
-  font-size: 1rem;
-  font-weight: 900;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  line-height: 1.25;
-}
-
-#questDesc {
-  margin: 0;
-  font-size: 0.8rem;
-  line-height: 1.45;
-  color: var(--text-muted);
-}
-
-.quest-progress-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  margin-top: 0.7rem;
-  font-family: var(--mono);
-  font-size: 0.66rem;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-
-#questProgressText {
-  color: var(--text-main);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.03em;
-}
-
-#questReward {
-  margin: 0.55rem 0 0;
-  font-family: var(--mono);
-  font-size: 0.74rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--quest);
 }
 
 /* Bars */
@@ -302,14 +255,6 @@ canvas { display: block; }
 
 #hudCharge.low { color: #ffb020; }
 #hudCharge.crit { color: #ff4d4d; }
-
-.quest-track { margin-top: 0.35rem; height: 8px; }
-
-.quest-fill {
-  width: 0%;
-  background: linear-gradient(90deg, #c77f0a, var(--quest), #ffd27a);
-  box-shadow: 0 0 10px rgba(255, 176, 32, 0.45);
-}
 
 /* Killfeed */
 #killfeed {
@@ -466,7 +411,10 @@ body.tutorial-mode #toast { top: 11.5rem; }
 }
 
 .hook-dot.left { border-color: rgba(0, 229, 255, 0.55); }
-.hook-dot.right { border-color: rgba(255, 123, 41, 0.55); }
+.hook-dot.right {
+  border-color: rgba(255, 123, 41, 0.55);
+  border-radius: 2px;
+}
 
 .hook-dot.left.active {
   background: var(--hook-left);
@@ -557,7 +505,7 @@ body.tutorial-mode #toast { top: 11.5rem; }
 }
 
 .hud-label {
-  font-size: 0.68rem;
+  font-size: 0.72rem;
   font-weight: 800;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -767,6 +715,24 @@ body.tutorial-mode #toast { top: 11.5rem; }
 body.touch-ui #coachTip { bottom: 14.3rem; }
 
 /* Tutorial arrow: cyan twin of the gauntlet ring arrow (JS rotates/fades inline) */
+/* Off-screen enemy indicator: JS positions/rotates/fades it at the screen edge */
+#enemyArrow {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 19;
+  pointer-events: none;
+  font-size: 26px;
+  line-height: 1;
+  color: #ff4d4d;
+  text-shadow: 0 0 10px #ff4d4d, 0 0 22px rgba(255, 77, 77, 0.6);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+body.run-mode #enemyArrow,
+body.tutorial-mode #enemyArrow { display: none; }
+
 #tutorialArrow {
   display: none;
   position: absolute;
@@ -1081,6 +1047,7 @@ body.run-mode .controls-list li.run-only-row { display: flex; }
 
 #playBtn {
   width: 100%;
+  min-height: 52px;
   padding: 0.85rem 1.5rem;
   font-size: 1rem;
   letter-spacing: 0.1em;
@@ -1104,6 +1071,7 @@ body.run-mode .controls-list li.run-only-row { display: flex; }
 }
 
 .mode-card {
+  min-height: 52px;
   padding: 0.8rem 0.9rem;
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -1167,10 +1135,9 @@ body.run-mode .controls-list li.run-only-row { display: flex; }
 
 body.run-mode #runHud { display: flex; }
 
-body.run-mode #questPanel,
 body.run-mode #killfeed { display: none; }
 
-/* Arena match tracker: contracts 0/8 (hidden in run mode and training) */
+/* Arena scrap race tracker (hidden in run mode and training) */
 #matchHud {
   position: absolute;
   top: 0.9rem;
@@ -1199,13 +1166,81 @@ body.tutorial-mode #matchHud { display: none; }
   color: #ffffff;
 }
 
-.match-track { margin-top: 0.5rem; height: 8px; }
+.race-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-top: 0.55rem;
+}
 
-.match-fill {
+.race-label {
+  flex: 0 0 3.4rem;
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.race-label.you { color: var(--hook-left); }
+.race-label.units { color: var(--hook-right); }
+
+.race-track {
+  flex: 1;
+  height: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+
+.race-fill {
+  height: 100%;
   width: 0%;
+  border-radius: inherit;
+  transition: width 0.3s ease;
+}
+
+.race-fill.you {
   background: linear-gradient(90deg, #0098b8, var(--hook-left), #9ff3ff);
   box-shadow: 0 0 10px rgba(0, 229, 255, 0.45);
 }
+
+.race-fill.units {
+  background: linear-gradient(90deg, #b33c00, var(--hook-right), #ffc38a);
+  box-shadow: 0 0 10px rgba(255, 123, 41, 0.45);
+}
+
+.race-score {
+  flex: 0 0 1.9rem;
+  font-family: var(--mono);
+  font-size: 0.92rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: #ffffff;
+}
+
+/* Compass strip under the match HUD (JS draws ticks/markers per frame) */
+#compass {
+  position: absolute;
+  top: 8.1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 17;
+  display: block;
+  width: min(440px, 92vw);
+  height: auto;
+  padding: 0.35rem 0.55rem;
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: 999px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+
+body.run-mode #compass { top: 5.7rem; }
+
+body.tutorial-mode #compass { top: 12.2rem; }
 
 #matchSub {
   margin-top: 0.45rem;
@@ -1339,6 +1374,7 @@ body.practice-mode #runTimer { opacity: 0.35; }
 /* Training mission entry (secondary cyan, under the mode cards) */
 .btn.tutorial-entry-btn {
   width: 100%;
+  min-height: 52px;
   margin-top: 0.85rem;
   padding: 0.8rem 1.2rem;
   background: rgba(0, 229, 255, 0.08);
@@ -1375,6 +1411,7 @@ body.practice-mode #runTimer { opacity: 0.35; }
 body.run-mode #courseSelect { display: block; }
 
 .course-row {
+  min-height: 52px;
   display: grid;
   grid-template-columns: 2.4rem minmax(0, 1fr) auto auto auto;
   grid-template-rows: auto auto;
@@ -1589,7 +1626,7 @@ body.run-mode #nextRingArrow { display: block; }
   margin-top: 0.45rem;
   max-width: 160px;
   font-family: var(--mono);
-  font-size: 0.62rem;
+  font-size: 0.72rem;
   line-height: 1.55;
   color: var(--text-muted);
 }
@@ -1600,7 +1637,7 @@ body.run-mode #minimapLegend { display: block; }
   margin-top: 0.45rem;
   max-width: 160px;
   font-family: var(--mono);
-  font-size: 0.62rem;
+  font-size: 0.72rem;
   line-height: 1.55;
   color: var(--text-muted);
 }
@@ -1891,6 +1928,17 @@ body.run-mode #runGrades { display: block; }
   color: var(--hook-left);
 }
 
+#winResultLine {
+  margin-top: 0.5rem;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #ff8f8f;
+}
+
+#winResultLine:empty { display: none; }
+
 #winStats {
   display: flex;
   flex-direction: column;
@@ -1954,15 +2002,10 @@ body.run-mode #runGrades { display: block; }
   }
 
   #minimapPanel { padding: 0.45rem 0.5rem 0.5rem; }
-  #minimapPanel .panel-label { margin-bottom: 0.35rem; font-size: 0.58rem; }
+  #minimapPanel .panel-label { margin-bottom: 0.35rem; font-size: 0.7rem; }
   #minimap { width: 88px; height: 88px; }
 
   .right-stack { top: 0.6rem; right: 0.6rem; width: 176px; gap: 0.45rem; }
-
-  #questPanel { padding: 0.6rem 0.7rem 0.65rem; }
-  #questTitle { font-size: 0.84rem; }
-  #questDesc { font-size: 0.71rem; line-height: 1.4; }
-  #questReward { display: none; }
 
   #killfeed > * { font-size: 0.66rem; padding: 0.28rem 0.5rem; }
 
