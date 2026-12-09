@@ -25,7 +25,7 @@
           <div class="panel-label">TACTICAL</div>
           <canvas id="minimap" width="140" height="140" aria-label="Tactical minimap"></canvas>
           <div id="minimapLegend">◆ NEXT RING · ○ LATER · ■ DONE · ● PAD · ■ CORE</div>
-          <div id="minimapLegendArena">● rival unit (by colour) · ■ weapon cube · ● jump pad</div>
+          <div id="minimapLegendArena">● rival (lettered) · ■ gun · ● pad</div>
         </div>
       </div>
 
@@ -149,9 +149,21 @@
             <span class="speed-sub">slide 3+</span>
             <span id="hudSpeed" class="hud-value">0 m/s</span>
           </div>
-          <div class="hud-stat run-hide">
+          <div class="hud-stat run-hide arena-hide-score">
             <span class="hud-label">Score</span>
             <span id="hudScore" class="hud-value">0</span>
+          </div>
+          <div class="hud-stat">
+            <span class="hud-label">FPS</span>
+            <span id="hudFps" class="hud-value">--</span>
+          </div>
+          <div class="hud-stat">
+            <span class="hud-label">Q</span>
+            <span id="hudQuality" class="hud-value" title="">--</span>
+          </div>
+          <div class="hud-stat">
+            <span class="hud-label">PING</span>
+            <span id="hudPing" class="hud-value">--</span>
           </div>
         </div>
       </div>
@@ -177,6 +189,8 @@
             <button id="modeRunBtn" class="mode-card">GAUNTLET RUN<span>3 short factory courses · swing, slide &amp; perch · beat your best</span></button>
           </div>
           <div class="play-bar"><button id="playBtn" class="btn" autofocus>Click to Play</button></div>
+          <button id="pauseRestartBtn" class="btn secondary">RESTART MATCH</button>
+          <span id="pauseRestartNote">Esc frees the cursor · Backspace twice restarts instantly</span>
           <div id="courseSelect">
             <button class="course-row" data-course="0"><span class="course-num">01</span><span class="course-name">SWING SHIFT</span><span class="course-idea">Grapple the beams. Let go flying.</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
             <button class="course-row" data-course="1"><span class="course-num">02</span><span class="course-name">SLIDE LINE</span><span class="course-idea">Stay low, stay fast. Slide the gaps.</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
@@ -185,7 +199,6 @@
             <div id="runLegacyBest"></div>
             <label class="setting-check course-practice"><input type="checkbox" id="practiceToggle"> Practice mode — untimed, coach tips, calmer sentries</label>
           </div>
-          <p class="mode-note">Esc pauses · Reset/Restart clears the match.</p>
           <button id="tutorialBtn" class="btn tutorial-entry-btn" aria-label="Start training mission">START TRAINING MISSION</button>
           <p id="tutorialNote">9 steps · grapple, swing, shoot, slide, wall-kick · skip anytime</p>
           <div id="arenaGoalBox"><strong>SCRAP RACE</strong> — First to 100 scrap wins. Destroy rival units (+10). If a unit scraps you, UNITS gain scrap instead. Grapple anything: walls, floors, even bots (RMB). You start with the Pistol only — glowing cubes on platforms are new guns.<br><span class="chip chip-sniper">SNIPER</span> dodge the red beam · <span class="chip chip-assault">ASSAULT</span> bursts · <span class="chip chip-juggernaut">JUGGERNAUT</span> huge shotgun, keep away.<br>Style bonuses: air kills and long shots pay extra.</div>
@@ -229,7 +242,7 @@
               <label class="setting-check"><input type="checkbox" id="shakeToggle" checked> Screen shake</label>
             </details>
             <details id="keysDetails">
-              <summary class="settings-heading">Keyboard</summary>
+              <summary class="settings-heading">Keyboard — click a binding, press a key (Esc cancels)</summary>
               <div class="bind-row"><span>Move forward</span><button class="bind-btn" data-action="forward">W</button></div>
               <div class="bind-row"><span>Move back</span><button class="bind-btn" data-action="back">S</button></div>
               <div class="bind-row"><span>Strafe left</span><button class="bind-btn" data-action="left">A</button></div>
@@ -240,8 +253,9 @@
               <div class="bind-row"><span>Grapple left</span><button class="bind-btn" data-action="grappleL">LMB</button></div>
               <div class="bind-row"><span>Grapple right</span><button class="bind-btn" data-action="grappleR">RMB</button></div>
               <div class="bind-row"><span>Previous weapon</span><button class="bind-btn" data-action="prevWeapon">Q</button></div>
+              <div class="bind-row"><span>Restart (double-tap)</span><button class="bind-btn" data-action="restartMatch">BACKSPACE</button></div>
               <button id="resetKeysBtn" class="btn small">Reset keys</button>
-              <p class="settings-note">Click a binding, then press a key. Esc cancels. Mouse buttons keep working; keyboard binds are alternates.</p>
+              <p class="settings-note">Click a binding, then press a key. Esc cancels. Mouse buttons keep working; keyboard binds are alternates. · Restart key: press twice within 2s.</p>
             </details>
           </div>
           <p class="overlay-foot">No pilots. No crews. Just chassis, charge and scrap.</p>

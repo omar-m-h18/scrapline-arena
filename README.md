@@ -150,6 +150,18 @@ never starts, finishes don't save bests, coach tips call out each section,
 and the sentry telegraphs slower and shoots softer. First-ever timed runs
 get the same per-ring tips. Turn Practice off to chase grades.
 
+The speed cluster shows live **FPS** (from the quality governor's frame-time
+estimate) and **PING** (real same-origin HEAD round-trip; shows — offline).
+Mid-match restart: **Esc** frees the cursor for the overlay's restart button
+(two-click confirm), the header RESTART button confirms the same way, or
+double-tap **Backspace** (rebindable) without leaving the game.
+
+Old-PC note: detection treats Intel HD/UHD 2000–4000 (Sandy/Ivy Bridge
+class, e.g. ThinkPad T420) as weak — those machines start at Low tier with
+antialiasing off decided before the renderer is created; expect roughly
+30fps in a 720p window. Manually picking a higher tier re-enables AA only
+after a page restart.
+
 ### Accessibility & controls
 
 Rebind movement/jump/slide/fire/grapple/prev-weapon keys in the overlay's

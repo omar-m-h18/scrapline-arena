@@ -1,11 +1,11 @@
 /* Scrapline Arena - robot arena HUD */
 :root {
   --bg-dark: #070b11;
-  --panel-bg: rgba(9, 15, 24, 0.82);
+  --panel-bg: rgba(9, 15, 24, 0.88);
   --panel-bg-soft: rgba(255, 255, 255, 0.045);
   --panel-border: rgba(150, 200, 235, 0.18);
   --text-main: #eaf2f9;
-  --text-muted: #8fa6bc;
+  --text-muted: #aec6da;
   --hook-left: #00e5ff;
   --hook-right: #ff7b29;
   --accent-ready: #4eff9f;
@@ -81,7 +81,8 @@ html, body {
 
 .btn:active { transform: translateY(0); }
 
-#menuBtn.armed {
+#menuBtn.armed,
+#pauseRestartBtn.armed {
   background: linear-gradient(135deg, #8f1212, #5f0a14);
   border-color: #ff4d4d;
   box-shadow: 0 0 0 2px rgba(255, 77, 77, 0.55), 0 4px 14px rgba(0, 0, 0, 0.4);
@@ -380,7 +381,7 @@ body.tutorial-mode #toast { top: 11.5rem; }
   border-radius: 50%;
   border: 2px solid rgba(255, 255, 255, 0.85);
   background: rgba(255, 255, 255, 0.25);
-  box-shadow: 0 0 6px rgba(0, 0, 0, 0.7);
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.55), 0 0 6px rgba(0, 0, 0, 0.7);
   transition: transform 0.1s ease, background-color 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
 }
 
@@ -468,6 +469,7 @@ body.tutorial-mode #toast { top: 11.5rem; }
   border-bottom: 2px solid var(--hook-right);
   padding: 0.7rem 0.95rem;
   display: flex;
+  flex-wrap: wrap;
   gap: 0.9rem;
   justify-self: end;
 }
@@ -483,7 +485,7 @@ body.tutorial-mode #toast { top: 11.5rem; }
 
 .vital-note {
   font-family: var(--mono);
-  font-size: 0.62em;
+  font-size: 0.7em;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-muted);
@@ -526,9 +528,13 @@ body.tutorial-mode #toast { top: 11.5rem; }
 #hudWeapon { color: var(--hook-left); font-size: 0.98em; }
 #hudScore { color: var(--hook-right); }
 
+.perf-good { color: #4eff9f; }
+.perf-mid { color: #ffb020; }
+.perf-bad { color: #ff7777; }
+
 .speed-sub {
   font-family: var(--mono);
-  font-size: 0.58em;
+  font-size: 0.68em;
   letter-spacing: 0.06em;
   color: var(--text-muted);
 }
@@ -587,7 +593,7 @@ body.tutorial-mode #toast { top: 11.5rem; }
   display: block;
   margin-top: 0.15rem;
   font-family: var(--mono);
-  font-size: 0.56em;
+  font-size: 0.66em;
   font-weight: 700;
   letter-spacing: 0.14em;
   color: var(--text-muted);
@@ -1084,6 +1090,7 @@ body.reduced-motion .overlay-card {
 
 #qualitySelect,
 #difficultySelect {
+  min-height: 36px;
   font-family: var(--mono);
   font-size: 0.78rem;
   font-weight: 700;
@@ -1129,6 +1136,36 @@ body.reduced-motion .overlay-card {
   margin-top: 0.2rem;
   padding: 0.85rem 0 0.3rem;
   background: rgba(11, 17, 27, 0.96);
+}
+
+.btn.secondary {
+  background: rgba(0, 229, 255, 0.08);
+  border-color: rgba(0, 229, 255, 0.55);
+  color: var(--hook-left);
+  box-shadow: none;
+}
+
+.btn.secondary:hover {
+  background: rgba(0, 229, 255, 0.18);
+  border-color: var(--hook-left);
+  box-shadow: 0 0 16px rgba(0, 229, 255, 0.25);
+}
+
+#pauseRestartBtn {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 0.65rem;
+}
+
+#pauseRestartNote {
+  display: block;
+  margin-top: 0.45rem;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.03em;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--text-muted);
 }
 
 #playBtn {
@@ -1734,6 +1771,8 @@ body.run-mode .run-hide { display: none; }
 
 body:not(.run-mode) .arena-hide { display: none; }
 
+body:not(.run-mode) .arena-hide-score { display: none; }
+
 #runBest {
   font-size: 0.68em;
   color: var(--text-muted);
@@ -2062,7 +2101,7 @@ body.run-mode #runGrades { display: block; }
 .win-actions .btn { flex: 1 1 100%; }
 
 /* Responsive: stack the bottom HUD, shrink corner panels */
-@media (max-width: 1020px) {
+@media (max-width: 1100px) {
   #hud {
     grid-template-columns: minmax(220px, 260px) 1fr;
     grid-template-areas:

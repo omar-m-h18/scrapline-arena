@@ -43,6 +43,11 @@
   var reducedMotionToggleEl = document.getElementById('reducedMotionToggle');
   var shakeToggleEl = document.getElementById('shakeToggle');
   var resetKeysBtnEl = document.getElementById('resetKeysBtn');
+  var hudFpsEl = document.getElementById('hudFps');
+  var hudPingEl = document.getElementById('hudPing');
+  var hudQualityEl = document.getElementById('hudQuality');
+  var pauseRestartBtnEl = document.getElementById('pauseRestartBtn');
+  var pauseRestartNoteEl = document.getElementById('pauseRestartNote');
   var arenaRootEl = null;
   try {
     arenaRootEl = (canvas && canvas.closest) ? canvas.closest('.arena') : null;
@@ -278,6 +283,12 @@
   var lambertCache = {};
   var trimBasicCache = {};
   var govEmaMs = 16.7;
+  var fpsHudTimer = 0;
+  var pingTimer = 0;
+  var pingBackoff = false;
+  var pingInFlight = false;
+  var restartKeyArmedAt = 0;
+  var restartKeyTimer = null;
   var govAccum = 0;
   var govUpVotes = 0;
   var lastGovStepAt = 0;
@@ -666,6 +677,41 @@
     if (typeof TUTORIAL_STEPS !== 'undefined' && TUTORIAL_STEPS[8]) {
       TUTORIAL_STEPS[8].text = 'Training complete! SCRAP RACE: first to ' + matchProfile.target + ' scrap wins the match — destroy rival units (+10).';
     }
+    refreshProfileTexts();
+  }
+
+  function refreshProfileTexts() {
+    var targetTxt = String(matchProfile.target);
+    function swapNum(txt) { return (txt || '').replace(/\d+ scrap/, targetTxt + ' scrap'); }
+    try {
+      if (overlayArenaSub) {
+        overlayArenaSub = swapNum(overlayArenaSub);
+        if (gameMode === 'arena' && overlaySubEl) setText(overlaySubEl, overlayArenaSub);
+      }
+    } catch (eProfSub) {}
+    try {
+      if (modeArenaBtnEl && modeArenaBtnEl.querySelectorAll) {
+        var cardSpans = modeArenaBtnEl.querySelectorAll('span');
+        for (var csi2 = 0; csi2 < cardSpans.length; csi2++) {
+          if (/\d+ scrap/.test(cardSpans[csi2].textContent || '')) {
+            cardSpans[csi2].textContent = swapNum(cardSpans[csi2].textContent);
+            break;
+          }
+        }
+      }
+    } catch (eProfCard) {}
+    try {
+      var goalBoxEl = document.getElementById('arenaGoalBox');
+      if (goalBoxEl) {
+        for (var gni = 0; gni < goalBoxEl.childNodes.length; gni++) {
+          var gnNode = goalBoxEl.childNodes[gni];
+          if (gnNode.nodeType === 3 && /\d+ scrap/.test(gnNode.nodeValue || '')) {
+            gnNode.nodeValue = gnNode.nodeValue.replace(/\d+ scrap/, targetTxt + ' scrap');
+            break;
+          }
+        }
+      }
+    } catch (eProfGoal) {}
   }
   var practiceMode = false;
   var coachTipTimerId = null;
@@ -1184,6 +1230,7 @@
       try {
         if (window.localStorage) window.localStorage.setItem('scraplineDifficulty.v1', dv);
       } catch (eDiffSave) {}
+      refreshProfileTexts();
       setStatus('Robot skill applies next match');
     });
   }
@@ -1219,6 +1266,17 @@
     var chestLight = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.18, 0.06), accentMat);
     chestLight.position.set(0, 0.12, 0.34);
     chassis.add(chestLight);
+    if (cls.name === 'Assault') {
+      var sidePodGeoA = new THREE.BoxGeometry(0.2, 0.26, 0.36);
+      var sidePodLA = new THREE.Mesh(sidePodGeoA, armorMat);
+      sidePodLA.position.set(-0.55, 0.32, 0);
+      sidePodLA.castShadow = true;
+      chassis.add(sidePodLA);
+      var sidePodRA = new THREE.Mesh(sidePodGeoA, armorMat);
+      sidePodRA.position.set(0.55, 0.32, 0);
+      sidePodRA.castShadow = true;
+      chassis.add(sidePodRA);
+    }
 
     // Part 1: visor head unit with emissive eye-bar + antenna (children ride along, raycast hits head)
     var head = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.52, 0.56), darkMat);
@@ -1232,6 +1290,12 @@
     var antennaTip = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), accentMat);
     antennaTip.position.set(0.18, 0.74, -0.1);
     head.add(antennaTip);
+    if (cls.name === 'Sniper') {
+      var finMesh = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.5, 0.3), darkMat);
+      finMesh.position.set(0, 0.5, -0.05);
+      finMesh.castShadow = true;
+      head.add(finMesh);
+    }
 
     // Part 2: left shoulder pod
     var podL = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.4, 0.5), armorMat);
@@ -1986,29 +2050,8 @@
   }
 
   if (menuBtn) {
-    var menuArmTimer = null;
-    var menuArmed = false;
-    function disarmRestartBtn() {
-      menuArmed = false;
-      if (menuBtn) {
-        menuBtn.textContent = 'RESTART';
-        try { menuBtn.classList.remove('arm'); } catch (eArmCls) {}
-      }
-      if (menuArmTimer) {
-        try { clearTimeout(menuArmTimer); } catch (eArmClr) {}
-        menuArmTimer = null;
-      }
-    }
     menuBtn.addEventListener('click', function () {
-      if (!menuArmed) {
-        menuArmed = true;
-        menuBtn.textContent = 'SURE?';
-        try { menuBtn.classList.add('arm'); } catch (eArmCls2) {}
-        menuArmTimer = setTimeout(disarmRestartBtn, 2500);
-        return;
-      }
-      disarmRestartBtn();
-      resetGame();
+      armButton(menuBtn, 'SURE?', 2500, function () { resetGame(); });
     });
   }
 
@@ -2151,7 +2194,7 @@
   }
 
   // --- Remappable keys (physical e.code, AZERTY-safe) ---
-  var DEFAULT_BINDS = { forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', jump: 'Space', slide: 'KeyC', fire: 'KeyF', grappleL: '', grappleR: '', prevWeapon: 'KeyQ' };
+  var DEFAULT_BINDS = { forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', jump: 'Space', slide: 'KeyC', fire: 'KeyF', grappleL: '', grappleR: '', prevWeapon: 'KeyQ', restartMatch: 'Backspace' };
   var binds = {};
   for (var dbk in DEFAULT_BINDS) binds[dbk] = DEFAULT_BINDS[dbk];
   try {
@@ -2653,6 +2696,12 @@
 
     if (k === 't' && tutorialActive && !(overlayEl && !overlayEl.classList.contains('hidden'))) {
       finishTutorial(false);
+      return;
+    }
+
+    if (e.code === 'Backspace') e.preventDefault();
+    if (actDown === 'restartMatch' && !e.repeat) {
+      armRestartKey();
       return;
     }
 
@@ -3365,12 +3414,12 @@
         if (gameMode === 'run' || !bots[j].alive) continue;
         ctx.fillStyle = bots[j].classCss || '#ff4455';
         ctx.beginPath();
-        ctx.arc(mapV(bots[j].pos.x), mapV(bots[j].pos.z), 5, 0, Math.PI * 2);
+        ctx.arc(mapV(bots[j].pos.x), mapV(bots[j].pos.z), 6, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 1;
         ctx.stroke();
-        ctx.font = '9px monospace';
+        ctx.font = '10px monospace';
         ctx.textAlign = 'center';
         var botLetter = bots[j].className ? bots[j].className.charAt(0) : '?';
         ctx.strokeStyle = '#0b1020';
@@ -3539,6 +3588,125 @@
     return capIdx;
   }
 
+  function setPerfClass(el, clsName) {
+    if (!el || !el.classList) return;
+    try {
+      el.classList.remove('perf-good');
+      el.classList.remove('perf-mid');
+      el.classList.remove('perf-bad');
+      if (clsName) el.classList.add(clsName);
+    } catch (ePerfCls) {}
+  }
+
+  function updatePerfHud() {
+    if (hudFpsEl) {
+      var fpsNow = Math.round(1000 / Math.max(1, govEmaMs));
+      setText(hudFpsEl, String(fpsNow));
+      setPerfClass(hudFpsEl, fpsNow >= 55 ? 'perf-good' : (fpsNow >= 30 ? 'perf-mid' : 'perf-bad'));
+    }
+  }
+
+  function pollPing(dt) {
+    if (!hudPingEl) return;
+    pingTimer += dt;
+    var interval = pingBackoff ? 10 : 2;
+    if (pingTimer < interval || pingInFlight || document.hidden) return;
+    pingTimer = 0;
+    pingInFlight = true;
+    var pingT0 = performance.now();
+    var pingUrl = '';
+    try { pingUrl = window.location.href.split('#')[0]; } catch (ePingUrl) { pingUrl = ''; }
+    function pingFail() {
+      pingInFlight = false;
+      pingBackoff = true;
+      if (hudPingEl) {
+        setText(hudPingEl, '—');
+        setPerfClass(hudPingEl, null);
+      }
+    }
+    try {
+      fetch(pingUrl, { method: 'HEAD', cache: 'no-store' }).then(function () {
+        pingInFlight = false;
+        pingBackoff = false;
+        var msPing = Math.round(performance.now() - pingT0);
+        if (hudPingEl) {
+          setText(hudPingEl, String(msPing));
+          setPerfClass(hudPingEl, msPing >= 120 ? 'perf-bad' : (msPing >= 60 ? 'perf-mid' : 'perf-good'));
+        }
+      }).catch(pingFail);
+    } catch (ePingFetch) {
+      pingFail();
+    }
+  }
+
+  function disarmArmButton(btn) {
+    if (!btn) return;
+    btn._armed = false;
+    if (btn._armTimer) {
+      try { clearTimeout(btn._armTimer); } catch (eArmClr2) {}
+      btn._armTimer = null;
+    }
+    if (btn._armLabel) btn.textContent = btn._armLabel;
+    try {
+      btn.classList.remove('arm');
+      btn.classList.remove('armed');
+    } catch (eArmCls3) {}
+  }
+
+  function armButton(btn, confirmedText, ms, fn) {
+    if (!btn) return false;
+    if (!btn._armed) {
+      btn._armLabel = btn.textContent;
+      btn._armed = true;
+      btn.textContent = confirmedText;
+      try {
+        btn.classList.add('arm');
+        btn.classList.add('armed');
+      } catch (eArmCls4) {}
+      btn._armTimer = setTimeout(function () { disarmArmButton(btn); }, ms || 2500);
+      return false;
+    }
+    disarmArmButton(btn);
+    if (fn) fn();
+    return true;
+  }
+
+  function restartCurrentMode() {
+    if (gameMode === 'run') {
+      setupRun(currentCourseIdx);
+    } else {
+      resetGame();
+    }
+    if (overlayEl) overlayEl.classList.add('hidden');
+    tryRequestPointerLock();
+  }
+
+  function armRestartKey() {
+    var nowMsR = performance.now();
+    if (restartKeyArmedAt && nowMsR - restartKeyArmedAt < 2000) {
+      restartKeyArmedAt = 0;
+      if (restartKeyTimer) {
+        try { clearTimeout(restartKeyTimer); } catch (eRkClr) {}
+        restartKeyTimer = null;
+      }
+      restartCurrentMode();
+      return;
+    }
+    restartKeyArmedAt = nowMsR;
+    showToast('Press BACKSPACE again to restart match');
+    setStatus('Press BACKSPACE again to restart match');
+    if (restartKeyTimer) {
+      try { clearTimeout(restartKeyTimer); } catch (eRkClr2) {}
+    }
+    restartKeyTimer = setTimeout(function () { restartKeyArmedAt = 0; }, 2000);
+  }
+
+  if (pauseRestartBtnEl) {
+    pauseRestartBtnEl.addEventListener('click', function () {
+      armButton(pauseRestartBtnEl, 'SURE?', 2500, restartCurrentMode);
+    });
+  }
+
   function registerLambertMesh(mesh, isTrim) {
     if (!mesh || mesh.userData._lamReg) return;
     mesh.userData._lamReg = true;
@@ -3613,6 +3781,18 @@
     if (def.shadows && !shadowsOn) statusTxt += ' · shadows off';
     if (rendererAntialiasCreated && (tierName === 'low' || tierName === 'low075')) statusTxt += ' · restart for full Low';
     setText(qualityStatusEl, statusTxt);
+    if (hudQualityEl) {
+      var prTxt = scale.toFixed(2).replace(/0+$/, '').replace(/\.$/, '.0') + '×';
+      var qTxt = def.label + ' ' + prTxt;
+      var qTitle = '';
+      if (isLowTier && rendererAntialiasCreated) {
+        qTxt += '!';
+        qTitle = 'Restart page for full Low (AA still on)';
+      }
+      setText(hudQualityEl, qTxt);
+      try { hudQualityEl.title = qTitle; } catch (eQTtl) {}
+      setPerfClass(hudQualityEl, tierName === 'high' ? 'perf-good' : (tierName === 'balanced' ? 'perf-mid' : 'perf-bad'));
+    }
     persistQuality();
     if (typeof reason === 'string' && (reason.indexOf('governor') === 0 || reason === 'manual-floor')) {
       showToast('Quality → ' + def.label + ' · ' + scale.toFixed(2) + 'x' + ((rendererAntialiasCreated && isLowTier) ? ' restart for full Low' : ''));
@@ -3680,7 +3860,7 @@
         }
         rs = rs.toLowerCase();
         if (/swiftshader|llvmpipe|software/.test(rs)) { votes.weak += 1; gpuWeak = true; }
-        else if (/hd graphics (4000|4400|4600|5000|510|515|520|530|550|615|620)/.test(rs) || /adreno [345]\d\d/.test(rs)) { votes.weak += 1; gpuWeak = true; }
+        else if (/hd graphics (2000|2500|3000|4000|4400|4600|5000|510|515|520|530|550|615|620)/.test(rs) || /adreno [345]\d\d/.test(rs)) { votes.weak += 1; gpuWeak = true; }
         else if (/(hd|uhd) graphics (610|620|630|640|650|655)/.test(rs) || /iris/.test(rs) || /adreno 6\d\d/.test(rs) || /mali-g(52|57)/.test(rs) || /intel|adreno|mali/.test(rs)) votes.med += 1;
         else if (!/(nvidia|geforce|amd|radeon|apple|qualcomm|samsung|powervr|imgtec|vivante)/.test(rs)) votes.med += 1;
       } catch (eGlProbe) { votes.med += 1; }
@@ -4008,7 +4188,7 @@
       var ctx = compassCtx;
       ctx.fillStyle = 'rgba(10,15,24,0.85)';
       ctx.fillRect(0, 0, W, H);
-      ctx.font = '10px monospace';
+      ctx.font = '700 12px monospace';
       ctx.textAlign = 'center';
       var ci;
       for (ci = 0; ci < 24; ci++) {
@@ -4042,10 +4222,10 @@
           var bx = cxx - relB * pxPerRad;
           ctx.fillStyle = bots[ci].classCss || '#ff4455';
           ctx.beginPath();
-          ctx.moveTo(bx, cyy - 5);
-          ctx.lineTo(bx + 4, cyy);
-          ctx.lineTo(bx, cyy + 5);
-          ctx.lineTo(bx - 4, cyy);
+          ctx.moveTo(bx, cyy - 7);
+          ctx.lineTo(bx + 5, cyy);
+          ctx.lineTo(bx, cyy + 7);
+          ctx.lineTo(bx - 5, cyy);
           ctx.closePath();
           ctx.fill();
         }
@@ -4053,15 +4233,15 @@
           if (pickups[ci].respawnTimer > 0 || ownedWeapons[pickups[ci].type]) continue;
           var relP = compassRelAngle(pickups[ci].pos.x - playerPos.x, pickups[ci].pos.z - playerPos.z);
           if (Math.abs(relP) > 1.4) continue;
-          ctx.fillStyle = (pickups[ci].type === 'pulse') ? '#facc15' : '#ffffff';
-          ctx.fillRect(cxx - relP * pxPerRad - 2, cyy - 2, 4, 4);
+          ctx.fillStyle = PICKUP_CSS[pickups[ci].type] || '#ffffff';
+          ctx.fillRect(cxx - relP * pxPerRad - 3, cyy - 3, 6, 6);
         }
         for (ci = 0; ci < jumpPads.length; ci++) {
           var relPad = compassRelAngle(jumpPads[ci].x - playerPos.x, jumpPads[ci].z - playerPos.z);
           if (Math.abs(relPad) > 1.4) continue;
           ctx.fillStyle = '#22d3ee';
           ctx.beginPath();
-          ctx.arc(cxx - relPad * pxPerRad, cyy, 2, 0, Math.PI * 2);
+          ctx.arc(cxx - relPad * pxPerRad, cyy, 3, 0, Math.PI * 2);
           ctx.fill();
         }
       } else {
@@ -4907,6 +5087,12 @@
     simNow += dt;
     if (shakeTrauma > 0) shakeTrauma = Math.max(0, shakeTrauma - dt * 1.2);
     pollGamepad(dt);
+    fpsHudTimer += dt;
+    if (fpsHudTimer >= 0.25) {
+      fpsHudTimer = 0;
+      updatePerfHud();
+    }
+    pollPing(dt);
 
     // Weapon timers
     if (fireCooldown > 0) fireCooldown = Math.max(0, fireCooldown - dt);
