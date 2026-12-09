@@ -77,6 +77,30 @@
   var runNextBtnEl = document.getElementById('runNextBtn');
   var runCoursesBtnEl = document.getElementById('runCoursesBtn');
   var runGradesEl = document.getElementById('runGrades');
+  var tutorialBtnEl = document.getElementById('tutorialBtn');
+  var tutorialNoteEl = document.getElementById('tutorialNote');
+  var tutorialHudEl = document.getElementById('tutorialHud');
+  var tutorialKickerEl = document.getElementById('tutorialKicker');
+  var tutorialStepTitleEl = document.getElementById('tutorialStepTitle');
+  var tutorialStepTextEl = document.getElementById('tutorialStepText');
+  var tutorialProgressEl = document.getElementById('tutorialProgress');
+  var tutorialProgressFillEl = document.getElementById('tutorialProgressFill');
+  var tutorialSkipBtnEl = document.getElementById('tutorialSkipBtn');
+  var tutorialRestartBtnEl = document.getElementById('tutorialRestartBtn');
+  var tutorialArrowEl = document.getElementById('tutorialArrow');
+  var matchHudEl = document.getElementById('matchHud');
+  var matchTitleEl = document.getElementById('matchTitle');
+  var matchProgressFillEl = document.getElementById('matchProgressFill');
+  var matchSubEl = document.getElementById('matchSub');
+  var winResultsEl = document.getElementById('winResults');
+  var winGradeLineEl = document.getElementById('winGradeLine');
+  var winStatsEl = document.getElementById('winStats');
+  var winFreeBtnEl = document.getElementById('winFreeBtn');
+  var winRetryBtnEl = document.getElementById('winRetryBtn');
+  var winMenuBtnEl = document.getElementById('winMenuBtn');
+  var practiceToggleEl = document.getElementById('practiceToggle');
+  var practiceHudEl = document.getElementById('practiceHud');
+  var coachTipEl = document.getElementById('coachTip');
   var overlayArenaKicker = overlayKickerEl ? overlayKickerEl.textContent : '';
   var overlayArenaSub = overlaySubEl ? overlaySubEl.textContent : '';
 
@@ -580,6 +604,28 @@
   var hookHintShownCtx = false;
   var slideHintShownCtx = false;
   var bhopHintShownArena = false;
+  var tutorialActive = false;
+  var tutorialBlockAttacks = false;
+  var tutorialStepIdx = 0;
+  var tutMoveDist = 0;
+  var tutPrevX = 0;
+  var tutPrevZ = 0;
+  var tutBoostFired = false;
+  var tutPlayerDealtDamage = false;
+  var tutPickupDone = false;
+  var tutSlideDone = false;
+  var tutWallKicked = false;
+  var tutBoostCount = 0;
+  var tutStepTimer = 0;
+  var matchWon = false;
+  var matchKills = 0;
+  var matchDeaths = 0;
+  var matchStartSimNow = 0;
+  var practiceMode = false;
+  var coachTipTimerId = null;
+  try {
+    practiceMode = (window.localStorage && window.localStorage.getItem('scraplinePractice.v1') === '1');
+  } catch (ePracticeLoad) { practiceMode = false; }
   var arenaBestScore = 0;
   try {
     var rawArenaBest = window.localStorage ? window.localStorage.getItem('scraplineArenaBest.v1') : null;
@@ -712,6 +758,7 @@
   }
 
   function attacksAllowed() {
+    if (tutorialBlockAttacks) return false;
     return playerHasActed || (simNow - spawnAtSim) >= 6;
   }
 
@@ -793,8 +840,12 @@
       questIndex += 1;
       completedAny = true;
       if (questIndex >= QUESTS.length) {
-        showToast('ALL QUESTS COMPLETE - freeplay');
-        setStatus('All quests complete! Freeplay - hull ' + Math.ceil(playerHealth) + ' | Score: ' + score);
+        if (gameMode === 'arena' && !tutorialActive && !matchWon) {
+          showMatchWin();
+        } else {
+          showToast('ALL QUESTS COMPLETE - freeplay');
+          setStatus('All quests complete! Freeplay - hull ' + Math.ceil(playerHealth) + ' | Score: ' + score);
+        }
       } else {
         showToast('QUEST COMPLETE: ' + q.title + ' +' + q.reward);
         setStatus('Quest complete: ' + q.title + ' (+' + q.reward + ') | Score: ' + score);
@@ -835,6 +886,7 @@
       shotsSinceRespawn = 0;
       burstSuppressUntil = simNow + 1.5;
       playerHasActed = false;
+      matchDeaths += 1;
       for (var rbi2 = 0; rbi2 < bots.length; rbi2++) {
         bots[rbi2].burstLeft = 0;
         bots[rbi2].burstPause = 1.2 + Math.random() * 0.8;
@@ -993,6 +1045,7 @@
 
     return {
       active: false,
+      attachAt: 0,
       anchor: new THREE.Vector3(),
       attachedBot: null,
       localOffset: new THREE.Vector3(),
@@ -1013,6 +1066,7 @@
     var h = hooks[index];
     if (!h) return;
     h.active = false;
+    h.attachAt = 0;
     h.attachedBot = null;
     h.anchorMesh = null;
     h.ropeMesh.visible = false;
@@ -1589,7 +1643,8 @@
   function fireSentryBolt(sentry) {
     sentry.muzzleObj.getWorldPosition(sentryTmpA);
     var dist = sentryTmpA.distanceTo(playerPos);
-    sentryTmpB.copy(playerPos).addScaledVector(velocity, dist / 16 * 0.45);
+    var sentryBoltSpeed = practiceMode ? 9.6 : 16;
+    sentryTmpB.copy(playerPos).addScaledVector(velocity, dist / sentryBoltSpeed * 0.45);
     var dir = sentryTmpB.sub(sentryTmpA).normalize();
     var boltMesh = poolAcquire(boltPool, function () {
       return new THREE.Mesh(boltGeom, new THREE.MeshBasicMaterial({ color: 0xffffff }));
@@ -1603,7 +1658,7 @@
       mesh: boltMesh,
       pos: sentryTmpA.clone(),
       prevPos: sentryTmpA.clone(),
-      vel: dir.clone().multiplyScalar(16),
+      vel: dir.clone().multiplyScalar(practiceMode ? 9.6 : 16),
       life: 2.5,
       damage: 0,
       sourceClass: 'SENTRY',
@@ -1619,13 +1674,14 @@
       if (sentry.flashTimer <= 0 && sentry.state !== 1) sentry.visorMat.emissiveIntensity = 0.6;
     }
     if (sentry.state === 1) {
+      var teleDurNow = practiceMode ? 1.2 : 0.6;
       sentry.timer -= dt;
-      var elapsed = Math.max(0, Math.min(1, (0.6 - sentry.timer) / 0.6));
+      var elapsed = Math.max(0, Math.min(1, (teleDurNow - sentry.timer) / teleDurNow));
       sentry.visorMat.emissiveIntensity = 0.6 + elapsed * 2.4;
       if (sentry.timer <= 0) {
         fireSentryBolt(sentry);
         sentry.state = 0;
-        sentry.cooldown = 2.2;
+        sentry.cooldown = practiceMode ? 3.3 : 2.2;
         sentry.visorMat.emissiveIntensity = 0.6;
       }
       return;
@@ -1636,7 +1692,7 @@
       var sDist = sentryTmpA.distanceTo(playerPos);
       if (sDist < 26 && sentryHasLOS(sentry, now)) {
         sentry.state = 1;
-        sentry.timer = 0.6;
+        sentry.timer = practiceMode ? 1.2 : 0.6;
       }
     }
   }
@@ -1692,6 +1748,7 @@
     if (bot.teleMesh) bot.teleMesh.visible = false;
     bot.sniperState = 0;
     score += 1;
+    matchKills += 1;
     bumpArenaBest();
     var killfeedTxt = bot.className.toUpperCase() + ' DOWN +1';
     if (questIndex < QUESTS.length) {
@@ -1734,6 +1791,7 @@
 
   function damageBot(bot, dmg, impulseDir, knockback) {
     if (!bot.alive) return;
+    tutPlayerDealtDamage = true;
     bot.hp -= dmg;
     bot.flashTimer = 0.12;
     bot.armorMat.color.setHex(0xffffff);
@@ -1788,7 +1846,11 @@
     if (overlayEl) overlayEl.classList.add('hidden');
     try { applySettingsFromDOM(); } catch (eFbApply) {}
     if (gameMode === 'run') {
-      setStatus('Pointer lock unavailable — drag to look · Timer starts on move');
+      if (practiceMode) {
+        setStatus('Pointer lock unavailable — drag to look · Practice: timer off, R restarts, recall is free');
+      } else {
+        setStatus('Pointer lock unavailable — drag to look · Timer starts on move');
+      }
     } else {
       setStatus('Pointer lock unavailable — drag to look (hold middle mouse / arrows) · LMB/RMB grapple · F fire · Esc pause');
     }
@@ -1829,7 +1891,11 @@
       if (overlayEl) overlayEl.classList.add('hidden');
       applySettingsFromDOM();
       if (gameMode === 'run') {
-        setStatus('Gauntlet Run — follow the pink ring. Timer starts when you move.');
+        if (practiceMode) {
+          setStatus('Practice — timer off. Follow the pink beacon, R restarts, recall is free.');
+        } else {
+          setStatus('Gauntlet Run — follow the pink ring. Timer starts when you move.');
+        }
       } else {
         setStatus('Smart click: LMB grapple/fire - RMB hook - Hold F/E fire - 1-5/Q/Wheel weapons - Space boost - Esc pause');
       }
@@ -1839,7 +1905,8 @@
       heldFiring = false;
       // Finishing a run exits pointer lock on purpose: keep the overlay hidden under results
       var runResultsOpen = (gameMode === 'run' && runFinished && runResultsEl && runResultsEl.classList && runResultsEl.classList.contains('show'));
-      if (!runResultsOpen && !lockFallback) {
+      var winResultsOpen = (winResultsEl && winResultsEl.classList && winResultsEl.classList.contains('show'));
+      if (!runResultsOpen && !winResultsOpen && !lockFallback) {
         if (playBtn) playBtn.textContent = 'RESUME';
         if (gameMode === 'arena' && overlaySubEl) {
           var pauseQ = QUESTS[questIndex];
@@ -1853,7 +1920,7 @@
       }
       if (lockFallback) {
         paused = false;
-      } else if (overlayEl && !runResultsOpen) {
+      } else if (overlayEl && !runResultsOpen && !winResultsOpen) {
         overlayEl.classList.remove('hidden');
       }
       clearKeys();
@@ -1906,6 +1973,12 @@
     bhopHintShownArena = false;
     hookHintShownCtx = false;
     hookHeldTime = 0;
+    matchWon = false;
+    matchKills = 0;
+    matchDeaths = 0;
+    matchStartSimNow = simNow;
+    exitTutorialState();
+    if (winResultsEl && winResultsEl.classList) winResultsEl.classList.remove('show');
     if (playBtn) playBtn.textContent = 'Click to Play';
     if (gameMode === 'arena' && overlaySubEl && overlayArenaSub) {
       overlaySubEl.textContent = overlayArenaSub;
@@ -2085,6 +2158,7 @@
     if (gameMode !== 'run') playerBattery = Math.max(0, playerBattery - HOOK_COST);
     var hook = hooks[hookIndex];
     hook.active = true;
+    hook.attachAt = simNow;
     hook.anchor.copy(hit.point);
     hook.restLength = Math.max(2.0, dist * 0.88);
     hook.ropeMesh.visible = true;
@@ -2107,6 +2181,7 @@
     }
     incrementStat('grapples', 1);
     markPlayerActed();
+    if (tutorialActive && tutorialStepIdx === 8) finishTutorial(true);
     if (gameMode === 'run') startRunTimer();
     updateHUD();
   }
@@ -2140,11 +2215,14 @@
     velocity.x += lastWallNormalX * 9;
     velocity.z += lastWallNormalZ * 9;
     velocity.y = Math.max(velocity.y, 11.5);
+    tutWallKicked = true;
     return true;
   }
 
   function doJumpOrBoost() {
     if (hooks[0].active || hooks[1].active) {
+      tutBoostFired = true;
+      if (tutorialActive && tutorialStepIdx === 7) tutBoostCount += 1;
       var hsNow = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
       if (gameMode === 'run') {
         // Run fling: 70% velocity direction + 30% look azimuth, boost capped at 8
@@ -2171,7 +2249,7 @@
       }
       releaseAllHooks();
       velocity.y = Math.max(velocity.y + HOOK_JUMP_BOOST, HOOK_JUMP_BOOST);
-    } else if (gameMode === 'run' && !grounded && spacePressedEdge && doWallJump()) {
+    } else if ((gameMode === 'run' || tutorialActive) && !grounded && spacePressedEdge && doWallJump()) {
       spacePressedEdge = false;
       jumpBufferUntil = -9999;
     } else if (grounded) {
@@ -2841,7 +2919,7 @@
     } else if (touchUiHint) {
       hintTxt = touchHintTxt;
     } else if (gameMode === 'run') {
-      hintTxt = 'Gauntlet: first move starts timer · shoot husk cores · R restart';
+      hintTxt = practiceMode ? 'Practice: untimed · shoot cores · R restart' : 'Gauntlet: first move starts timer · shoot husk cores · R restart';
     } else if (!isEasyControls()) {
       hintTxt = 'Hold LMB/RMB grapple · F fire';
     } else if (hit && isBot) {
@@ -3336,6 +3414,328 @@
     });
   }
 
+  // --- Arena tutorial, match win, Gauntlet practice ---
+  var TUTORIAL_STEPS = [
+    { id: 'move', title: 'MOVE', text: 'WASD to move — travel 12m', pos: new THREE.Vector3(0, 2, 4) },
+    { id: 'grapple', title: 'LOOK + GRAPPLE', text: 'Aim at any wall/floor and HOLD LMB to grapple. Let go to drop.', pos: new THREE.Vector3(0, 4, -10) },
+    { id: 'boost', title: 'SWING BOOST', text: 'While hooked, press SPACE to boost off. Swing then boost!', pos: new THREE.Vector3(0, 12, 0) },
+    { id: 'dual', title: 'DUAL HOOK', text: 'Hold RMB too — both hooks at once!', pos: new THREE.Vector3(-16, 5, 0) },
+    { id: 'shoot', title: 'SHOOT', text: 'Hit a rival unit with your gun (F or smart LMB). Bots can hurt you now — regen saves you.', pos: null },
+    { id: 'pickup', title: 'PICKUP', text: 'Grab a glowing weapon cube. The yellow PULSE crate is dead ahead of spawn.', pos: new THREE.Vector3(0, 2, 11) },
+    { id: 'slide', title: 'SLIDE', text: 'Run fast, then hold C to slide and keep your speed.', pos: new THREE.Vector3(-6, 1.5, 13) },
+    { id: 'wallkick', title: 'WALL-KICK', text: 'Jump against a wall and press SPACE mid-air to wall-kick.', pos: new THREE.Vector3(22, 4, 0) },
+    { id: 'contracts', title: 'CONTRACTS', text: 'Training complete! Clear all 8 contracts (top-right) to win the match.', pos: null }
+  ];
+
+  var tutorialBeaconGroup = new THREE.Group();
+  var tutorialBeaconRing = new THREE.Mesh(
+    new THREE.TorusGeometry(2.4, 0.1, 10, 40),
+    new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  tutorialBeaconRing.rotation.x = Math.PI / 2.4;
+  tutorialBeaconGroup.add(tutorialBeaconRing);
+  var tutorialBeaconBeam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.14, 0.14, 10, 10),
+    new THREE.MeshBasicMaterial({ color: 0xff2fd6, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  tutorialBeaconGroup.add(tutorialBeaconBeam);
+  tutorialBeaconGroup.visible = false;
+  scene.add(tutorialBeaconGroup);
+
+  function tutorialTargetPos(out) {
+    var st = TUTORIAL_STEPS[tutorialStepIdx];
+    if (!st) return null;
+    if (st.id === 'shoot') {
+      var bestBot = null;
+      var bestBotD = Infinity;
+      for (var bi3 = 0; bi3 < bots.length; bi3++) {
+        if (!bots[bi3].alive) continue;
+        var bd2 = bots[bi3].pos.distanceTo(playerPos);
+        if (bd2 < bestBotD) { bestBotD = bd2; bestBot = bots[bi3]; }
+      }
+      if (bestBot) {
+        out.copy(bestBot.pos);
+        out.y += 0.4;
+        return out;
+      }
+      return null;
+    }
+    if (st.pos) {
+      out.copy(st.pos);
+      return out;
+    }
+    return null;
+  }
+  var tutTargetTmp = new THREE.Vector3();
+
+  function updateTutorialHud() {
+    var st = TUTORIAL_STEPS[tutorialStepIdx];
+    if (!st) return;
+    setText(tutorialStepTitleEl, st.title);
+    setText(tutorialStepTextEl, st.text);
+    setText(tutorialProgressEl, 'STEP ' + (tutorialStepIdx + 1) + '/9');
+    if (tutorialKickerEl) setText(tutorialKickerEl, 'ARENA TRAINING');
+    if (tutorialProgressFillEl) {
+      var tw = Math.round(100 * (tutorialStepIdx + 1) / TUTORIAL_STEPS.length) + '%';
+      if (tutorialProgressFillEl._lastW !== tw) {
+        tutorialProgressFillEl.style.width = tw;
+        tutorialProgressFillEl._lastW = tw;
+      }
+    }
+    if (tutorialHudEl) tutorialHudEl.style.display = '';
+  }
+
+  function resetTutorialStepFlags() {
+    tutMoveDist = 0;
+    tutPrevX = playerPos.x;
+    tutPrevZ = playerPos.z;
+    tutBoostFired = false;
+    tutPlayerDealtDamage = false;
+    tutPickupDone = false;
+    tutSlideDone = false;
+    tutWallKicked = false;
+    tutBoostCount = 0;
+    tutStepTimer = 0;
+  }
+
+  function advanceTutorialStep() {
+    tutorialStepIdx += 1;
+    if (tutorialStepIdx >= TUTORIAL_STEPS.length) {
+      finishTutorial(true);
+      return;
+    }
+    if (TUTORIAL_STEPS[tutorialStepIdx].id === 'shoot') tutorialBlockAttacks = false;
+    resetTutorialStepFlags();
+    updateTutorialHud();
+    showToast('STEP ' + (tutorialStepIdx + 1) + ' — ' + TUTORIAL_STEPS[tutorialStepIdx].title);
+    setStatus(TUTORIAL_STEPS[tutorialStepIdx].text);
+  }
+
+  function exitTutorialState() {
+    tutorialActive = false;
+    tutorialBlockAttacks = false;
+    tutorialBeaconGroup.visible = false;
+    if (tutorialHudEl) tutorialHudEl.style.display = 'none';
+    try { if (document.body && document.body.classList) document.body.classList.remove('tutorial-mode'); } catch (eTutBody) {}
+  }
+
+  function finishTutorial(success) {
+    if (!tutorialActive) return;
+    exitTutorialState();
+    if (success) {
+      try {
+        if (window.localStorage) window.localStorage.setItem('scraplineTutorial.v1', JSON.stringify({ done: true, at: Date.now() }));
+      } catch (eTutSave) {}
+      if (tutorialBtnEl) tutorialBtnEl.textContent = 'REPLAY TRAINING';
+      showToast('TRAINING COMPLETE — clear 8 contracts to win!');
+      setStatus('Training complete! Clear all 8 contracts (top-right) to win the match.');
+    } else {
+      showToast('Training skipped — clear 8 contracts to win');
+      setStatus('Training skipped — clear 8 contracts (top-right) to win the match.');
+    }
+  }
+
+  function startTutorial() {
+    if (gameMode === 'run') switchMode('arena');
+    resetGame();
+    tutorialActive = true;
+    tutorialStepIdx = 0;
+    tutorialBlockAttacks = true;
+    resetTutorialStepFlags();
+    tutPrevX = playerPos.x;
+    tutPrevZ = playerPos.z;
+    try { if (document.body && document.body.classList) document.body.classList.add('tutorial-mode'); } catch (eTutBody2) {}
+    tutorialBeaconGroup.visible = true;
+    updateTutorialHud();
+    showToast('STEP 1 — MOVE');
+    setStatus(TUTORIAL_STEPS[0].text);
+  }
+
+  function updateTutorial(dt, now) {
+    if (!tutorialActive || gameMode !== 'arena') return;
+    var st = TUTORIAL_STEPS[tutorialStepIdx];
+    if (!st) return;
+    var tdx = playerPos.x - tutPrevX;
+    var tdz = playerPos.z - tutPrevZ;
+    tutPrevX = playerPos.x;
+    tutPrevZ = playerPos.z;
+    if (st.id === 'move') {
+      tutMoveDist += Math.sqrt(tdx * tdx + tdz * tdz);
+      if (tutMoveDist >= 12) { advanceTutorialStep(); return; }
+    } else if (st.id === 'grapple') {
+      if ((hooks[0].active && hooks[0].attachAt && simNow - hooks[0].attachAt >= 0.4) ||
+          (hooks[1].active && hooks[1].attachAt && simNow - hooks[1].attachAt >= 0.4)) {
+        advanceTutorialStep(); return;
+      }
+    } else if (st.id === 'boost') {
+      if (tutBoostFired) { advanceTutorialStep(); return; }
+    } else if (st.id === 'dual') {
+      if (hooks[0].active && hooks[1].active) { advanceTutorialStep(); return; }
+    } else if (st.id === 'shoot') {
+      if (tutPlayerDealtDamage) { advanceTutorialStep(); return; }
+    } else if (st.id === 'pickup') {
+      if (tutPickupDone) { advanceTutorialStep(); return; }
+    } else if (st.id === 'slide') {
+      if (tutSlideDone) { advanceTutorialStep(); return; }
+    } else if (st.id === 'wallkick') {
+      if (tutWallKicked) { advanceTutorialStep(); return; }
+      if (tutBoostCount >= 2) {
+        advanceTutorialStep();
+        showToast('Wall-kick is fastest here: SPACE against a wall mid-air');
+        return;
+      }
+    } else if (st.id === 'contracts') {
+      tutStepTimer += dt;
+      if (tutStepTimer >= 1.5) { finishTutorial(true); return; }
+    }
+    // Beacon + arrow toward the current target
+    var tgt = tutorialTargetPos(tutTargetTmp);
+    if (tgt) {
+      tutorialBeaconGroup.visible = true;
+      tutorialBeaconGroup.position.copy(tgt);
+      tutorialBeaconRing.rotation.z += dt * 1.2;
+      if (tutorialArrowEl) {
+        var adx = tgt.x - playerPos.x;
+        var adz = tgt.z - playerPos.z;
+        var dirYawT = Math.atan2(-adx, -adz);
+        var signedT = dirYawT - yaw;
+        while (signedT > Math.PI) signedT -= Math.PI * 2;
+        while (signedT < -Math.PI) signedT += Math.PI * 2;
+        var degT = -signedT * 180 / Math.PI;
+        tutorialArrowEl.style.transform = 'translate(-50%, 0) rotate(' + degT.toFixed(1) + 'deg)';
+        tutorialArrowEl.style.opacity = Math.abs(signedT) < 0.15 ? '0.35' : '1';
+      }
+    } else {
+      tutorialBeaconGroup.visible = false;
+      if (tutorialArrowEl) tutorialArrowEl.style.opacity = '0';
+    }
+  }
+
+  function updateMatchHUD() {
+    if (!matchTitleEl && !matchProgressFillEl && !matchSubEl) return;
+    var completedQ = Math.min(questIndex, QUESTS.length);
+    setText(matchTitleEl, 'CONTRACTS ' + completedQ + '/8');
+    if (matchProgressFillEl) {
+      var mw = Math.round(100 * completedQ / QUESTS.length) + '%';
+      if (matchProgressFillEl._lastW !== mw) {
+        matchProgressFillEl.style.width = mw;
+        matchProgressFillEl._lastW = mw;
+      }
+    }
+    if (matchSubEl) {
+      if (matchWon) setText(matchSubEl, 'Match won — freeplay');
+      else if (questIndex < QUESTS.length) setText(matchSubEl, QUESTS[questIndex].title + ' — clear all 8 to win');
+      else setText(matchSubEl, 'Match won — freeplay');
+    }
+  }
+
+  function showMatchWin() {
+    matchWon = true;
+    var matchTime = Math.max(0, simNow - matchStartSimNow);
+    setText(winGradeLineEl, 'All 8 contracts cleared');
+    if (winStatsEl) {
+      try {
+        winStatsEl.innerHTML = '<div>TIME ' + fmtTime(matchTime) + '</div><div>SCORE ' + score + '</div><div>KILLS ' + matchKills + '</div><div>REBOOTS ' + matchDeaths + '</div>';
+      } catch (eWinStats) {}
+    }
+    showToast('ALL QUESTS COMPLETE - freeplay');
+    setStatus('All quests complete! Freeplay - hull ' + Math.ceil(playerHealth) + ' | Score: ' + score);
+    if (overlayEl) overlayEl.classList.add('hidden');
+    if (winResultsEl && winResultsEl.classList) winResultsEl.classList.add('show');
+    try { if (document.exitPointerLock) document.exitPointerLock(); } catch (eWinUnlock) {}
+  }
+
+  var PRACTICE_TIPS = [
+    'Practice: grapple beams, SPACE releases boost at swing bottom',
+    'Practice: hold C on the cyan lane to slide, bhop the gaps',
+    'Practice: SPACE against walls wall-kicks you up'
+  ];
+  var PRACTICE_CP_HINTS = [
+    ['', 'Next: let go at the swing bottom — SPACE boosts', 'Next: ride the pad up, grapple out', 'Next: drop onto the gate — shoot cores on the way'],
+    ['', 'Next: stay slid through the lane', 'Next: bhop the gaps to the pad', 'Next: launch off the pad toward the gate'],
+    ['', 'Next: wall-kick off the fin', 'Next: grapple the pillar, boost off', 'Next: land the perch — grapples always work']
+  ];
+
+  function showCoachTip(txt) {
+    if (!coachTipEl) return;
+    setText(coachTipEl, txt);
+    coachTipEl.style.opacity = '1';
+    if (coachTipTimerId) {
+      try { clearTimeout(coachTipTimerId); } catch (eCoachClr) {}
+    }
+    coachTipTimerId = setTimeout(function () {
+      if (coachTipEl) {
+        coachTipEl.textContent = '';
+        coachTipEl._lastText = '';
+        coachTipEl.style.opacity = '0';
+      }
+    }, 4500);
+  }
+
+  function applyPracticeBodyClass() {
+    try {
+      if (document.body && document.body.classList) {
+        document.body.classList.toggle('practice-mode', practiceMode);
+      }
+    } catch (ePracticeBody) {}
+    if (practiceToggleEl) practiceToggleEl.checked = practiceMode;
+    if (practiceHudEl) practiceHudEl.style.display = practiceMode ? '' : 'none';
+  }
+
+  if (practiceToggleEl) {
+    practiceToggleEl.addEventListener('change', function () {
+      practiceMode = !!practiceToggleEl.checked;
+      try {
+        if (window.localStorage) window.localStorage.setItem('scraplinePractice.v1', practiceMode ? '1' : '0');
+      } catch (ePracticeSave) {}
+      applyPracticeBodyClass();
+      if (gameMode === 'run') {
+        if (practiceMode) {
+          setStatus('Practice — timer off. Follow the pink beacon, R restarts, recall is free.');
+          setText(controlHintEl, 'Practice: untimed · shoot cores · R restart');
+          showCoachTip(PRACTICE_TIPS[currentCourseIdx] || PRACTICE_TIPS[0]);
+        } else {
+          setStatus('Gauntlet Run — follow the pink ring. Timer starts when you move.');
+          setText(controlHintEl, 'Gauntlet: first move starts timer · shoot husk cores · R restart');
+        }
+      }
+    });
+  }
+  applyPracticeBodyClass();
+
+  if (tutorialBtnEl) {
+    tutorialBtnEl.addEventListener('click', function () { startTutorial(); });
+    try {
+      var rawTutDone = window.localStorage ? window.localStorage.getItem('scraplineTutorial.v1') : null;
+      if (rawTutDone) {
+        var parsedTutDone = JSON.parse(rawTutDone);
+        if (parsedTutDone && parsedTutDone.done) tutorialBtnEl.textContent = 'REPLAY TRAINING';
+      }
+    } catch (eTutBtnInit) {}
+  }
+  if (tutorialSkipBtnEl) tutorialSkipBtnEl.addEventListener('click', function () { finishTutorial(false); });
+  if (tutorialRestartBtnEl) tutorialRestartBtnEl.addEventListener('click', function () { startTutorial(); });
+  if (winFreeBtnEl) {
+    winFreeBtnEl.addEventListener('click', function () {
+      if (winResultsEl && winResultsEl.classList) winResultsEl.classList.remove('show');
+      tryRequestPointerLock();
+    });
+  }
+  if (winRetryBtnEl) {
+    winRetryBtnEl.addEventListener('click', function () {
+      if (winResultsEl && winResultsEl.classList) winResultsEl.classList.remove('show');
+      resetGame();
+      tryRequestPointerLock();
+    });
+  }
+  if (winMenuBtnEl) {
+    winMenuBtnEl.addEventListener('click', function () {
+      if (winResultsEl && winResultsEl.classList) winResultsEl.classList.remove('show');
+      if (playBtn) playBtn.textContent = 'Click to Play';
+      if (overlayEl) overlayEl.classList.remove('hidden');
+    });
+  }
+
   // --- Gauntlet Run mode logic ---
   function fmtTime(t) {
     if (t === null || t === undefined || isNaN(t)) return '0:00.00';
@@ -3358,6 +3758,7 @@
   }
 
   function startRunTimer() {
+    if (practiceMode) return;
     if (gameMode !== 'run' || runStarted || runFinished) return;
     runStarted = true;
     if (runCheckpointEl && runCheckpointEl.classList) {
@@ -3494,9 +3895,10 @@
     }
     if (runGoalTextEl) setText(runGoalTextEl, course.goal);
     refreshCourseSelect();
-    setText(controlHintEl, 'Gauntlet: first move starts timer · shoot husk cores · R restart');
+    setText(controlHintEl, practiceMode ? 'Practice: untimed · shoot cores · R restart' : 'Gauntlet: first move starts timer · shoot husk cores · R restart');
     showToast('Ring 1 · ' + course.rings[0].label + ' — follow the pink beacon');
-    setStatus('Gauntlet Run — follow the pink ring. Timer starts when you move.');
+    if (practiceMode) showCoachTip(PRACTICE_TIPS[currentCourseIdx] || PRACTICE_TIPS[0]);
+    setStatus(practiceMode ? 'Practice — timer off. Follow the pink beacon, R restarts, recall is free.' : 'Gauntlet Run — follow the pink ring. Timer starts when you move.');
     updateHUD();
   }
 
@@ -3643,6 +4045,11 @@
     } else {
       setText(runCheckpointEl, 'RING ' + (currentCP + 1) + '/' + rings.length + ' · ' + rings[currentCP].label);
       setStatus(passedLabel + ' split ' + fmtTime(splitT) + (deltaTxt ? ' (' + deltaTxt + ')' : '') + ' - next: ' + rings[currentCP].label);
+      var courseHasBest = (v3Data.courses[currentCourseIdx] && typeof v3Data.courses[currentCourseIdx].best === 'number');
+      if (practiceMode || !courseHasBest) {
+        var cpHintPart = (PRACTICE_CP_HINTS[currentCourseIdx] && PRACTICE_CP_HINTS[currentCourseIdx][currentCP]) || '';
+        showCoachTip('Next ring: ' + rings[currentCP].label + (cpHintPart ? ' — ' + cpHintPart.replace(/^Next: /, '') : ''));
+      }
     }
   }
 
@@ -3655,19 +4062,22 @@
     if (ringBeaconMesh) ringBeaconMesh.visible = false;
     var course = currentCourse();
     var finalTime = runTime;
-    var grade = gradeForCourse(course, finalTime, runCoresDown, course.sentryDown);
+    var isPractice = !!practiceMode;
+    var grade = isPractice ? 'P' : gradeForCourse(course, finalTime, runCoresDown, course.sentryDown);
     var rec = v3Data.courses[currentCourseIdx];
     var prevBest = rec.best;
     var prevSplits = rec.splits;
     var isFirstRun = (typeof prevBest !== 'number');
-    var isNewBest = isFirstRun || finalTime < prevBest;
-    if (isNewBest) {
+    var isNewBest = !isPractice && (isFirstRun || finalTime < prevBest);
+    if (!isPractice && isNewBest) {
       v3Data.courses[currentCourseIdx] = { best: finalTime, grade: grade, cores: runCoresDown, sentry: !!course.sentryDown, splits: runSplits.slice() };
       saveV3Data();
     }
-    var gradeLabel = grade + ' RANK';
+    var gradeLabel = isPractice ? 'PRACTICE' : grade + ' RANK';
     var gradeNext = '';
-    if (grade === 'S') {
+    if (isPractice) {
+      gradeNext = 'Practice complete — turn off Practice to chase bests';
+    } else if (grade === 'S') {
       gradeNext = 'Perfect run — chase a new record';
     } else if (finalTime < course.grades.S && !(runCoresDown >= 3 && course.sentryDown)) {
       gradeNext = 'S blocked by targets — cores ' + runCoresDown + '/3 · sentry ' + (course.sentryDown ? 'down' : 'up');
@@ -3679,16 +4089,16 @@
       gradeNext = 'B needs <' + fmtTime(course.grades.B) + ' (' + (finalTime - course.grades.B).toFixed(2) + 's to go)';
     }
     setText(runResultTimeEl, fmtTime(finalTime));
-    setText(runResultGradeEl, grade);
+    setText(runResultGradeEl, isPractice ? 'PRACTICE' : grade);
     if (runResultGradeEl) {
-      try { runResultGradeEl.className = 'grade-' + grade.toLowerCase(); } catch (eGradeCls) {}
+      try { runResultGradeEl.className = isPractice ? '' : 'grade-' + grade.toLowerCase(); } catch (eGradeCls) {}
     }
     setText(runResultGradeLabelEl, gradeLabel);
     setText(runResultNextEl, gradeNext);
     setText(runResultCoresEl, 'CORES ' + runCoresDown + '/3');
     updateRunTargetsHUD();
     var bestNow = v3Data.courses[currentCourseIdx].best;
-    setText(runResultBestEl, isFirstRun ? 'FIRST RUN — this is your best to beat' : (isNewBest ? 'NEW BEST!' : 'BEST ' + fmtTime(bestNow)));
+    setText(runResultBestEl, isPractice ? 'NOT SAVED — PRACTICE' : (isFirstRun ? 'FIRST RUN — this is your best to beat' : (isNewBest ? 'NEW BEST!' : 'BEST ' + fmtTime(bestNow))));
     if (runResultSplitsEl) {
       var splitRows = [];
       for (var sri = 0; sri < runSplits.length; sri++) {
@@ -3895,7 +4305,8 @@
 
     // Paused while the overlay OR run results are visible: render only, no simulation
     var resultsOpen = (runResultsEl && runResultsEl.classList && runResultsEl.classList.contains('show'));
-    paused = (overlayEl ? !overlayEl.classList.contains('hidden') : false) || !!resultsOpen;
+    var winOpenNow = (winResultsEl && winResultsEl.classList && winResultsEl.classList.contains('show'));
+    paused = (overlayEl ? !overlayEl.classList.contains('hidden') : false) || !!resultsOpen || !!winOpenNow;
 
     if (paused) {
       govAccum = 0;
@@ -4082,6 +4493,7 @@
     var slideEntrySpeed = (gameMode === 'run') ? 5 : 3;
     if (!isSliding && slideKey && grounded && horizSpeedNow > slideEntrySpeed) {
       isSliding = true;
+      tutSlideDone = true;
       if (gameMode === 'run' && !slideHintRunShown) {
         slideHintRunShown = true;
         showToast('Hold C to slide and keep speed');
@@ -4279,6 +4691,7 @@
         ownedWeapons[pk.type] = true;
         ammoStore[pk.type] = WEAPONS[pk.type].maxAmmo;
         equipWeapon(pk.type);
+        tutPickupDone = true;
         pk.mesh.visible = false;
         pk.respawnTimer = 10;
         setStatus('Picked up ' + WEAPONS[pk.type].name + '!');
@@ -4302,6 +4715,7 @@
     updateHookVisual(hooks[1], 1);
 
     updateRunMode(dt, now);
+    updateTutorial(dt, now);
 
     // Update rockets
     for (var ri = rockets.length - 1; ri >= 0; ri--) {
@@ -4654,6 +5068,7 @@
       hudTick = 0;
       updateHUD();
       updateCrosshairRange();
+      updateMatchHUD();
       if (gameMode === 'run') {
         setText(runTimerEl, fmtTime(runTime + runPenalty));
         updateRunArrow();

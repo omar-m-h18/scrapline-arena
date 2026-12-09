@@ -53,6 +53,25 @@
         <div id="runCores" class="run-pill">CORES 0/4</div>
         <div id="runBest" class="run-pill">BEST --:--</div>
         <div id="runGrades" class="run-pill"></div>
+        <div id="practiceHud" class="run-pill">PRACTICE — timer off</div>
+      </div>
+
+      <div id="matchHud" aria-label="Match progress">
+        <div id="matchTitle">CONTRACTS 0/8</div>
+        <div class="bar-track match-track"><div id="matchProgressFill" class="bar-fill match-fill"></div></div>
+        <div id="matchSub">Clear all 8 contracts to win</div>
+      </div>
+
+      <div id="tutorialHud" aria-label="Training mission">
+        <div id="tutorialKicker">TRAINING MISSION</div>
+        <div id="tutorialStepTitle"></div>
+        <div id="tutorialStepText"></div>
+        <div id="tutorialProgress">STEP 1/9</div>
+        <div class="bar-track tutorial-track"><div id="tutorialProgressFill" class="bar-fill tutorial-fill"></div></div>
+        <div class="tutorial-actions">
+          <button id="tutorialSkipBtn" class="btn tutorial-btn-small">SKIP TRAINING</button>
+          <button id="tutorialRestartBtn" class="btn tutorial-btn-small">RESTART</button>
+        </div>
       </div>
 
       <div id="toast" role="status" aria-live="polite"></div>
@@ -69,6 +88,10 @@
       </div>
 
       <div id="nextRingArrow" aria-hidden="true">▲</div>
+
+      <div id="tutorialArrow" aria-hidden="true">▲</div>
+
+      <div id="coachTip" aria-live="polite"></div>
 
       <div id="controlHint" aria-live="polite">Hold LMB/RMB to grapple · LMB fires when no target in range</div>
 
@@ -166,10 +189,13 @@
             <button class="course-row" data-course="2"><span class="course-num">03</span><span class="course-name">PERCH PROTOCOL</span><span class="course-idea">Kick off walls. Land the perches.</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
             <div id="runTotalStrip">FACTORY TOTAL — sum of bests</div>
             <div id="runLegacyBest"></div>
+            <label class="setting-check course-practice"><input type="checkbox" id="practiceToggle"> Practice mode — untimed, coach tips, calmer sentries</label>
           </div>
           <p class="mode-note">Switching mode or Reset starts a fresh session.</p>
-          <div id="arenaGoalBox"><strong>ARENA GOAL</strong> — Grapple anything: walls, floors, even bots (RMB). You start with the Pistol only — glowing cubes on platforms are new guns.<br><span class="chip chip-sniper">SNIPER</span> dodge the red beam · <span class="chip chip-assault">ASSAULT</span> bursts · <span class="chip chip-juggernaut">JUGGERNAUT</span> huge shotgun, keep away.<br>First contract: fire 3 grapples. Kills +1 · contracts +25 to +150.</div>
-          <div id="runGoalBox">GAUNTLET GOAL — Fly through the 4 pink rings in order. <span id="runGoalText">Only one sentry turret per course — its bolts scrub your speed, they can't hurt you. Shoot the orange cores (1 pistol hit) while you fly — all 3 cores + the sentry for S rank.</span> Grapples are free here. Standing still far from the next ring too long = free recall to last ring. R restarts instantly. Touch: drag stick to move — timer starts on first move or grapple.</div>
+          <button id="tutorialBtn" class="btn tutorial-entry-btn">START TRAINING MISSION</button>
+          <p id="tutorialNote">9 steps · grapple, swing, shoot, slide, wall-kick · skip anytime</p>
+          <div id="arenaGoalBox"><strong>ARENA GOAL</strong> — Clear all 8 contracts to win the match. Grapple anything: walls, floors, even bots (RMB). You start with the Pistol only — glowing cubes on platforms are new guns.<br><span class="chip chip-sniper">SNIPER</span> dodge the red beam · <span class="chip chip-assault">ASSAULT</span> bursts · <span class="chip chip-juggernaut">JUGGERNAUT</span> huge shotgun, keep away.<br>First contract: fire 3 grapples. Kills +1 · contracts +25 to +150.</div>
+          <div id="runGoalBox">GAUNTLET GOAL — Fly through the 4 pink rings in order. <span id="runGoalText">Only one sentry turret per course — its bolts scrub your speed, they can't hurt you. Shoot the orange cores (1 pistol hit) while you fly — all 3 cores + the sentry for S rank.</span> Grapples are free here. Standing still far from the next ring too long = free recall to last ring. R restarts instantly. Practice mode is untimed — learn the line first. Touch: drag stick to move — timer starts on first move or grapple.</div>
           <ul class="controls-list">
             <li><span class="control-name">Move</span><span class="control-keys"><kbd>WASD</kbd></span></li>
             <li><span class="control-name">Look</span><span class="control-keys"><kbd class="key-mouse">Mouse</kbd><span class="control-note">— click Play</span></span></li>
@@ -181,6 +207,7 @@
             <li class="run-only-row"><span class="control-name">Gauntlet</span><span class="control-keys"><kbd>R</kbd><span class="control-note">Restart run ·</span><kbd>C</kbd><span class="control-note">Slide ·</span><kbd>Space</kbd><span class="control-note">wall-kick ·</span><span class="control-note">Shoot orange cores (</span><kbd>F</kbd><span class="control-note">/ smart-LMB)</span></span></li>
           </ul>
           <p class="controls-advanced">C slide · hold Space to bhop · Q last weapon · E/Shift hold-fire</p>
+          <p class="controls-training">Training: follow the cyan arrow · Skip anytime in the training HUD</p>
           <div id="touchHelp">Touch — left stick move · drag canvas to look · GRAPPLE smart-clicks · guns auto-equip on pickup · tap a gun slot to equip · SLIDE button: slide on longer runs</div>
           <div class="settings-group">
             <label class="setting-check"><input type="checkbox" id="easyControlsToggle" checked> Easy controls — smart click (fires when no grapple in range)</label>
@@ -229,6 +256,20 @@
             <button id="runNextBtn" class="btn run-next-btn">NEXT COURSE ▸</button>
             <button id="runCoursesBtn" class="btn run-arena-btn">COURSES</button>
             <button id="runArenaBtn" class="btn run-arena-btn">ARENA MODE</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="winResults" role="dialog" aria-modal="true" aria-label="Match won">
+        <div class="win-results-card">
+          <p class="overlay-kicker">Arena Match // All Contracts</p>
+          <h2>MATCH WON</h2>
+          <div id="winGradeLine">All 8 contracts cleared</div>
+          <div id="winStats"></div>
+          <div class="run-results-actions win-actions">
+            <button id="winFreeBtn" class="btn">KEEP PLAYING — FREEPLAY</button>
+            <button id="winRetryBtn" class="btn win-retry-btn">NEW MATCH</button>
+            <button id="winMenuBtn" class="btn run-arena-btn">MAIN MENU</button>
           </div>
         </div>
       </div>

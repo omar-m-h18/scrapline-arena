@@ -366,6 +366,8 @@ canvas { display: block; }
 
 body.run-mode #toast { top: 8.5rem; }
 
+body.tutorial-mode #toast { top: 11.5rem; }
+
 #toast.death {
   border-color: #ff4d4d;
   font-size: 1rem;
@@ -738,6 +740,51 @@ body.run-mode #toast { top: 8.5rem; }
   color: #ff8f8f;
 }
 
+/* Coach tip pill, above the control hint (JS fills text, hidden while empty) */
+#coachTip {
+  position: absolute;
+  left: 50%;
+  bottom: 8.7rem;
+  transform: translateX(-50%);
+  z-index: 16;
+  pointer-events: none;
+  max-width: min(92vw, 36rem);
+  padding: 0.38rem 0.85rem;
+  background: rgba(9, 15, 24, 0.72);
+  border: 1px solid rgba(0, 229, 255, 0.35);
+  border-radius: 999px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+  color: rgba(234, 242, 249, 0.9);
+}
+
+#coachTip:empty { display: none; }
+
+body.touch-ui #coachTip { bottom: 14.3rem; }
+
+/* Tutorial arrow: cyan twin of the gauntlet ring arrow (JS rotates/fades inline) */
+#tutorialArrow {
+  display: none;
+  position: absolute;
+  top: calc(50% + 40px);
+  left: 50%;
+  width: 44px;
+  margin-left: -22px;
+  z-index: 19;
+  pointer-events: none;
+  font-size: 30px;
+  line-height: 1;
+  text-align: center;
+  color: var(--hook-left);
+  text-shadow: 0 0 10px var(--hook-left), 0 0 24px rgba(0, 229, 255, 0.65);
+}
+
+body.tutorial-mode #tutorialArrow { display: block; }
+
 /* Start / Pause Overlay */
 #overlay {
   position: absolute;
@@ -889,12 +936,21 @@ body.run-mode .controls-list li.run-only-row { display: flex; }
 }
 
 .controls-advanced {
-  margin: -0.55rem 0 1rem;
+  margin: -0.55rem 0 0;
   font-family: var(--mono);
   font-size: 0.68rem;
   letter-spacing: 0.03em;
   line-height: 1.5;
   color: var(--text-muted);
+}
+
+.controls-training {
+  margin: 0.3rem 0 1rem;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.03em;
+  line-height: 1.5;
+  color: var(--hook-left);
 }
 
 /* Settings */
@@ -1114,6 +1170,136 @@ body.run-mode #runHud { display: flex; }
 body.run-mode #questPanel,
 body.run-mode #killfeed { display: none; }
 
+/* Arena match tracker: contracts 0/8 (hidden in run mode and training) */
+#matchHud {
+  position: absolute;
+  top: 0.9rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 17;
+  width: min(340px, 92vw);
+  padding: 0.6rem 0.85rem 0.65rem;
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  border-top: 2px solid var(--hook-left);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+body.run-mode #matchHud,
+body.tutorial-mode #matchHud { display: none; }
+
+#matchTitle {
+  font-family: var(--mono);
+  font-size: 0.84rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-align: center;
+  color: #ffffff;
+}
+
+.match-track { margin-top: 0.5rem; height: 8px; }
+
+.match-fill {
+  width: 0%;
+  background: linear-gradient(90deg, #0098b8, var(--hook-left), #9ff3ff);
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.45);
+}
+
+#matchSub {
+  margin-top: 0.45rem;
+  font-size: 0.72rem;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+/* Training mission HUD (cyan accent, distinct from gauntlet amber) */
+#tutorialHud {
+  display: none;
+  position: absolute;
+  top: 0.9rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 18;
+  flex-direction: column;
+  align-items: center;
+  width: min(430px, 94vw);
+  padding: 0.75rem 1rem 0.8rem;
+  background: var(--panel-bg);
+  border: 1px solid rgba(0, 229, 255, 0.4);
+  border-top: 3px solid var(--hook-left);
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5), 0 0 18px rgba(0, 229, 255, 0.15);
+  text-align: center;
+  pointer-events: none;
+}
+
+body.tutorial-mode #tutorialHud { display: flex; }
+
+#tutorialKicker {
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  color: var(--hook-left);
+}
+
+#tutorialStepTitle {
+  margin-top: 0.35rem;
+  font-size: 1.02rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  color: #ffffff;
+}
+
+#tutorialStepTitle:empty { display: none; }
+
+#tutorialStepText {
+  margin-top: 0.25rem;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+#tutorialStepText:empty { display: none; }
+
+#tutorialProgress {
+  margin-top: 0.55rem;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--hook-left);
+}
+
+.tutorial-track { width: 100%; margin-top: 0.4rem; height: 8px; }
+
+.tutorial-fill {
+  width: 0%;
+  background: linear-gradient(90deg, #0098b8, var(--hook-left), #9ff3ff);
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.45);
+}
+
+.tutorial-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.65rem;
+}
+
+.btn.tutorial-btn-small {
+  padding: 0.45rem 0.8rem;
+  font-size: 0.68rem;
+  pointer-events: auto;
+}
+
+/* Gauntlet practice: untimed rehearsal */
+#practiceHud { display: none; }
+
+body.practice-mode #practiceHud { display: block; }
+
+body.practice-mode #runTimer { opacity: 0.35; }
+
 #runTimer {
   padding: 0.5rem 0.85rem;
   background: var(--panel-bg);
@@ -1149,6 +1335,35 @@ body.run-mode #killfeed { display: none; }
 
 /* Gauntlet guidance: goal strip, ring arrow, legend, declutter */
 #modeRunBtn.active span { color: #ffd27a; }
+
+/* Training mission entry (secondary cyan, under the mode cards) */
+.btn.tutorial-entry-btn {
+  width: 100%;
+  margin-top: 0.85rem;
+  padding: 0.8rem 1.2rem;
+  background: rgba(0, 229, 255, 0.08);
+  border-color: rgba(0, 229, 255, 0.55);
+  color: var(--hook-left);
+  box-shadow: none;
+}
+
+.btn.tutorial-entry-btn:hover {
+  background: rgba(0, 229, 255, 0.18);
+  border-color: var(--hook-left);
+  box-shadow: 0 0 16px rgba(0, 229, 255, 0.25);
+}
+
+#tutorialNote {
+  margin: 0.45rem 0 0;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.course-practice { margin-top: 0.7rem; }
 
 /* Gauntlet v3: course select */
 #courseSelect {
@@ -1626,6 +1841,92 @@ body.run-mode #runGrades { display: block; }
   box-shadow: 0 0 16px rgba(0, 229, 255, 0.25);
 }
 
+/* Arena match won panel */
+#winResults {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  align-items: center;
+  justify-content: center;
+  padding: 1.25rem;
+  background: radial-gradient(circle at center, rgba(10, 15, 24, 0.66), rgba(4, 7, 12, 0.88));
+}
+
+#winResults.show { display: flex; }
+
+.win-results-card {
+  width: min(480px, 100%);
+  padding: 2rem 2.1rem 1.7rem;
+  text-align: center;
+  background:
+    linear-gradient(rgba(0, 229, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 229, 255, 0.04) 1px, transparent 1px),
+    rgba(11, 17, 27, 0.96);
+  background-size: 28px 28px, 28px 28px, auto;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-top: 3px solid var(--hook-left);
+  border-bottom: 3px solid var(--hook-left);
+  border-radius: 12px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 24px rgba(0, 229, 255, 0.15);
+}
+
+#winResults.show .win-results-card { animation: runCardIn 0.35s ease both; }
+
+.win-results-card h2 {
+  margin: 0;
+  font-size: 1.9rem;
+  font-weight: 900;
+  letter-spacing: 0.09em;
+  color: #ffffff;
+  text-shadow: 0 0 20px rgba(0, 229, 255, 0.3);
+}
+
+#winGradeLine {
+  margin-top: 0.9rem;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--hook-left);
+}
+
+#winStats {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.9rem;
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  color: var(--text-main);
+}
+
+#winStats:empty { display: none; }
+
+#winStats > * {
+  padding: 0.45rem 0.7rem;
+  background: var(--panel-bg-soft);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 6px;
+}
+
+.btn.win-retry-btn {
+  background: rgba(255, 176, 32, 0.1);
+  border-color: rgba(255, 176, 32, 0.6);
+  color: var(--quest);
+  box-shadow: none;
+}
+
+.btn.win-retry-btn:hover {
+  background: rgba(255, 176, 32, 0.2);
+  border-color: var(--quest);
+  box-shadow: 0 0 16px rgba(255, 176, 32, 0.25);
+}
+
+.win-actions .btn { flex: 1 1 100%; }
+
 /* Responsive: stack the bottom HUD, shrink corner panels */
 @media (max-width: 1020px) {
   #hud {
@@ -1699,6 +2000,18 @@ body.run-mode #runGrades { display: block; }
   .run-pill { font-size: 0.6rem; padding: 0.38rem 0.55rem; letter-spacing: 0.08em; }
   #runBest { display: none; }
 
+  #matchHud { width: min(300px, 92vw); }
+  #matchSub { display: none; }
+
+  #tutorialHud { width: min(94vw, 400px); padding: 0.6rem 0.8rem 0.65rem; }
+  #tutorialStepTitle { font-size: 0.92rem; }
+  #tutorialStepText { font-size: 0.74rem; }
+
+  #winResults { padding: 0.8rem; }
+  .win-results-card { padding: 1.5rem 1.2rem 1.3rem; }
+
+  #coachTip { bottom: 7.1rem; font-size: 0.68rem; }
+
   #overlay { padding: 0.8rem; }
   .overlay-card { padding: 1.35rem 1.1rem 1.15rem; }
   .overlay-card h2 { font-size: 1.55rem; }
@@ -1715,6 +2028,8 @@ body.run-mode #runGrades { display: block; }
   .mode-select { grid-template-columns: minmax(0, 1fr); }
   #runResults { padding: 0.8rem; }
   .run-results-card { width: 100%; padding: 1.4rem 1.1rem 1.2rem; }
+  .win-results-card { width: 100%; padding: 1.4rem 1.1rem 1.2rem; }
+  .win-results-card h2 { font-size: 1.55rem; }
   #runResultGrade { font-size: 3.4rem; }
   .run-results-actions { flex-direction: column; }
   .setting-row { grid-template-columns: 108px 1fr 40px; gap: 0.55rem; }
@@ -1878,4 +2193,5 @@ body.touch-ui #controlHint { bottom: 12rem; }
 @media (pointer: coarse) {
   #touchHelp { display: block; }
   .weapon-slot { pointer-events: auto; cursor: pointer; }
+  #coachTip { bottom: 14.3rem; }
 }

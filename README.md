@@ -68,6 +68,17 @@ score, current quest progress, and best arena score. Sensitivity/FOV/Easy-contro
 choices persist across visits (`scraplineSettings.v1`); arena best score persists
 under `scraplineArenaBest.v1`.
 
+### Training & winning the match
+
+First time? Hit **TRAINING** on the overlay for a live 9-step arena tutorial
+(move, grapple, swing-boost, dual hook, shoot, pickup, slide, wall-kick,
+contracts) with a guiding beacon and arrow — bots can't attack during the
+early steps. The whole arena mode has a goal now: **clear all 8 contracts**
+(top-right tracker + match bar) to win the match screen with your time,
+score, kills, and reboots; then Freeplay or run it back.
+
+### Gauntlet Practice
+
 ### Enemy units (all robots, 3-unit roster)
 
 - **Juggernaut** — huge, 230 hull, slow shotgun volleys. Spawns at (12, −12).
@@ -129,6 +140,11 @@ the sentry down**. Per-course bests, grades, and splits persist under
 `scraplineGauntletV3.v1` (a legacy v1 best, if you have one, shows as OLD COURSE
 BEST). The results card shows splits per ring, targets, grade with the gap to the
 next, and your 3-course total grade. Speed also kicks your FOV out in run mode.
+
+Turn on **Practice** (overlay) to learn a course with no clock: the timer
+never starts, finishes don't save bests, coach tips call out each section,
+and the sentry telegraphs slower and shoots softer. First-ever timed runs
+get the same per-ring tips. Turn Practice off to chase grades.
 
 ### HUD
 
