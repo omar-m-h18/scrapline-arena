@@ -150,6 +150,17 @@ never starts, finishes don't save bests, coach tips call out each section,
 and the sentry telegraphs slower and shoots softer. First-ever timed runs
 get the same per-ring tips. Turn Practice off to chase grades.
 
+### Accessibility & controls
+
+Rebind movement/jump/slide/fire/grapple/prev-weapon keys in the overlay's
+**Keys** section (physical key codes — works on AZERTY; arrows always work;
+E/Shift also fire, Ctrl also slides). Scale the whole HUD 50–200% in
+settings. **Reduced motion** kills FOV kick and softens recoil/shake;
+screen shake can be toggled separately. Gamepad: left stick move, right
+stick look, RT hold to fire, LT/RB grapples, A jump (hold to bhop), X slide,
+Y next weapon, Start pauses. Touch gets a floating stick (appears where you
+touch in the lower-left) plus a weapon-swap button.
+
 ### HUD
 
 Minimap (units, pads, pickups, your heading), quest tracker, killfeed, hitmarker,

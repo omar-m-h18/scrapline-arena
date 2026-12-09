@@ -38,6 +38,17 @@
   var qualityStatusEl = document.getElementById('qualityStatus');
   var difficultySelectEl = document.getElementById('difficultySelect');
   var fovKickToggleEl = document.getElementById('fovKickToggle');
+  var hudScaleRangeEl = document.getElementById('hudScaleRange');
+  var hudScaleValEl = document.getElementById('hudScaleVal');
+  var reducedMotionToggleEl = document.getElementById('reducedMotionToggle');
+  var shakeToggleEl = document.getElementById('shakeToggle');
+  var resetKeysBtnEl = document.getElementById('resetKeysBtn');
+  var arenaRootEl = null;
+  try {
+    arenaRootEl = (canvas && canvas.closest) ? canvas.closest('.arena') : null;
+    if (!arenaRootEl) arenaRootEl = document.getElementsByClassName('arena')[0] || null;
+  } catch (eArenaRoot) { arenaRootEl = null; }
+  if (!arenaRootEl) arenaRootEl = document.getElementById('ui');
   var easyControlsToggleEl = document.getElementById('easyControlsToggle');
   var controlHintEl = document.getElementById('controlHint');
   var touchControlsEl = document.getElementById('touchControls');
@@ -638,6 +649,14 @@
   };
   var matchProfile = { target: 200, down: 30 };
   var fovKickReduce = false;
+  var reducedMotion = false;
+  var shakeEnabled = true;
+  var shakeTrauma = 0;
+  var actionsDown = {};
+  var jumpHeldPad = false;
+  var padSlideHeld = false;
+  var padMoveMag = 0;
+  var capturingAction = null;
 
   function lockMatchProfile() {
     var prof = MATCH_PROFILES[difficultyPref] || MATCH_PROFILES.normal;
@@ -822,6 +841,7 @@
   function incrementStat() {}
 
   function damagePlayer(dmg, sourceLabel) {
+    addTrauma(0.3);
     playerHealth -= dmg;
     lastDamageAt = simNow;
     vignetteAmt = Math.min(0.85, vignetteAmt + Math.min(0.45, dmg * 0.02 + 0.12));
@@ -955,7 +975,7 @@
   // Weapon Pickups
   var pickups = [];
   var PICKUP_DEFS = [
-    { type: 'shotgun', x: -12, y: 5.1, z: 0, color: 0xf97316 },
+    { type: 'shotgun', x: -12, y: 5.1, z: 0, color: 0xb45309 },
     { type: 'railgun', x: 0, y: 7.2, z: 0, color: 0x22d3ee },
     { type: 'rpg', x: 12, y: 5.1, z: 0, color: 0xef4444 },
     { type: 'pulse', x: 0, y: 2.0, z: 11, color: 0xfacc15 }
@@ -1120,7 +1140,7 @@
 
   // --- Robot unit classes (spawn index -> class). No living creatures. ---
   var BOT_CLASSES = [
-    { name: 'Juggernaut', hp: 180, speedMul: 0.62, range: 9, css: '#f97316', color: 0xf97316, weapon: 'shotgun', boltSpeed: 20, boltDamage: 4, pellets: 3, burst: 1, burstInterval: 0.1, burstPause: 2.6, spread: 0.12, lead: 0.55, strafe: 2.6, scale: 1.3, grappleMin: 7, grappleMax: 12 },
+    { name: 'Juggernaut', hp: 180, speedMul: 0.62, range: 9, css: '#e2e8f0', color: 0xd7dde6, weapon: 'shotgun', boltSpeed: 20, boltDamage: 4, pellets: 3, burst: 1, burstInterval: 0.1, burstPause: 2.6, spread: 0.12, lead: 0.55, strafe: 2.6, scale: 1.3, grappleMin: 7, grappleMax: 12 },
     { name: 'Sniper', hp: 90, speedMul: 0.85, range: 23, css: '#a855f7', color: 0xa855f7, weapon: 'railgun', boltSpeed: 60, boltDamage: 18, burst: 1, burstInterval: 0.1, burstPause: 4.2, spread: 0, lead: 0.45, strafe: 3.2, scale: 1.0, grappleMin: 6, grappleMax: 11, postShotCd: 4.2, telegraph: 0.85 },
     { name: 'Assault', hp: 120, speedMul: 1.0, range: 12, css: '#facc15', color: 0xfacc15, weapon: 'pulse', boltSpeed: 23, boltDamage: 4, burst: 3, burstInterval: 0.15, burstPause: 1.7, spread: 0.05, lead: 0.60, strafe: 4.6, scale: 1.05, grappleMin: 5, grappleMax: 9 }
   ];
@@ -1219,13 +1239,20 @@
     var podLightL = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.1, 0.52), accentMat);
     podLightL.position.set(0, 0.22, 0);
     podL.add(podLightL);
+    if (cls.name === 'Juggernaut') {
+      var podR = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.4, 0.5), armorMat);
+      podR.position.set(1.24, 0, 0);
+      podR.castShadow = true;
+      podL.add(podR);
+    }
 
     // Part 3: right cannon arm, barrel matched to class weapon color, pointing +Z (forward)
     var cannonArm = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.34, 0.55), darkMat);
     cannonArm.position.set(0.62, 0.18, 0.08);
-    var barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.62, 10), cannonMat);
+    var isJuggernautCls = (cls.name === 'Juggernaut');
+    var barrel = new THREE.Mesh(new THREE.CylinderGeometry(isJuggernautCls ? 0.15 : 0.09, isJuggernautCls ? 0.18 : 0.11, isJuggernautCls ? 0.44 : 0.62, 10), cannonMat);
     barrel.rotation.x = Math.PI / 2;
-    barrel.position.set(0, 0.02, 0.5);
+    barrel.position.set(0, 0.02, isJuggernautCls ? 0.38 : 0.5);
     cannonArm.add(barrel);
     var muzzleGlow = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), accentMat);
     muzzleGlow.position.set(0, 0.02, 0.82);
@@ -1788,6 +1815,9 @@
     touchFiring = false;
     spaceHeld = false;
     isSliding = false;
+    actionsDown = {};
+    jumpHeldPad = false;
+    padSlideHeld = false;
   }
 
   function enterLockFallback(reason) {
@@ -1994,27 +2024,66 @@
         sens: sensRangeEl ? parseFloat(sensRangeEl.value) : null,
         fov: fovRangeEl ? parseFloat(fovRangeEl.value) : null,
         easy: easyControlsToggleEl ? !!easyControlsToggleEl.checked : null,
-        fovKick: fovKickReduce
+        fovKick: fovKickReduce,
+        hudScale: hudScaleRangeEl ? parseFloat(hudScaleRangeEl.value) : null,
+        reducedMotion: reducedMotion,
+        shake: shakeEnabled
       }));
     } catch (eSetSave) { /* cosmetic */ }
   }
 
   function loadSettingsPref() {
+    var parsedSet = {};
     try {
       var rawSet = window.localStorage ? window.localStorage.getItem('scraplineSettings.v1') : null;
-      if (!rawSet) return;
-      var parsedSet = JSON.parse(rawSet);
-      if (!parsedSet) return;
-      if (sensRangeEl && typeof parsedSet.sens === 'number') sensRangeEl.value = String(parsedSet.sens);
-      if (fovRangeEl && typeof parsedSet.fov === 'number') fovRangeEl.value = String(parsedSet.fov);
-      if (easyControlsToggleEl && typeof parsedSet.easy === 'boolean') easyControlsToggleEl.checked = parsedSet.easy;
-      if (typeof parsedSet.fovKick === 'boolean') {
-        fovKickReduce = parsedSet.fovKick;
-        if (fovKickToggleEl) fovKickToggleEl.checked = fovKickReduce;
-      } else if (fovKickToggleEl) {
-        fovKickReduce = !!fovKickToggleEl.checked;
+      if (rawSet) parsedSet = JSON.parse(rawSet) || {};
+    } catch (eSetLoad) { parsedSet = {}; }
+    if (sensRangeEl && typeof parsedSet.sens === 'number') sensRangeEl.value = String(parsedSet.sens);
+    if (fovRangeEl && typeof parsedSet.fov === 'number') fovRangeEl.value = String(parsedSet.fov);
+    if (easyControlsToggleEl && typeof parsedSet.easy === 'boolean') easyControlsToggleEl.checked = parsedSet.easy;
+    if (typeof parsedSet.fovKick === 'boolean') {
+      fovKickReduce = parsedSet.fovKick;
+      if (fovKickToggleEl) fovKickToggleEl.checked = fovKickReduce;
+    } else if (fovKickToggleEl) {
+      fovKickReduce = !!fovKickToggleEl.checked;
+    }
+    if (hudScaleRangeEl && typeof parsedSet.hudScale === 'number') {
+      hudScaleRangeEl.value = String(parsedSet.hudScale);
+    }
+    applyHudScale(hudScaleRangeEl ? (parseFloat(hudScaleRangeEl.value) || 100) : 100);
+    if (typeof parsedSet.reducedMotion === 'boolean') {
+      reducedMotion = parsedSet.reducedMotion;
+    } else {
+      try { reducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (eRmMq) { reducedMotion = false; }
+    }
+    if (reducedMotionToggleEl) reducedMotionToggleEl.checked = reducedMotion;
+    applyReducedMotionClass();
+    if (typeof parsedSet.shake === 'boolean') {
+      shakeEnabled = parsedSet.shake;
+      if (shakeToggleEl) shakeToggleEl.checked = shakeEnabled;
+    } else if (shakeToggleEl) {
+      shakeEnabled = !!shakeToggleEl.checked;
+    }
+  }
+
+  function applyHudScale(v) {
+    var pct = Math.max(50, Math.min(200, v || 100));
+    if (arenaRootEl) arenaRootEl.style.fontSize = (16 * pct / 100) + 'px';
+    setText(hudScaleValEl, Math.round(pct) + '%');
+  }
+
+  function applyReducedMotionClass() {
+    try {
+      if (document.body && document.body.classList) {
+        document.body.classList.toggle('reduced-motion', reducedMotion);
       }
-    } catch (eSetLoad) { /* cosmetic */ }
+    } catch (eRmBody) {}
+    if (reducedMotion) shakeTrauma = 0;
+  }
+
+  function addTrauma(x) {
+    if (!shakeEnabled || reducedMotion) return;
+    shakeTrauma = Math.min(1, shakeTrauma + x);
   }
 
   function applySettingsFromDOM() {
@@ -2051,6 +2120,26 @@
       persistSettings();
     });
   }
+  if (hudScaleRangeEl) {
+    hudScaleRangeEl.addEventListener('input', function () {
+      applyHudScale(parseFloat(hudScaleRangeEl.value) || 100);
+      persistSettings();
+    });
+  }
+  if (reducedMotionToggleEl) {
+    reducedMotionToggleEl.addEventListener('change', function () {
+      reducedMotion = !!reducedMotionToggleEl.checked;
+      applyReducedMotionClass();
+      persistSettings();
+    });
+  }
+  if (shakeToggleEl) {
+    shakeToggleEl.addEventListener('change', function () {
+      shakeEnabled = !!shakeToggleEl.checked;
+      if (!shakeEnabled) shakeTrauma = 0;
+      persistSettings();
+    });
+  }
   if (sensRangeEl) sensRangeEl.addEventListener('input', applySettingsFromDOM);
   if (fovRangeEl) fovRangeEl.addEventListener('input', applySettingsFromDOM);
   if (qualityToggleEl) qualityToggleEl.addEventListener('change', applySettingsFromDOM);
@@ -2060,6 +2149,135 @@
       try { updateCrosshairRange(); } catch (eEasy) {}
     });
   }
+
+  // --- Remappable keys (physical e.code, AZERTY-safe) ---
+  var DEFAULT_BINDS = { forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', jump: 'Space', slide: 'KeyC', fire: 'KeyF', grappleL: '', grappleR: '', prevWeapon: 'KeyQ' };
+  var binds = {};
+  for (var dbk in DEFAULT_BINDS) binds[dbk] = DEFAULT_BINDS[dbk];
+  try {
+    var rawBinds = window.localStorage ? window.localStorage.getItem('scraplineKeys.v1') : null;
+    if (rawBinds) {
+      var parsedBinds = JSON.parse(rawBinds);
+      for (var pbk in DEFAULT_BINDS) {
+        if (parsedBinds && typeof parsedBinds[pbk] === 'string') binds[pbk] = parsedBinds[pbk];
+      }
+    }
+  } catch (eBindsLoad) { /* defaults */ }
+  var bindCodeToAction = {};
+  function buildBindMap() {
+    bindCodeToAction = {};
+    for (var bmk in binds) {
+      if (binds[bmk]) bindCodeToAction[binds[bmk]] = bmk;
+    }
+  }
+  buildBindMap();
+  function actionForCode(code) {
+    if (!code) return null;
+    if (code === 'ArrowUp') return 'forward';
+    if (code === 'ArrowDown') return 'back';
+    if (code === 'ArrowLeft') return 'left';
+    if (code === 'ArrowRight') return 'right';
+    if (bindCodeToAction[code]) return bindCodeToAction[code];
+    if (code === 'ControlLeft' || code === 'ControlRight') return 'slide';
+    if (code === 'KeyE' || code === 'ShiftLeft' || code === 'ShiftRight') return 'fire';
+    return null;
+  }
+  function codeToLabel(code) {
+    if (!code) return '—';
+    if (code === 'Space') return 'SPACE';
+    if (code === 'ArrowUp') return '↑';
+    if (code === 'ArrowDown') return '↓';
+    if (code === 'ArrowLeft') return '←';
+    if (code === 'ArrowRight') return '→';
+    return code.replace(/^Key/, '').replace(/^Digit/, '');
+  }
+  function persistBinds() {
+    try {
+      if (window.localStorage) window.localStorage.setItem('scraplineKeys.v1', JSON.stringify(binds));
+    } catch (eBindsSave) { /* cosmetic */ }
+  }
+  function refreshBindLabels() {
+    try {
+      var bindBtns = document.querySelectorAll('.bind-btn');
+      for (var bbi = 0; bbi < bindBtns.length; bbi++) {
+        var bbBtn = bindBtns[bbi];
+        var bbAction = bbBtn.getAttribute ? bbBtn.getAttribute('data-action') : null;
+        if (!bbAction) continue;
+        var keySpan = bbBtn.querySelector ? bbBtn.querySelector('.bind-key') : null;
+        var labelTxt = codeToLabel(binds[bbAction] || '');
+        if (keySpan) keySpan.textContent = labelTxt;
+        else if (capturingAction !== bbAction) bbBtn.textContent = labelTxt;
+        if (bbBtn.classList && capturingAction !== bbAction) bbBtn.classList.remove('capturing');
+      }
+    } catch (eBindLabels) { /* cosmetic */ }
+  }
+  function endCapture(restoreLabel) {
+    var wasAction = capturingAction;
+    capturingAction = null;
+    if (restoreLabel) refreshBindLabels();
+    try {
+      var allBindBtns = document.querySelectorAll('.bind-btn');
+      for (var ebi2 = 0; ebi2 < allBindBtns.length; ebi2++) {
+        if (allBindBtns[ebi2].classList) allBindBtns[ebi2].classList.remove('capturing');
+      }
+    } catch (eEndCap) {}
+    return wasAction;
+  }
+  document.addEventListener('keydown', function (e) {
+    if (!capturingAction) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.repeat) return;
+    if (e.code === 'Escape') {
+      endCapture(true);
+      return;
+    }
+    if (!e.code) return;
+    var capAction = capturingAction;
+    var swappedNote = '';
+    for (var swk in binds) {
+      if (swk !== capAction && binds[swk] === e.code) {
+        binds[swk] = '';
+        swappedNote = ' (swapped with ' + swk + ')';
+      }
+    }
+    binds[capAction] = e.code;
+    buildBindMap();
+    persistBinds();
+    endCapture(false);
+    refreshBindLabels();
+    var modWarn = /^(Shift|Control|Alt|Meta)/.test(e.code) ? ' — modifier bound, may conflict' : '';
+    setStatus('Bound ' + capAction + ' → ' + codeToLabel(e.code) + swappedNote + modWarn);
+  }, true);
+  try {
+    var bindBtnNodes = document.querySelectorAll('.bind-btn');
+    for (var bbn = 0; bbn < bindBtnNodes.length; bbn++) {
+      (function (bbNode) {
+        bbNode.addEventListener('click', function () {
+          capturingAction = bbNode.getAttribute('data-action');
+          if (bbNode.classList) bbNode.classList.add('capturing');
+          var keySpan2 = bbNode.querySelector ? bbNode.querySelector('.bind-key') : null;
+          if (keySpan2) keySpan2.textContent = 'press key…';
+          else bbNode.textContent = 'press key…';
+          setStatus('Press a key for ' + capturingAction + ' (Esc cancels)');
+        });
+      })(bindBtnNodes[bbn]);
+    }
+  } catch (eBindBtnBind) { /* cosmetic */ }
+  if (resetKeysBtnEl) {
+    resetKeysBtnEl.addEventListener('click', function () {
+      binds = {};
+      for (var rk in DEFAULT_BINDS) binds[rk] = DEFAULT_BINDS[rk];
+      try {
+        if (window.localStorage) window.localStorage.removeItem('scraplineKeys.v1');
+      } catch (eKeysReset) {}
+      buildBindMap();
+      endCapture(false);
+      refreshBindLabels();
+      setStatus('Keys reset to defaults');
+    });
+  }
+  refreshBindLabels();
 
   // Raycast helper
   var raycaster = new THREE.Raycaster();
@@ -2409,13 +2627,16 @@
   }
 
   document.addEventListener('keydown', function (e) {
+    if (capturingAction) return;
     if (typeof e.key !== 'string' && !e.code) return;
     var k = codeToKey(e);
+    var actDown = actionForCode(e.code);
+    if (actDown) actionsDown[actDown] = true;
     if (k === ' ' || k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright') {
       e.preventDefault();
     }
     keys[k] = true;
-    if (k === ' ') {
+    if (actDown === 'jump') {
       spaceHeld = true;
       if (!e.repeat) {
         spacePressedEdge = true;
@@ -2437,19 +2658,23 @@
 
     if (paused) return;
 
-    if (k === 'w' || k === 'a' || k === 's' || k === 'd' || k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright') {
+    if (actDown === 'forward' || actDown === 'back' || actDown === 'left' || actDown === 'right') {
       markPlayerActed();
       if (gameMode === 'run' && !runStarted) startRunTimer();
     }
 
-    if (k === ' ') {
+    if (actDown === 'jump') {
       doJumpOrBoost();
     } else if (k === 'r') {
       releaseAllHooks();
-    } else if (k === 'f' || k === 'e' || k === 'shift') {
+    } else if (actDown === 'fire') {
       heldFiring = true;
       fireWeapon();
-    } else if (k === 'q') {
+    } else if (actDown === 'grappleL') {
+      if (!e.repeat) smartClick(0, false);
+    } else if (actDown === 'grappleR') {
+      if (!e.repeat) shootHook(1);
+    } else if (actDown === 'prevWeapon') {
       if (prevWeapon && ownedWeapons[prevWeapon] && prevWeapon !== currentWeapon) {
         if (!WEAPONS[prevWeapon].infinite && ammoStore[prevWeapon] <= 0) {
           setStatus(WEAPONS[prevWeapon].name + ' empty - previous weapon skipped');
@@ -2474,11 +2699,16 @@
   document.addEventListener('keyup', function (e) {
     if (typeof e.key !== 'string' && !e.code) return;
     var k = codeToKey(e);
+    var actUp = actionForCode(e.code);
     keys[k] = false;
-    if (k === ' ') spaceHeld = false;
-    if (k === 'f' || k === 'e' || k === 'shift') {
-      if (!keys['f'] && !keys['e'] && !keys['shift']) heldFiring = false;
+    if (actUp) actionsDown[actUp] = false;
+    if (actUp === 'jump') spaceHeld = !!actionsDown.jump;
+    if (actUp === 'fire' && !actionsDown.fire) heldFiring = false;
+    if (actUp === 'grappleL') {
+      mouseFiring = false;
+      releaseHook(0);
     }
+    if (actUp === 'grappleR') releaseHook(1);
   });
 
   document.addEventListener('wheel', function (e) {
@@ -2486,6 +2716,79 @@
     if (e.deltaY > 0) { cycleWeapon(1); }
     else if (e.deltaY < 0) { cycleWeapon(-1); }
   }, { passive: true });
+
+  // --- Gamepad (guarded; zero-cost when absent) ---
+  var padPrevButtons = [];
+  var padIndex = null;
+  var padAnnounced = false;
+  window.addEventListener('gamepadconnected', function (e) {
+    if (e && e.gamepad) padIndex = e.gamepad.index;
+    if (!padAnnounced) {
+      padAnnounced = true;
+      setStatus('Gamepad connected — RT fire · LB/RB grapple · A jump');
+    }
+  });
+  function padDeadzone(v) {
+    var av = Math.abs(v);
+    if (av < 0.18) return 0;
+    return v;
+  }
+  function pollGamepad(dt) {
+    padMoveMag = 0;
+    pollGamepad._mx = 0;
+    pollGamepad._my = 0;
+    if (capturingAction || !window.navigator || !window.navigator.getGamepads) return;
+    var gp = null;
+    try {
+      var pads = window.navigator.getGamepads();
+      if (padIndex !== null && pads[padIndex]) gp = pads[padIndex];
+      else {
+        for (var gpi = 0; gpi < pads.length; gpi++) {
+          if (pads[gpi]) { gp = pads[gpi]; padIndex = gpi; break; }
+        }
+      }
+    } catch (ePadPoll) { return; }
+    if (!gp || !gp.axes || !gp.buttons) return;
+    var axMove = padDeadzone(gp.axes[0] || 0);
+    var ayMove = padDeadzone(gp.axes[1] || 0);
+    padMoveMag = Math.sqrt(axMove * axMove + ayMove * ayMove);
+    if (padMoveMag > 0.25) {
+      markPlayerActed();
+      if (gameMode === 'run' && !runStarted) startRunTimer();
+    }
+    var sensMultPad = LOOK_SENS_BASE ? (lookSens / LOOK_SENS_BASE) : 1;
+    var axLook = padDeadzone(gp.axes[2] || 0);
+    var ayLook = padDeadzone(gp.axes[3] || 0);
+    if (axLook !== 0 || ayLook !== 0) {
+      yaw -= axLook * 2.6 * dt * sensMultPad;
+      pitch -= ayLook * 2.2 * dt * sensMultPad;
+      pitch = Math.max(-Math.PI * 0.48, Math.min(Math.PI * 0.48, pitch));
+    }
+    function padBtn(i) { return !!(gp.buttons[i] && gp.buttons[i].pressed); }
+    function padEdge(i) { return padBtn(i) && !padPrevButtons[i]; }
+    function padReleased(i) { return !padBtn(i) && !!padPrevButtons[i]; }
+    if (padBtn(7)) heldFiring = true;
+    else if (padPrevButtons[7]) heldFiring = false;
+    if (padEdge(6)) smartClick(0, false);
+    if (padReleased(6)) { mouseFiring = false; releaseHook(0); }
+    if (padEdge(5)) shootHook(1);
+    if (padReleased(5)) releaseHook(1);
+    jumpHeldPad = padBtn(0);
+    if (padEdge(0)) doJumpOrBoost();
+    padSlideHeld = padBtn(2);
+    if (padEdge(3)) cycleWeapon(1);
+    if (padEdge(9)) {
+      try { if (document.exitPointerLock) document.exitPointerLock(); } catch (ePadPause) {}
+      if (overlayEl) overlayEl.classList.remove('hidden');
+    }
+    for (var pbi2 = 0; pbi2 < gp.buttons.length; pbi2++) {
+      padPrevButtons[pbi2] = padBtn(pbi2);
+    }
+    pollGamepad._mx = axMove;
+    pollGamepad._my = ayMove;
+  }
+  pollGamepad._mx = 0;
+  pollGamepad._my = 0;
 
   // --- Touch controls (guarded; desktop unaffected) ---
   document.addEventListener('touchstart', function () {
@@ -2495,19 +2798,23 @@
   }, { passive: true });
 
   var stickPointerId = null;
+  var stickOriginX = 0;
+  var stickOriginY = 0;
+  function stickClampOrigin(cx, cy) {
+    var vw = window.innerWidth || 1280;
+    var vh = window.innerHeight || 800;
+    var ox = Math.max(50, Math.min(cx, vw * 0.55));
+    var oy = Math.max(vh * 0.3, Math.min(cy, vh - 50));
+    return { x: ox, y: oy };
+  }
   function stickHandle(e) {
     if (!touchStickEl) return;
-    var rect = touchStickEl.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    var cx = rect.left + rect.width * 0.5;
-    var cy = rect.top + rect.height * 0.5;
-    var dx = e.clientX - cx;
-    var dy = e.clientY - cy;
-    var r = Math.max(10, rect.width * 0.5 - 10);
-    var len = Math.sqrt(dx * dx + dy * dy);
-    if (len > r) { dx = dx / len * r; dy = dy / len * r; }
-    touchMoveX = dx / r;
-    touchMoveY = dy / r;
+    var dx = (e.clientX || 0) - stickOriginX;
+    var dy = (e.clientY || 0) - stickOriginY;
+    var lenS = Math.sqrt(dx * dx + dy * dy);
+    if (lenS > 42) { dx = dx / lenS * 42; dy = dy / lenS * 42; }
+    touchMoveX = dx / 42;
+    touchMoveY = dy / 42;
     if (touchStickKnobEl) {
       touchStickKnobEl.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
     }
@@ -2517,21 +2824,34 @@
     touchMoveX = 0;
     touchMoveY = 0;
     if (touchStickKnobEl) touchStickKnobEl.style.transform = '';
+    if (touchStickEl) {
+      touchStickEl.style.left = '';
+      touchStickEl.style.top = '';
+      touchStickEl.style.right = '';
+      touchStickEl.style.bottom = '';
+    }
   }
   if (touchStickEl) {
     touchStickEl.addEventListener('pointerdown', function (e) {
       stickPointerId = e.pointerId;
+      var org = stickClampOrigin(e.clientX || 0, e.clientY || 0);
+      stickOriginX = org.x;
+      stickOriginY = org.y;
+      touchStickEl.style.left = (org.x - 55) + 'px';
+      touchStickEl.style.top = (org.y - 55) + 'px';
+      touchStickEl.style.right = 'auto';
+      touchStickEl.style.bottom = 'auto';
       try { touchStickEl.setPointerCapture(e.pointerId); } catch (eCap) {}
       stickHandle(e);
       e.preventDefault();
     });
-    touchStickEl.addEventListener('pointermove', function (e) {
+    window.addEventListener('pointermove', function (e) {
       if (e.pointerId === stickPointerId) stickHandle(e);
     });
-    touchStickEl.addEventListener('pointerup', function (e) {
+    window.addEventListener('pointerup', function (e) {
       if (e.pointerId === stickPointerId) stickRelease();
     });
-    touchStickEl.addEventListener('pointercancel', function (e) {
+    window.addEventListener('pointercancel', function (e) {
       if (e.pointerId === stickPointerId) stickRelease();
     });
   }
@@ -2589,6 +2909,9 @@
             doJumpOrBoost();
           } else if (kind === 'slide') {
             touchSlideHeld = true;
+          } else if (kind === 'weapon') {
+            cycleWeapon(1);
+            try { if (window.navigator && window.navigator.vibrate) window.navigator.vibrate(15); } catch (eVib) {}
           }
         }, { passive: false });
         btn.addEventListener('touchend', function (e) {
@@ -2766,6 +3089,7 @@
 
     // Rocket-jump knockback for player (self-hit also costs hull in arena)
     var pDist = playerPos.distanceTo(pos);
+    if (pDist < 8) addTrauma((1 - pDist / 8) * 0.5);
     if (pDist < w.splashRadius && hasLOS(pos, playerPos)) {
       var pFalloff = 1 - pDist / w.splashRadius;
       var pDir = new THREE.Vector3().subVectors(playerPos, pos);
@@ -2774,6 +3098,7 @@
       velocity.addScaledVector(pDir, 18 * pFalloff);
       if (pFalloff > 0.15) {
         incrementStat('rocketJumps', 1);
+        addTrauma(0.25);
         if (gameMode !== 'run') damagePlayer(Math.round(18 * pFalloff), 'OWN RPG');
       }
     }
@@ -4354,7 +4679,7 @@
     // Touch slide button / stick held off-center starts the timer (sustained ~0.25s)
     if (!runStarted && !runFinished) {
       var touchMag2 = touchMoveX * touchMoveX + touchMoveY * touchMoveY;
-      if (touchMag2 > 0.04 || touchSlideHeld) {
+      if (touchMag2 > 0.04 || touchSlideHeld || padMoveMag > 0.2) {
         touchMoveTimerRun += dt;
         if (touchMoveTimerRun >= 0.25) startRunTimer();
       } else {
@@ -4363,7 +4688,7 @@
     }
     // Run-mode FOV kick with horizontal speed: settingsFov + min(14, hSpeed*0.55), lerp 6/s
     var hSpdNow = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
-    var targetFov = settingsFov + Math.max(0, Math.min(14, hSpdNow * 0.55)) * (fovKickReduce ? 0.35 : 1);
+    var targetFov = settingsFov + Math.max(0, Math.min(14, hSpdNow * 0.55)) * (reducedMotion ? 0 : (fovKickReduce ? 0.35 : 1));
     if (Math.abs(camera.fov - targetFov) > 0.05) {
       camera.fov += (targetFov - camera.fov) * Math.min(1, 6 * dt);
       camera.updateProjectionMatrix();
@@ -4580,6 +4905,8 @@
     }
 
     simNow += dt;
+    if (shakeTrauma > 0) shakeTrauma = Math.max(0, shakeTrauma - dt * 1.2);
+    pollGamepad(dt);
 
     // Weapon timers
     if (fireCooldown > 0) fireCooldown = Math.max(0, fireCooldown - dt);
@@ -4623,8 +4950,8 @@
 
     // Arrow-key look when unlocked (harmless fallback, drag-look is primary unlocked mode)
     if (!isPointerLocked) {
-      if (keys.arrowleft) yaw += 1.8 * dt;
-      if (keys.arrowright) yaw -= 1.8 * dt;
+      if (actionsDown.left) yaw += 1.8 * dt;
+      if (actionsDown.right) yaw -= 1.8 * dt;
     }
 
     // Player movement input
@@ -4635,14 +4962,18 @@
 
     var moveX = 0;
     var moveZ = 0;
-    if (keys.w || keys.arrowup) { moveX += fwdX; moveZ += fwdZ; }
-    if (keys.s || keys.arrowdown) { moveX -= fwdX; moveZ -= fwdZ; }
-    if (keys.d) { moveX += rightX; moveZ += rightZ; }
-    if (keys.a) { moveX -= rightX; moveZ -= rightZ; }
+    if (actionsDown.forward) { moveX += fwdX; moveZ += fwdZ; }
+    if (actionsDown.back) { moveX -= fwdX; moveZ -= fwdZ; }
+    if (actionsDown.right) { moveX += rightX; moveZ += rightZ; }
+    if (actionsDown.left) { moveX -= rightX; moveZ -= rightZ; }
     // Touch stick blends in here (up on stick = forward), normalized below with keys
     if (touchMoveX !== 0 || touchMoveY !== 0) {
       moveX += -fwdX * touchMoveY + rightX * touchMoveX;
       moveZ += -fwdZ * touchMoveY + rightZ * touchMoveX;
+    }
+    if (pollGamepad._mx || pollGamepad._my) {
+      moveX += -fwdX * pollGamepad._my + rightX * pollGamepad._mx;
+      moveZ += -fwdZ * pollGamepad._my + rightZ * pollGamepad._mx;
     }
 
     var moveLen = Math.sqrt(moveX * moveX + moveZ * moveZ);
@@ -4660,7 +4991,7 @@
     }
     // Slide: C / Control (or touch slide) while grounded and fast; exempts ground damping, drops accel, lowers camera
     var horizSpeedNow = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
-    var slideKey = keys['c'] || keys['control'] || touchSlideHeld;
+    var slideKey = actionsDown.slide || keys['control'] || touchSlideHeld || padSlideHeld;
     var slideEntrySpeed = (gameMode === 'run') ? 5 : 3;
     if (!isSliding && slideKey && grounded && horizSpeedNow > slideEntrySpeed) {
       isSliding = true;
@@ -4803,7 +5134,7 @@
       bhopChainUntil = simNow + 1.2;
     }
     // Bhop: holding Space re-jumps on landing (keydown path handles the initial jump/boost)
-    if (spaceHeld && grounded && !anyHooked) {
+    if ((spaceHeld || jumpHeldPad) && grounded && !anyHooked) {
       if (gameMode === 'run' && !bhopHintRunShown) {
         bhopHintRunShown = true;
         showToast('Bhop! Holding Space re-jumps on landing');
@@ -4877,10 +5208,17 @@
     camera.rotation.y = yaw;
     camera.rotation.x = pitch;
     camera.rotation.z = 0;
+    if (shakeTrauma > 0 && shakeEnabled && !reducedMotion) {
+      var traumaSq = shakeTrauma * shakeTrauma;
+      camera.rotation.y += Math.sin(now * 0.047) * 0.045 * traumaSq;
+      camera.rotation.x += Math.sin(now * 0.039 + 1.7) * 0.045 * traumaSq;
+      camera.rotation.z += Math.sin(now * 0.053) * 0.03 * traumaSq;
+    }
     camera.updateMatrixWorld();
 
     if (vmRecoil > 0) vmRecoil = Math.max(0, vmRecoil - dt * 0.9);
-    viewModelGroup.position.set(0.32, -0.26 + vmRecoil * 0.25, -0.52 + vmRecoil);
+    var recoilScaleNow = reducedMotion ? 0.3 : 1;
+    viewModelGroup.position.set(0.32, -0.26 + vmRecoil * recoilScaleNow * 0.25, -0.52 + vmRecoil * recoilScaleNow);
 
     updateHookVisual(hooks[0], -1);
     updateHookVisual(hooks[1], 1);

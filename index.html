@@ -163,6 +163,7 @@
           <button class="touch-btn" data-touch="fire">FIRE</button>
           <button class="touch-btn" data-touch="jump">JUMP</button>
           <button class="touch-btn" data-touch="slide">SLIDE</button>
+          <button class="touch-btn" data-touch="weapon">SWAP</button>
         </div>
       </div>
 
@@ -201,7 +202,7 @@
           </ul>
           <p class="controls-advanced">C slide · hold Space to bhop · Q last weapon · E/Shift hold-fire</p>
           <p class="controls-training">Training: follow the cyan arrow · Skip anytime in the training HUD</p>
-          <div id="touchHelp">Touch — left stick move · drag canvas to look · GRAPPLE smart-clicks · guns auto-equip on pickup · tap a gun slot to equip · SLIDE button: slide on longer runs</div>
+          <div id="touchHelp">Touch — left stick move · drag canvas to look · GRAPPLE smart-clicks · guns auto-equip on pickup · tap a gun slot to equip · SLIDE button: slide on longer runs · SWAP cycles guns · drag anywhere left to move</div>
           <div class="settings-group">
             <label class="setting-check"><input type="checkbox" id="easyControlsToggle" checked> Easy controls — smart click (fires when no grapple in range)</label>
             <label class="setting-check">Graphics quality <select id="qualitySelect"><option value="auto" selected>Auto (recommended)</option><option value="high">High</option><option value="balanced">Balanced</option><option value="low">Low</option></select></label>
@@ -223,6 +224,24 @@
               </div>
               <label class="setting-check"><input type="checkbox" id="qualityToggle" checked> Shadows (Auto quality only)</label>
               <label class="setting-check"><input type="checkbox" id="fovKickToggle"> Reduce speed FOV kick</label>
+              <label class="setting-check">HUD size <input type="range" id="hudScaleRange" min="85" max="140" step="5" value="100"><span id="hudScaleVal">100%</span></label>
+              <label class="setting-check"><input type="checkbox" id="reducedMotionToggle"> Reduce motion (calmer camera &amp; effects)</label>
+              <label class="setting-check"><input type="checkbox" id="shakeToggle" checked> Screen shake</label>
+            </details>
+            <details id="keysDetails">
+              <summary class="settings-heading">Keyboard</summary>
+              <div class="bind-row"><span>Move forward</span><button class="bind-btn" data-action="forward">W</button></div>
+              <div class="bind-row"><span>Move back</span><button class="bind-btn" data-action="back">S</button></div>
+              <div class="bind-row"><span>Strafe left</span><button class="bind-btn" data-action="left">A</button></div>
+              <div class="bind-row"><span>Strafe right</span><button class="bind-btn" data-action="right">D</button></div>
+              <div class="bind-row"><span>Jump</span><button class="bind-btn" data-action="jump">SPACE</button></div>
+              <div class="bind-row"><span>Slide</span><button class="bind-btn" data-action="slide">C</button></div>
+              <div class="bind-row"><span>Fire</span><button class="bind-btn" data-action="fire">F</button></div>
+              <div class="bind-row"><span>Grapple left</span><button class="bind-btn" data-action="grappleL">LMB</button></div>
+              <div class="bind-row"><span>Grapple right</span><button class="bind-btn" data-action="grappleR">RMB</button></div>
+              <div class="bind-row"><span>Previous weapon</span><button class="bind-btn" data-action="prevWeapon">Q</button></div>
+              <button id="resetKeysBtn" class="btn small">Reset keys</button>
+              <p class="settings-note">Click a binding, then press a key. Esc cancels. Mouse buttons keep working; keyboard binds are alternates.</p>
             </details>
           </div>
           <p class="overlay-foot">No pilots. No crews. Just chassis, charge and scrap.</p>
