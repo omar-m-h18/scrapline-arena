@@ -1857,13 +1857,44 @@ body.practice-mode #runTimer { opacity: 0.35; }
 /* Gauntlet v3: course select */
 #courseSelect {
   display: none;
+  position: relative;
   margin-top: 0.8rem;
+  padding-left: 1.5rem;
   text-align: left;
 }
 
 body.run-mode #courseSelect { display: block; }
 
+/* Elevator rail running past the floor rows */
+#courseSelect::before {
+  content: "";
+  position: absolute;
+  left: 0.55rem;
+  top: 2.9rem;
+  bottom: 2.4rem;
+  width: 2px;
+  background: linear-gradient(180deg, rgba(0, 229, 255, 0.55), rgba(0, 229, 255, 0.18));
+}
+
+.building-head strong {
+  display: block;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: var(--quest);
+}
+
+.building-head span {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
 .course-row {
+  position: relative;
   min-height: 52px;
   display: grid;
   grid-template-columns: 2.4rem minmax(0, 1fr) auto auto auto;
@@ -1896,6 +1927,32 @@ body.run-mode #courseSelect { display: block; }
   border-color: rgba(255, 176, 32, 0.85);
   background: rgba(80, 55, 5, 0.4);
   box-shadow: 0 0 16px rgba(255, 176, 32, 0.3);
+}
+
+/* Elevator car marker on the rail for the current-progress floor (JS toggles .current) */
+.course-row.current::before {
+  content: "";
+  position: absolute;
+  left: -1.02rem;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  background: var(--hook-left);
+  box-shadow: 0 0 10px var(--hook-left), 0 0 22px rgba(0, 229, 255, 0.55);
+  transform: rotate(45deg);
+}
+
+.course-row.locked {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.course-row.locked:hover { border-color: rgba(255, 255, 255, 0.14); }
+
+.course-row.locked .course-title::after {
+  content: " · LOCKED";
+  color: var(--text-muted);
 }
 
 .course-num {

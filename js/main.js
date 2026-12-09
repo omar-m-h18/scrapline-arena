@@ -301,9 +301,9 @@
   var HOOK_BOT_TUG = 14;            // Arena tug on attached rival unit (was 18)
   var HOOK_ATTACH_SLACK = 0.92;     // Arena attach restLength ratio (was 0.88)
   var HOOK_MAX_HSPEED = 22;         // Arena soft horizontal speed cap while hooked (m/s)
-  var RUN_HOOK_PULL_ACCEL = 46;     // Gauntlet Run pull accel (byte-identical)
-  var RUN_HOOK_REEL_SPEED = 18;     // Gauntlet Run reel speed (byte-identical)
-  var RUN_HOOK_JUMP_BOOST = 9.5;    // Gauntlet Run hook-jump boost (byte-identical)
+  var RUN_HOOK_PULL_ACCEL = 26;     // Gauntlet Run pull accel (calmer arena tuning adopted, was 46)
+  var RUN_HOOK_REEL_SPEED = 9;      // Gauntlet Run reel speed (calmer arena tuning adopted, was 18)
+  var RUN_HOOK_JUMP_BOOST = 7.2;    // Gauntlet Run hook-jump boost (calmer arena tuning adopted, was 9.5)
   var RUN_HOOK_STRETCH_SPRING = 18; // Gauntlet Run taut-rope stretch spring (byte-identical)
   var RUN_HOOK_ATTACH_SLACK = 0.88; // Gauntlet Run attach restLength ratio (byte-identical)
   var LOOK_SENS_BASE = 0.0024;
@@ -481,7 +481,7 @@
   // Collider meshes for LOS raycasts (built once all blocks exist; excludes bot grapple parts)
   var colliderMeshes = [];
   for (var cli = 0; cli < colliders.length; cli++) {
-    if (colliders[cli].mesh && colliders[cli].mesh.visible) {
+    if (colliders[cli].enabled !== false && colliders[cli].mesh && colliders[cli].mesh.visible) {
       colliderMeshes.push(colliders[cli].mesh);
     }
   }
@@ -508,9 +508,9 @@
   var RUN_RING_COLOR = 0xff2fd6;
   var RUN_COURSES = [
     {
-      name: 'SWING SHIFT', spawn: new THREE.Vector3(0, 1.05, 16), yaw: -1.03, pitch: 0.20,
+      name: 'L1 · ASSEMBLY FLOOR', spawn: new THREE.Vector3(0, 1.05, 16), yaw: -1.03, pitch: 0.20,
       goal: 'Ride the cyan pad, grapple the pink beams, release with SPACE to fly. Shoot orange cores on your line, down the sentry.',
-      grades: { S: 10, A: 15, B: 23 },
+      grades: { S: 13, A: 20, B: 30 }, // x1.3 calmer grapple retune (was 10/15/23)
       rings: [
         { label: 'PAD LAUNCH', pos: new THREE.Vector3(10, 6, 10), padTrigger: true },
         { label: 'BEAM SWING', pos: new THREE.Vector3(0, 11, 0) },
@@ -521,9 +521,9 @@
       sentryPos: [-3, 6.5, -3]
     },
     {
-      name: 'SLIDE LINE', spawn: new THREE.Vector3(-19, 1.05, 12.5), yaw: -1.62, pitch: 0.05,
+      name: 'B1 · DECOMMISSION BAY', spawn: new THREE.Vector3(-19, 1.05, 12.5), yaw: -1.62, pitch: 0.05,
       goal: 'Hold C to slide fast lanes, hop the gaps, ride the pad. Body-height cores — shoot while you slide.',
-      grades: { S: 8.5, A: 13, B: 20 },
+      grades: { S: 11, A: 17, B: 26 }, // x1.3 calmer grapple retune (was 8.5/13/20)
       rings: [
         { label: 'SLIDE START', pos: new THREE.Vector3(-8, 2, 13) },
         { label: 'LOW LINE', pos: new THREE.Vector3(3, 2, 13.5) },
@@ -534,9 +534,9 @@
       sentryPos: [8, 0, 16]
     },
     {
-      name: 'PERCH PROTOCOL', spawn: new THREE.Vector3(20, 1.05, 14), yaw: 0, pitch: 0.15,
-      goal: 'SPACE off walls to kick upward, grapple the pillar, land the perch. Kicks are the fast line, grapples always work.',
-      grades: { S: 12, A: 17, B: 26 },
+      name: 'L2 · GANTRY PERCH', spawn: new THREE.Vector3(20, 1.05, 14), yaw: 0, pitch: 0.15,
+      goal: 'Ride the east wall, SPACE to kick off it, grapple the pillar, land the perch. Shoot orange cores on your line.',
+      grades: { S: 16, A: 22, B: 34 }, // x1.3 calmer grapple retune (was 12/17/26)
       rings: [
         { label: 'EAST WALLRIDE', pos: new THREE.Vector3(20, 5, 4) },
         { label: 'FIN KICK', pos: new THREE.Vector3(17, 8, -8) },
@@ -581,6 +581,111 @@
   );
   eastRideStrip.position.set(23.85, 5, -2);
   scene.add(eastRideStrip);
+  // --- Building-stage partition zones (one room per course, toggled by setActiveZone) ---
+  var zoneWallMat = new THREE.MeshStandardMaterial({ color: 0x1c2536, roughness: 0.7, metalness: 0.3 });
+  var zoneTrimMat = new THREE.MeshStandardMaterial({ color: 0x111827, emissive: 0xf59e0b, emissiveIntensity: 1.0, roughness: 0.4 });
+  var zonePylonMat = new THREE.MeshStandardMaterial({ color: 0x1a0b16, emissive: 0xff2fd6, emissiveIntensity: 1.2, roughness: 0.4 });
+  function buildCourseZone(course) {
+    var minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    function expandPt(px, pz) {
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (pz < minZ) minZ = pz;
+      if (pz > maxZ) maxZ = pz;
+    }
+    expandPt(course.spawn.x, course.spawn.z);
+    var zi;
+    for (zi = 0; zi < course.rings.length; zi++) expandPt(course.rings[zi].pos.x, course.rings[zi].pos.z);
+    for (zi = 0; zi < course.corePositions.length; zi++) expandPt(course.corePositions[zi][0], course.corePositions[zi][2]);
+    expandPt(course.sentryPos[0], course.sentryPos[2]);
+    minX = Math.max(-23, minX - 3.5);
+    maxX = Math.min(23, maxX + 3.5);
+    minZ = Math.max(-23, minZ - 3.5);
+    maxZ = Math.min(23, maxZ + 3.5);
+    course.zoneRect = { minX: minX, maxX: maxX, minZ: minZ, maxZ: maxZ };
+    course.zoneColliders = [];
+    course.zoneWallMeshes = [];
+    course.zoneGroup = new THREE.Group();
+    course.zoneGroup.visible = false;
+    scene.add(course.zoneGroup);
+    var segs = [
+      { cx: (minX + maxX) * 0.5, cz: maxZ, w: (maxX - minX) + 0.8, d: 0.8 },
+      { cx: (minX + maxX) * 0.5, cz: minZ, w: (maxX - minX) + 0.8, d: 0.8 },
+      { cx: minX, cz: (minZ + maxZ) * 0.5, w: 0.8, d: (maxZ - minZ) },
+      { cx: maxX, cz: (minZ + maxZ) * 0.5, w: 0.8, d: (maxZ - minZ) }
+    ];
+    for (zi = 0; zi < segs.length; zi++) {
+      var seg = segs[zi];
+      var wallMesh = new THREE.Mesh(new THREE.BoxGeometry(seg.w, 12, seg.d), zoneWallMat);
+      wallMesh.position.set(seg.cx, 6, seg.cz);
+      wallMesh.castShadow = true;
+      wallMesh.receiveShadow = true;
+      course.zoneGroup.add(wallMesh);
+      course.zoneWallMeshes.push(wallMesh);
+      var trimMesh = new THREE.Mesh(new THREE.BoxGeometry(seg.w + 0.14, 0.14, seg.d + 0.14), zoneTrimMat);
+      trimMesh.position.set(seg.cx, 12.07, seg.cz);
+      course.zoneGroup.add(trimMesh);
+      var colEntry = {
+        minX: seg.cx - seg.w * 0.5, maxX: seg.cx + seg.w * 0.5,
+        minY: 0, maxY: 12,
+        minZ: seg.cz - seg.d * 0.5, maxZ: seg.cz + seg.d * 0.5,
+        mesh: wallMesh, enabled: false
+      };
+      var extEntry = {
+        minX: seg.cx - seg.w * 0.5, maxX: seg.cx + seg.w * 0.5,
+        minY: 12, maxY: 30,
+        minZ: seg.cz - seg.d * 0.5, maxZ: seg.cz + seg.d * 0.5,
+        mesh: null, enabled: false
+      };
+      colliders.push(colEntry);
+      colliders.push(extEntry);
+      course.zoneColliders.push(colEntry);
+      course.zoneColliders.push(extEntry);
+    }
+    var finalRingPos = course.rings[course.rings.length - 1].pos;
+    for (var pylI = -1; pylI <= 1; pylI += 2) {
+      var pylonMesh = new THREE.Mesh(new THREE.BoxGeometry(0.5, 7, 0.5), zonePylonMat);
+      pylonMesh.position.set(finalRingPos.x + pylI * 3.2, finalRingPos.y, finalRingPos.z);
+      course.zoneGroup.add(pylonMesh);
+    }
+  }
+  for (var zci = 0; zci < RUN_COURSES.length; zci++) {
+    buildCourseZone(RUN_COURSES[zci]);
+  }
+
+  function rebuildLosMeshes() {
+    colliderMeshes = [];
+    for (var rli = 0; rli < colliders.length; rli++) {
+      var rc = colliders[rli];
+      if (rc.enabled !== false && rc.mesh && rc.mesh.visible) {
+        colliderMeshes.push(rc.mesh);
+      }
+    }
+    if (floorMesh) colliderMeshes.push(floorMesh);
+  }
+
+  function setActiveZone(idx) {
+    for (var zai = 0; zai < RUN_COURSES.length; zai++) {
+      var zCourse = RUN_COURSES[zai];
+      var zActive = (zai === idx);
+      if (zCourse.zoneGroup) zCourse.zoneGroup.visible = zActive;
+      if (zCourse.zoneColliders) {
+        for (var zci2 = 0; zci2 < zCourse.zoneColliders.length; zci2++) {
+          zCourse.zoneColliders[zci2].enabled = zActive;
+        }
+      }
+      if (zCourse.zoneWallMeshes) {
+        for (var zmi = 0; zmi < zCourse.zoneWallMeshes.length; zmi++) {
+          var zMesh = zCourse.zoneWallMeshes[zmi];
+          var zPos = grappleTargets.indexOf(zMesh);
+          if (zPos >= 0) grappleTargets.splice(zPos, 1);
+          if (zActive && grappleTargets.indexOf(zMesh) < 0) grappleTargets.push(zMesh);
+        }
+      }
+    }
+    rebuildLosMeshes();
+  }
+
 
   // Slide-lane floor strips along z=13.5 (decals, no colliders)
   var slideStripMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.35, depthWrite: false });
@@ -820,6 +925,45 @@
   var CP_RADIUS = 4.2;
   var CP_FINISH_RADIUS = 5.0;
   var currentCourseIdx = 0;
+  var STAGE_ORDER = [1, 0, 2];
+  var stagesData = { cleared: [] };
+  try {
+    var rawStages = window.localStorage ? window.localStorage.getItem('scraplineStages.v1') : null;
+    if (rawStages) {
+      var parsedStages = JSON.parse(rawStages);
+      if (parsedStages && parsedStages.cleared) {
+        for (var sti = 0; sti < parsedStages.cleared.length; sti++) {
+          var stIdx = parsedStages.cleared[sti];
+          if (typeof stIdx === 'number' && RUN_COURSES[stIdx] && stagesData.cleared.indexOf(stIdx) < 0) {
+            stagesData.cleared.push(stIdx);
+          }
+        }
+      }
+    }
+  } catch (eStagesLoad) { stagesData = { cleared: [] }; }
+
+  function isStageUnlocked(idx) {
+    var posInOrder = STAGE_ORDER.indexOf(idx);
+    if (posInOrder <= 0) return true;
+    return stagesData.cleared.indexOf(STAGE_ORDER[posInOrder - 1]) >= 0;
+  }
+  function progressFloorIdx() {
+    for (var pfi = 0; pfi < STAGE_ORDER.length; pfi++) {
+      var candIdx = STAGE_ORDER[pfi];
+      if (isStageUnlocked(candIdx) && stagesData.cleared.indexOf(candIdx) < 0) return candIdx;
+    }
+    return -1;
+  }
+  function saveStages() {
+    try {
+      if (window.localStorage) window.localStorage.setItem('scraplineStages.v1', JSON.stringify(stagesData));
+    } catch (eStagesSave) { /* cosmetic */ }
+  }
+  function shortStageName(idx) {
+    var nm = RUN_COURSES[idx] ? RUN_COURSES[idx].name : ('COURSE ' + idx);
+    var sepPos = nm.indexOf(' ·');
+    return sepPos > 0 ? nm.substring(0, sepPos) : nm;
+  }
   var GAUNTLET_V3_KEY = 'scraplineGauntletV3.v1';
   var v3Data = { courses: [{ best: null, grade: null, cores: 0, sentry: false, splits: [] }, { best: null, grade: null, cores: 0, sentry: false, splits: [] }, { best: null, grade: null, cores: 0, sentry: false, splits: [] }] };
   try {
@@ -2591,6 +2735,7 @@
     playerScrap = 0;
     unitsScrap = 0;
     lockMatchProfile();
+  refreshCourseLocks();
     ownedWeapons = { pistol: true };
     ammoStore = { pistol: 12, pulse: 30, shotgun: 8, railgun: 5, rpg: 4 };
     prevWeapon = 'pistol';
@@ -3153,12 +3298,12 @@
           var blendX = velocity.x / hsNow * 0.7 + lookXNow * 0.3;
           var blendZ = velocity.z / hsNow * 0.7 + lookZNow * 0.3;
           var blendLen = Math.sqrt(blendX * blendX + blendZ * blendZ) || 1;
-          var flingBoost = Math.min(hsNow * 0.35, 8);
+          var flingBoost = Math.min(hsNow * 0.20, 3.5); // calmer arena tangential factor/cap adopted
           velocity.x += blendX / blendLen * flingBoost;
           velocity.z += blendZ / blendLen * flingBoost;
         }
         releaseAllHooks();
-        velocity.y = Math.max(velocity.y + RUN_HOOK_JUMP_BOOST, 11);
+        velocity.y = Math.max(velocity.y + RUN_HOOK_JUMP_BOOST, RUN_HOOK_JUMP_BOOST);
         grounded = false;
         return;
       }
@@ -3750,6 +3895,7 @@
 
     for (var i = 0; i < colliders.length; i++) {
       var c = colliders[i];
+      if (c.enabled === false) continue;
       var ox = Math.min(pos.x + halfW, c.maxX) - Math.max(pos.x - halfW, c.minX);
       if (ox <= 0) continue;
       var oy = Math.min(pos.y + halfH, c.maxY) - Math.max(pos.y - halfH, c.minY);
@@ -3802,6 +3948,7 @@
   function pointInAnyCollider(p) {
     for (var i = 0; i < colliders.length; i++) {
       var c = colliders[i];
+      if (c.enabled === false) continue;
       if (p.x >= c.minX && p.x <= c.maxX && p.y >= c.minY && p.y <= c.maxY && p.z >= c.minZ && p.z <= c.maxZ) {
         return true;
       }
@@ -5174,7 +5321,18 @@
   }
 
   function setupRun(courseIdx) {
-    if (typeof courseIdx === 'number' && RUN_COURSES[courseIdx]) currentCourseIdx = courseIdx;
+    var hadExplicitCourse = (typeof courseIdx === 'number' && !!RUN_COURSES[courseIdx]);
+    if (hadExplicitCourse) currentCourseIdx = courseIdx;
+    if (!isStageUnlocked(currentCourseIdx)) {
+      if (hadExplicitCourse) {
+        var posLocked2 = STAGE_ORDER.indexOf(currentCourseIdx);
+        var prevName2 = posLocked2 > 0 ? RUN_COURSES[STAGE_ORDER[posLocked2 - 1]].name : 'the previous floor';
+        showToast('FLOOR LOCKED — clear ' + prevName2 + ' first');
+        return;
+      }
+      var progFloor2 = progressFloorIdx();
+      currentCourseIdx = progFloor2 >= 0 ? progFloor2 : STAGE_ORDER[STAGE_ORDER.length - 1];
+    }
     var course = currentCourse();
     gameMode = 'run';
     runStarted = false;
@@ -5242,6 +5400,7 @@
     for (var gvi = 0; gvi < RUN_COURSES.length; gvi++) {
       RUN_COURSES[gvi].group.visible = (gvi === currentCourseIdx);
     }
+    setActiveZone(currentCourseIdx);
     for (var rci2 = 0; rci2 < course.rings.length; rci2++) {
       var rdef2 = course.rings[rci2];
       if (rdef2.ringMat) {
@@ -5309,7 +5468,7 @@
     setText(controlHintEl, practiceMode ? 'Practice: untimed · shoot cores · R restart' : 'Gauntlet: first move starts timer · shoot husk cores · R restart');
     showToast('Ring 1 · ' + course.rings[0].label + ' — follow the pink beacon');
     if (practiceMode) showCoachTip(PRACTICE_TIPS[currentCourseIdx] || PRACTICE_TIPS[0]);
-    setStatus(practiceMode ? 'Practice — timer off. Follow the pink beacon, R restarts, recall is free.' : 'Gauntlet Run — follow the pink ring. Timer starts when you move.');
+    setStatus(practiceMode ? 'Practice — timer off. Follow the pink beacon, R restarts, recall is free.' : ('FLOOR ' + course.name + ' — ' + course.goal));
     updateHUD();
   }
 
@@ -5336,6 +5495,10 @@
         if (rowEl.classList) {
           if (cIdx === currentCourseIdx) rowEl.classList.add('active');
           else rowEl.classList.remove('active');
+          if (isStageUnlocked(cIdx)) rowEl.classList.remove('locked');
+          else rowEl.classList.add('locked');
+          if (cIdx === progressFloorIdx()) rowEl.classList.add('current');
+          else rowEl.classList.remove('current');
         }
         var bestSpan = rowEl.querySelector ? rowEl.querySelector('.course-best') : null;
         var gradeSpan = rowEl.querySelector ? rowEl.querySelector('.course-grade') : null;
@@ -5348,6 +5511,32 @@
         }
       }
     } catch (eCourseRows) { /* cosmetic */ }
+    refreshCourseLocks();
+  }
+
+  function refreshCourseLocks() {
+    try {
+      var lockRows = document.querySelectorAll('.course-row');
+      var progFloor = progressFloorIdx();
+      for (var lri = 0; lri < lockRows.length; lri++) {
+        var lRow = lockRows[lri];
+        var lIdx = parseInt(lRow.getAttribute('data-course'), 10);
+        if (isNaN(lIdx) || !lRow.classList) continue;
+        if (isStageUnlocked(lIdx)) lRow.classList.remove('locked');
+        else lRow.classList.add('locked');
+        if (lIdx === progFloor) lRow.classList.add('current');
+        else lRow.classList.remove('current');
+      }
+      if (runTotalStripEl) {
+        var stripParts = [];
+        for (var spi2 = 0; spi2 < STAGE_ORDER.length; spi2++) {
+          var sIdx2 = STAGE_ORDER[spi2];
+          var sStatus = stagesData.cleared.indexOf(sIdx2) >= 0 ? '✓' : (!isStageUnlocked(sIdx2) ? 'LOCKED' : '→ NEXT');
+          stripParts.push(shortStageName(sIdx2) + ' ' + sStatus);
+        }
+        setText(runTotalStripEl, 'TOWER: ' + stripParts.join(' · '));
+      }
+    } catch (eCourseLocks) { /* cosmetic */ }
   }
 
   try {
@@ -5357,6 +5546,13 @@
         rowNode.addEventListener('click', function () {
           var cIdx2 = parseInt(rowNode.getAttribute('data-course'), 10);
           if (!isNaN(cIdx2) && RUN_COURSES[cIdx2]) {
+            if (!isStageUnlocked(cIdx2)) {
+              var posLocked = STAGE_ORDER.indexOf(cIdx2);
+              var prevName = posLocked > 0 ? RUN_COURSES[STAGE_ORDER[posLocked - 1]].name : 'the previous floor';
+              showToast('FLOOR LOCKED — clear ' + prevName + ' first');
+              setStatus('FLOOR LOCKED — clear ' + prevName + ' first');
+              return;
+            }
             currentCourseIdx = cIdx2;
             refreshCourseSelect();
             if (gameMode === 'run') setupRun(cIdx2);
@@ -5397,6 +5593,7 @@
       // Mode select alone must not capture the mouse: Play launches (lock or fallback).
       setupRun();
     } else {
+      setActiveZone(null);
       for (var rci3 = 0; rci3 < RUN_COURSES.length; rci3++) {
         RUN_COURSES[rci3].group.visible = false;
       }
@@ -5481,6 +5678,10 @@
     var prevSplits = rec.splits;
     var isFirstRun = (typeof prevBest !== 'number');
     var isNewBest = !isPractice && (isFirstRun || finalTime < prevBest);
+    if (!isPractice && stagesData.cleared.indexOf(currentCourseIdx) < 0) {
+      stagesData.cleared.push(currentCourseIdx);
+      saveStages();
+    }
     if (!isPractice && isNewBest) {
       v3Data.courses[currentCourseIdx] = { best: finalTime, grade: grade, cores: runCoresDown, sentry: !!course.sentryDown, splits: runSplits.slice() };
       saveV3Data();
@@ -5550,6 +5751,7 @@
     if (overlayEl) overlayEl.classList.add('hidden');
     try { if (document.exitPointerLock) document.exitPointerLock(); } catch (eExitLock) {}
     setStatus('Run complete - ' + grade + ' in ' + fmtTime(finalTime));
+    if (isPractice) showToast('PRACTICE — floor not unlocked');
   }
 
   function updateRunMode(dt, now) {
@@ -5672,8 +5874,8 @@
   if (runArenaBtnEl) runArenaBtnEl.addEventListener('click', function () { switchMode('arena'); });
   if (runNextBtnEl) {
     runNextBtnEl.addEventListener('click', function () {
-      if (runResultsEl && runResultsEl.classList) runResultsEl.classList.remove('show');
-      setupRun((currentCourseIdx + 1) % RUN_COURSES.length);
+      var nextPos = (STAGE_ORDER.indexOf(currentCourseIdx) + 1) % STAGE_ORDER.length;
+      setupRun(STAGE_ORDER[nextPos]);
       tryRequestPointerLock();
     });
   }
@@ -6019,8 +6221,8 @@
       }
     }
 
-    // Arena-only gentle soft cap on hook-driven horizontal speed (Run mode uncapped)
-    if (gameMode !== 'run' && anyHooked) {
+    // Gentle soft cap on hook-driven horizontal speed (both modes, calmer tuning)
+    if (anyHooked) {
       var hSpdHook = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
       if (hSpdHook > HOOK_MAX_HSPEED) {
         var excessHook = hSpdHook - HOOK_MAX_HSPEED;

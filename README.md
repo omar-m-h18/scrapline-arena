@@ -140,8 +140,8 @@ speed. The timer starts on your first move, hook, shot, or stick push, and freez
 while paused. Get properly stuck and you **recall free** to your last ring (warning
 toast first, no time penalty — press **R** any time to restart instantly).
 
-Finish grades are per course (Swing Shift S<10s / A<15 / B<23; Slide Line S<8.5 /
-A<13 / B<20; Perch Protocol S<12 / A<17 / B<26) and **S also needs all 3 cores plus
+Finish grades are per course (Assembly Floor S<13s / A<20 / B<30; Decommission Bay S<11 /
+A<17 / B<26; Gantry Perch S<16 / A<22 / B<34 — retuned ×1.3 for the calmer grapple) and **S also needs all 3 cores plus
 the sentry down**. Per-course bests, grades, and splits persist under
 `scraplineGauntletV3.v1` (a legacy v1 best, if you have one, shows as OLD COURSE
 BEST). The results card shows splits per ring, targets, grade with the gap to the
@@ -183,6 +183,18 @@ screen shake can be toggled separately. Gamepad: left stick move, right
 stick look, RT hold to fire, LT/RB grapples, A jump (hold to bhop), X slide,
 Y next weapon, Start pauses. Touch gets a floating stick (appears where you
 touch in the lower-left) plus a weapon-swap button.
+
+### Building stages (Gauntlet)
+
+The three courses are floors of one tower, climbed in order: **B1
+Decommission Bay → L1 Assembly Floor → L2 Gantry Perch**. Each floor is a
+physical room — partition walls rise around the course when you enter it,
+so you race inside one factory bay. Clearing a floor (timed finish)
+unlocks the next; practice laps never unlock. The course select shows
+locked floors and marks your next floor, and the tower strip tracks
+progress. Grapple tuning in Gauntlet now matches the calmer arena values
+(pull 26, reel 9, release boost 7.2, tangential ×0.20/cap 3.5, hooked soft
+cap 22 m/s) — ground cruise speed is unchanged.
 
 ### HUD & Audio
 
