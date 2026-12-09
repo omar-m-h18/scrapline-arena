@@ -589,17 +589,21 @@
       sentryPos: null
     },
     {
-      name: 'ROOM 02 · PERIMETER LAP', spawn: new THREE.Vector3(-19, 1.05, 17), yaw: 0.12, pitch: 0.06,
-      goal: 'Lap the room: wallride the west wall north, grapple the north anchors east, drop through the middle to the EXIT door.',
-      introGoal: 'Perimeter lap: ride the west wall, grapple east along the north anchors, exit SE.',
-      grades: { S: 26, A: 36, B: 55 },
+      name: 'ROOM 02 · LONG SHOT', spawn: new THREE.Vector3(-19.5, 1.05, 17), yaw: 0, pitch: 0.05,
+      goal: 'Same clear lane, harder jumps: hurdle, grapple to the perch, wallride the west wall over the jut, exit straight ahead.',
+      introGoal: 'Same clear lane — harder jumps. Exit straight ahead. R restarts.',
+      grades: { S: 20, A: 28, B: 42 },
       mvp: true,
-      zoneRectOverride: { x0: -21, x1: 21, z0: -21, z1: 21 },
-      guidePoints: [[-19, 2, 16], [-20, 4, -4], [-16, 11, -16], [0, 10, -18], [16, 11, -16], [0, 6, 0], [10, 4, 10], [18, 2, 16]],
+      zoneRectOverride: { x0: -23, x1: -6, z0: -21, z1: 21 },
+      guidePoints: [[-19.5, 2, 16], [-19.5, 2, 9], [-12, 5, 0], [-14, 6.5, -4], [-20, 5, -10], [-19.5, 3, -17]],
       exitColumn: true,
-      hurdleSpec: { x: -19.8, y: 0.45, z: 8, w: 2.4, h: 0.9, d: 0.8 },
+      extraBlocks: [
+        { x: -19.5, y: 0.45, z: 9, w: 3, h: 0.9, d: 0.8 },
+        { x: -14, y: 6.2, z: -4, w: 2.2, h: 0.5, d: 2.2 },
+        { x: -21.4, y: 1.5, z: -8, w: 2.4, h: 3, d: 1.6 }
+      ],
       rings: [
-        { label: 'EXIT', pos: new THREE.Vector3(18, 2, 16) }
+        { label: 'EXIT', pos: new THREE.Vector3(-19.5, 3, -18) }
       ],
       corePositions: [],
       sentryPos: null
@@ -658,6 +662,26 @@
       courseDef.group.add(hurdleTrim);
       courseDef.hurdleMesh = hurdleMesh;
       courseDef.hurdleBox = { minX: hs.x - hs.w * 0.5, maxX: hs.x + hs.w * 0.5, minY: hs.y - hs.h * 0.5, maxY: hs.y + hs.h * 0.5, minZ: hs.z - hs.d * 0.5, maxZ: hs.z + hs.d * 0.5 };
+    }
+    if (courseDef.extraBlocks) {
+      courseDef.extraBoxes = [];
+      for (var ebi3 = 0; ebi3 < courseDef.extraBlocks.length; ebi3++) {
+        var ebSpec = courseDef.extraBlocks[ebi3];
+        var ebMesh = new THREE.Mesh(new THREE.BoxGeometry(ebSpec.w, ebSpec.h, ebSpec.d), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6, metalness: 0.3 }));
+        ebMesh.position.set(ebSpec.x, ebSpec.y, ebSpec.z);
+        ebMesh.castShadow = true;
+        ebMesh.receiveShadow = true;
+        courseDef.group.add(ebMesh);
+        var ebTrim = new THREE.Mesh(new THREE.BoxGeometry(ebSpec.w + 0.14, 0.12, ebSpec.d + 0.14), new THREE.MeshStandardMaterial({ color: 0x111827, emissive: 0xf59e0b, emissiveIntensity: 1.0 }));
+        ebTrim.position.set(ebSpec.x, ebSpec.y + ebSpec.h * 0.5 + 0.06, ebSpec.z);
+        courseDef.group.add(ebTrim);
+        courseDef.extraBoxes.push({
+          mesh: ebMesh,
+          minX: ebSpec.x - ebSpec.w * 0.5, maxX: ebSpec.x + ebSpec.w * 0.5,
+          minY: ebSpec.y - ebSpec.h * 0.5, maxY: ebSpec.y + ebSpec.h * 0.5,
+          minZ: ebSpec.z - ebSpec.d * 0.5, maxZ: ebSpec.z + ebSpec.d * 0.5
+        });
+      }
     }
     if (courseDef.exitColumn && courseDef.rings.length > 0) {
       var exitColMesh = new THREE.Mesh(
@@ -771,6 +795,19 @@
       colliders.push(extEntry);
       course.zoneColliders.push(colEntry);
       course.zoneColliders.push(extEntry);
+    }
+    if (course.extraBoxes) {
+      for (var eci2 = 0; eci2 < course.extraBoxes.length; eci2++) {
+        var ebBox = course.extraBoxes[eci2];
+        var ebCol = {
+          minX: ebBox.minX, maxX: ebBox.maxX,
+          minY: ebBox.minY, maxY: ebBox.maxY,
+          minZ: ebBox.minZ, maxZ: ebBox.maxZ,
+          mesh: ebBox.mesh, enabled: false
+        };
+        colliders.push(ebCol);
+        course.zoneColliders.push(ebCol);
+      }
     }
     if (course.hurdleBox) {
       var hurdleCol = {

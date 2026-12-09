@@ -197,11 +197,11 @@ actually do the move — the coach line tells you what's missing.
 
 Room 01: sprint north from spawn, hurdle the low block, ride the SE pad
 up, grapple north across the gap, wallride the east wall, and drop through
-the glowing EXIT door in the NE corner (S <13s / A <18 / B <28). Room 02
-Perimeter Lap is a bigger lap of the whole room: hurdle, wallride the west
-liner north, grapple east along the north pillars/platform, drop through
-the middle past the SE pad (optional boost) to the SE exit (S <26 / A <36 /
-B <55). First move starts the timer, **R** restarts instantly, falling far
+the glowing EXIT door in the NE corner (S <13s / A <18 / B <28). Room 02 Long Shot mirrors Room 01 in the west room: same straight lane,
+harder execution — hurdle, grapple up to a perch block, wallride the west
+liner north over a jut block, then drop to the exit straight ahead
+(S <20 / A <28 / B <42). The NW pad offers an optional boost line; the
+ground line always works. First move starts the timer, **R** restarts instantly, falling far
 from the line recalls you to spawn free; clearing Room 01 unlocks Room 02.
 The tower floors and training bay remain in the code dormant pending
 playtest of this baseline.
