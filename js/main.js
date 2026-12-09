@@ -121,6 +121,34 @@
   var practiceToggleEl = document.getElementById('practiceToggle');
   var practiceHudEl = document.getElementById('practiceHud');
   var coachTipEl = document.getElementById('coachTip');
+  var sfxToggleEl = document.getElementById('sfxToggle');
+  var damageDirectionEl = document.getElementById('damageDirection');
+  var lastHitBadgeEl = document.getElementById('lastHitBadge');
+  var scoreboardEl = document.getElementById('scoreboard');
+  var sbModeEl = document.getElementById('sbMode');
+  var sbSubEl = document.getElementById('sbSub');
+  var sbTimeEl = document.getElementById('sbTime');
+  var sbArenaSectionEl = document.getElementById('sbArenaSection');
+  var sbRunSectionEl = document.getElementById('sbRunSection');
+  var sbYouSideEl = document.getElementById('sbYouSide');
+  var sbUnitsSideEl = document.getElementById('sbUnitsSide');
+  var sbYouScrapEl = document.getElementById('sbYouScrap');
+  var sbUnitsScrapEl = document.getElementById('sbUnitsScrap');
+  var sbKillsEl = document.getElementById('sbKills');
+  var sbDeathsEl = document.getElementById('sbDeaths');
+  var sbScoreEl = document.getElementById('sbScore');
+  var sbHullEl = document.getElementById('sbHull');
+  var sbChargeEl = document.getElementById('sbCharge');
+  var sbWeaponEl = document.getElementById('sbWeapon');
+  var sbBotRowsEl = document.getElementById('sbBotRows');
+  var sbLastHitEl = document.getElementById('sbLastHit');
+  var sbRunCourseEl = document.getElementById('sbRunCourse');
+  var sbRunTimeEl = document.getElementById('sbRunTime');
+  var sbRunRingEl = document.getElementById('sbRunRing');
+  var sbRunCoresEl = document.getElementById('sbRunCores');
+  var sbRunSentryEl = document.getElementById('sbRunSentry');
+  var sbRunBestEl = document.getElementById('sbRunBest');
+  var sbAudioStateEl = document.getElementById('sbAudioState');
   var overlayArenaKicker = overlayKickerEl ? overlayKickerEl.textContent : '';
   var overlayArenaSub = overlaySubEl ? overlaySubEl.textContent : '';
 
@@ -252,10 +280,23 @@
   var GROUND_ACCEL = 72;
   var AIR_ACCEL = 28;
   var JUMP_SPEED = 10.5;
+  // Grapple constants: Arena is tuned calmer for controllable swings;
+  // Gauntlet Run keeps its faster speedrun tuning (pull 46 / reel 18 / boost 9.5 / spring 18).
   var MAX_HOOK_DIST = 45;
-  var HOOK_PULL_ACCEL = 38;
-  var HOOK_REEL_SPEED = 14;
-  var HOOK_JUMP_BOOST = 9.5;
+  var HOOK_PULL_ACCEL = 26;         // Arena pull accel (was 38)
+  var HOOK_REEL_SPEED = 9;          // Arena reel speed (was 14)
+  var HOOK_JUMP_BOOST = 7.2;        // Arena hook-jump upward boost (was 9.5)
+  var HOOK_TANG_FACTOR = 0.20;      // Arena tangential release momentum factor (was 0.35)
+  var HOOK_TANG_CAP = 3.5;          // Arena tangential release speed cap m/s (was 6)
+  var HOOK_STRETCH_SPRING = 12;     // Arena taut-rope stretch spring (was 18)
+  var HOOK_BOT_TUG = 14;            // Arena tug on attached rival unit (was 18)
+  var HOOK_ATTACH_SLACK = 0.92;     // Arena attach restLength ratio (was 0.88)
+  var HOOK_MAX_HSPEED = 22;         // Arena soft horizontal speed cap while hooked (m/s)
+  var RUN_HOOK_PULL_ACCEL = 46;     // Gauntlet Run pull accel (byte-identical)
+  var RUN_HOOK_REEL_SPEED = 18;     // Gauntlet Run reel speed (byte-identical)
+  var RUN_HOOK_JUMP_BOOST = 9.5;    // Gauntlet Run hook-jump boost (byte-identical)
+  var RUN_HOOK_STRETCH_SPRING = 18; // Gauntlet Run taut-rope stretch spring (byte-identical)
+  var RUN_HOOK_ATTACH_SLACK = 0.88; // Gauntlet Run attach restLength ratio (byte-identical)
   var LOOK_SENS_BASE = 0.0024;
   var lookSens = LOOK_SENS_BASE; // settings multiplier applied by sens slider
   var PLAYER_HALF_W = 0.45;
@@ -618,6 +659,22 @@
   var playerBattery = 100;
   var score = 0;
   var vignetteAmt = 0;
+  var DAMAGE_DIR_DURATION = 1.0;
+  var damageDirTimer = 0;
+  var damageDirDeg = 180;
+  var damageDirHasWorld = false;
+  var damageDirPosX = 0;
+  var damageDirPosZ = 0;
+  var lastDamageDirTransform = '';
+  var lastDamageDirOpacity = '';
+  var lastHitSource = '';
+  var lastHitDirLabel = '';
+  var lastHitAtSim = -9999;
+  var lastHitBadgeTimer = 0;
+  var lastHitBadgeOpacity = '';
+  var scoreboardOpen = false;
+  var scoreboardTick = 0;
+  var sbBotOrder = [0, 1, 2];
   var simNow = 0;
   var playerHasActed = false;
   var lastDamageAt = -9999;
@@ -886,15 +943,457 @@
 
   function incrementStat() {}
 
-  function damagePlayer(dmg, sourceLabel) {
+  // --- Procedural WebAudio SFX (player shots, grapple, player damage ONLY) ---
+  var SFX_STORAGE_KEY = 'scraplineSfx.v1';
+  var sfxEnabled = true;
+  try {
+    var rawSfxPref = window.localStorage ? window.localStorage.getItem(SFX_STORAGE_KEY) : null;
+    if (rawSfxPref === '0') sfxEnabled = false;
+  } catch (eSfxLoad) { sfxEnabled = true; }
+  if (sfxToggleEl) sfxToggleEl.checked = sfxEnabled;
+
+  var audioCtx = null;
+  var audioMasterGain = null;
+  var audioNoiseBuffer = null;
+  var lastSfxShotAt = 0;
+  var lastSfxGrappleAt = 0;
+  var lastSfxDamageAt = 0;
+
+  function ensureAudio() {
+    if (audioCtx) return audioCtx;
+    var AudioCtxCtor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtxCtor) return null;
+    try {
+      audioCtx = new AudioCtxCtor();
+      audioMasterGain = audioCtx.createGain();
+      audioMasterGain.gain.setValueAtTime(sfxEnabled ? 0.48 : 0, audioCtx.currentTime);
+      if (audioCtx.createDynamicsCompressor) {
+        var comp = audioCtx.createDynamicsCompressor();
+        comp.threshold.setValueAtTime(-12, audioCtx.currentTime);
+        comp.ratio.setValueAtTime(4, audioCtx.currentTime);
+        audioMasterGain.connect(comp);
+        comp.connect(audioCtx.destination);
+      } else {
+        audioMasterGain.connect(audioCtx.destination);
+      }
+      var nLen = Math.floor(audioCtx.sampleRate * 0.35);
+      audioNoiseBuffer = audioCtx.createBuffer(1, nLen, audioCtx.sampleRate);
+      var nData = audioNoiseBuffer.getChannelData(0);
+      for (var ni = 0; ni < nLen; ni++) nData[ni] = Math.random() * 2 - 1;
+    } catch (eAudioInit) {
+      audioCtx = null;
+      audioMasterGain = null;
+      audioNoiseBuffer = null;
+      return null;
+    }
+    return audioCtx;
+  }
+
+  function unlockAudio() {
+    var ctx = ensureAudio();
+    if (!ctx) return;
+    if (ctx.state === 'suspended' && ctx.resume) {
+      try {
+        var rp = ctx.resume();
+        if (rp && typeof rp.catch === 'function') rp.catch(function () {});
+      } catch (eAudioRes) {}
+    }
+  }
+
+  function disconnectOnEnd(src, nodes) {
+    if (!src) return;
+    src.onended = function () {
+      try { src.disconnect(); } catch (eD1) {}
+      if (nodes) {
+        for (var dni = 0; dni < nodes.length; dni++) {
+          try { if (nodes[dni] && nodes[dni].disconnect) nodes[dni].disconnect(); } catch (eD2) {}
+        }
+      }
+    };
+  }
+
+  function setSfxEnabled(on, announce) {
+    sfxEnabled = !!on;
+    if (sfxToggleEl) sfxToggleEl.checked = sfxEnabled;
+    try {
+      if (window.localStorage) window.localStorage.setItem(SFX_STORAGE_KEY, sfxEnabled ? '1' : '0');
+    } catch (eSfxSave) {}
+    if (audioMasterGain && audioCtx) {
+      try { audioMasterGain.gain.setValueAtTime(sfxEnabled ? 0.48 : 0, audioCtx.currentTime); } catch (eSfxGain) {}
+    }
+    if (sfxEnabled) unlockAudio();
+    if (announce) {
+      showToast(sfxEnabled ? 'SFX ON' : 'SFX MUTED');
+      setStatus(sfxEnabled ? 'Sound effects ON (M to mute)' : 'Sound effects MUTED (M to unmute)');
+    }
+    if (scoreboardOpen) updateScoreboard();
+  }
+
+  if (sfxToggleEl) {
+    sfxToggleEl.addEventListener('change', function () {
+      setSfxEnabled(!!sfxToggleEl.checked, false);
+    });
+  }
+
+  function sfxTone(ctx, tStart, dur, type, f0, f1, peakGain, filterType, filterFreq0, filterFreq1) {
+    var osc = ctx.createOscillator();
+    var gain = ctx.createGain();
+    var nodes = [gain];
+    osc.type = type;
+    osc.frequency.setValueAtTime(Math.max(20, f0), tStart);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), tStart + dur);
+    gain.gain.setValueAtTime(0.0001, tStart);
+    gain.gain.linearRampToValueAtTime(peakGain, tStart + Math.min(0.006, dur * 0.2));
+    gain.gain.exponentialRampToValueAtTime(0.0001, tStart + dur);
+    if (filterType) {
+      var flt = ctx.createBiquadFilter();
+      flt.type = filterType;
+      flt.frequency.setValueAtTime(Math.max(40, filterFreq0), tStart);
+      if (filterFreq1 && filterFreq1 !== filterFreq0) {
+        flt.frequency.exponentialRampToValueAtTime(Math.max(40, filterFreq1), tStart + dur);
+      }
+      osc.connect(flt);
+      flt.connect(gain);
+      nodes.push(flt);
+    } else {
+      osc.connect(gain);
+    }
+    gain.connect(audioMasterGain);
+    disconnectOnEnd(osc, nodes);
+    osc.start(tStart);
+    osc.stop(tStart + dur + 0.01);
+  }
+
+  function sfxNoise(ctx, tStart, dur, peakGain, filterType, f0, f1, qVal) {
+    if (!audioNoiseBuffer) return;
+    var src = ctx.createBufferSource();
+    src.buffer = audioNoiseBuffer;
+    var flt = ctx.createBiquadFilter();
+    flt.type = filterType || 'bandpass';
+    flt.frequency.setValueAtTime(Math.max(40, f0), tStart);
+    if (f1 && f1 !== f0) flt.frequency.exponentialRampToValueAtTime(Math.max(40, f1), tStart + dur);
+    if (qVal) flt.Q.setValueAtTime(qVal, tStart);
+    var gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, tStart);
+    gain.gain.linearRampToValueAtTime(peakGain, tStart + Math.min(0.008, dur * 0.2));
+    gain.gain.exponentialRampToValueAtTime(0.0001, tStart + dur);
+    src.connect(flt);
+    flt.connect(gain);
+    gain.connect(audioMasterGain);
+    disconnectOnEnd(src, [flt, gain]);
+    src.start(tStart);
+    src.stop(tStart + dur + 0.01);
+  }
+
+  function playShotSfx(weaponType) {
+    if (!sfxEnabled) return;
+    var nowMs = performance.now();
+    if (nowMs - lastSfxShotAt < 40) return;
+    var ctx = ensureAudio();
+    if (!ctx || !audioMasterGain) return;
+    if (ctx.state === 'suspended') unlockAudio();
+    lastSfxShotAt = nowMs;
+    try {
+      var t0 = ctx.currentTime;
+      if (weaponType === 'pulse') {
+        sfxTone(ctx, t0, 0.075, 'sawtooth', 1180, 310, 0.26, 'lowpass', 2600, 900);
+      } else if (weaponType === 'shotgun') {
+        sfxTone(ctx, t0, 0.17, 'triangle', 155, 42, 0.44);
+        sfxNoise(ctx, t0, 0.20, 0.40, 'lowpass', 1350, 280);
+      } else if (weaponType === 'railgun') {
+        sfxTone(ctx, t0, 0.22, 'sawtooth', 1650, 180, 0.28, 'bandpass', 1800, 420);
+        sfxTone(ctx, t0, 0.18, 'sine', 125, 45, 0.34);
+        sfxNoise(ctx, t0, 0.15, 0.26, 'highpass', 2200, 900);
+      } else if (weaponType === 'rpg') {
+        sfxTone(ctx, t0, 0.18, 'triangle', 135, 52, 0.32);
+        sfxNoise(ctx, t0, 0.27, 0.40, 'bandpass', 280, 880, 1.4);
+      } else {
+        // Pistol crisp crack
+        sfxTone(ctx, t0, 0.075, 'triangle', 720, 170, 0.30);
+        sfxNoise(ctx, t0, 0.055, 0.22, 'highpass', 1800, 1200);
+      }
+    } catch (eShotSfx) {}
+  }
+
+  function playGrappleSfx(attachedToBot) {
+    if (!sfxEnabled) return;
+    var nowMs = performance.now();
+    if (nowMs - lastSfxGrappleAt < 50) return;
+    var ctx = ensureAudio();
+    if (!ctx || !audioMasterGain) return;
+    if (ctx.state === 'suspended') unlockAudio();
+    lastSfxGrappleAt = nowMs;
+    try {
+      var t0 = ctx.currentTime;
+      // Launch zip
+      sfxTone(ctx, t0, 0.045, 'triangle', 290, 780, 0.18);
+      sfxNoise(ctx, t0, 0.04, 0.12, 'bandpass', 1600, 2800, 1.8);
+      // Distinct attach thunk + metallic clank (sharper on bot armor)
+      var t1 = t0 + 0.036;
+      sfxTone(ctx, t1, 0.075, 'sine', 145, 72, 0.30);
+      sfxTone(ctx, t1, 0.08, 'square', attachedToBot ? 660 : 480, attachedToBot ? 410 : 310, 0.14, 'bandpass', 1200, 700);
+      sfxTone(ctx, t1, 0.085, 'triangle', attachedToBot ? 1040 : 760, attachedToBot ? 620 : 460, 0.12);
+    } catch (eHookSfx) {}
+  }
+
+  function playDamageSfx(dmg) {
+    if (!sfxEnabled) return;
+    var nowMs = performance.now();
+    if (nowMs - lastSfxDamageAt < 90) return;
+    var ctx = ensureAudio();
+    if (!ctx || !audioMasterGain) return;
+    if (ctx.state === 'suspended') unlockAudio();
+    lastSfxDamageAt = nowMs;
+    try {
+      var t0 = ctx.currentTime;
+      var amt = Math.max(0.55, Math.min(1.0, 0.55 + (dmg || 8) * 0.02));
+      sfxNoise(ctx, t0, 0.09, 0.26 * amt, 'bandpass', 1400, 650, 1.6);
+      sfxTone(ctx, t0, 0.12, 'square', 340, 240, 0.15 * amt, 'bandpass', 900, 500);
+      sfxTone(ctx, t0, 0.12, 'triangle', 525, 390, 0.14 * amt);
+      sfxTone(ctx, t0, 0.11, 'sine', 125, 52, 0.28 * amt);
+    } catch (eDmgSfx) {}
+  }
+
+  // --- Directional damage indicator & last-hit helpers ---
+  function findBotBySourceLabel(label) {
+    if (!label) return null;
+    var up = String(label).toUpperCase();
+    if (up === 'OWN RPG' || up === 'SELF' || up === 'UNIT' || up === 'SENTRY') return null;
+    for (var fbi = 0; fbi < bots.length; fbi++) {
+      if (bots[fbi].className && bots[fbi].className.toUpperCase() === up) {
+        return bots[fbi];
+      }
+    }
+    return null;
+  }
+
+  function computeDamageBearingDeg(srcX, srcZ) {
+    // Camera forward in XZ is (-sin(yaw), -cos(yaw)); right is (cos(yaw), -sin(yaw)).
+    // atan2(rightDot, fwdDot) gives 0 deg ahead (top), +90 right, +-180 behind (bottom), -90 left.
+    var dx = srcX - playerPos.x;
+    var dz = srcZ - playerPos.z;
+    var fwdDot = dx * (-Math.sin(yaw)) + dz * (-Math.cos(yaw));
+    var rightDot = dx * Math.cos(yaw) + dz * (-Math.sin(yaw));
+    return Math.atan2(rightDot, fwdDot) * 180 / Math.PI;
+  }
+
+  function bearingToDirLabel(deg) {
+    var d = ((deg % 360) + 360) % 360;
+    if (d < 22.5 || d >= 337.5) return 'AHEAD';
+    if (d < 67.5) return 'FRONT-RIGHT';
+    if (d < 112.5) return 'RIGHT';
+    if (d < 157.5) return 'REAR-RIGHT';
+    if (d < 202.5) return 'BEHIND';
+    if (d < 247.5) return 'REAR-LEFT';
+    if (d < 292.5) return 'LEFT';
+    return 'FRONT-LEFT';
+  }
+
+  function updateDamageDirectionVisual(deg, opacity) {
+    if (!damageDirectionEl) return;
+    var trStr = 'translate(-50%, -50%) rotate(' + deg.toFixed(1) + 'deg)';
+    if (trStr !== lastDamageDirTransform) {
+      damageDirectionEl.style.transform = trStr;
+      lastDamageDirTransform = trStr;
+    }
+    var opStr = opacity.toFixed(2);
+    if (opStr !== lastDamageDirOpacity) {
+      damageDirectionEl.style.opacity = opStr;
+      lastDamageDirOpacity = opStr;
+    }
+  }
+
+  function clearDamageIndicators() {
+    damageDirTimer = 0;
+    lastHitBadgeTimer = 0;
+    if (damageDirectionEl && lastDamageDirOpacity !== '0.00') {
+      damageDirectionEl.style.opacity = '0.00';
+      lastDamageDirOpacity = '0.00';
+    }
+    if (lastHitBadgeEl && lastHitBadgeOpacity !== '0.00') {
+      lastHitBadgeEl.style.opacity = '0.00';
+      lastHitBadgeOpacity = '0.00';
+    }
+  }
+
+  // --- Hold-Tab Scoreboard / Match Status ---
+  function showScoreboard() {
+    if (!scoreboardEl) return;
+    scoreboardOpen = true;
+    scoreboardTick = 0;
+    if (scoreboardEl.classList) scoreboardEl.classList.add('show');
+    try { scoreboardEl.setAttribute('aria-hidden', 'false'); } catch (eSbAria1) {}
+    updateScoreboard();
+  }
+
+  function hideScoreboard() {
+    if (!scoreboardOpen && !(scoreboardEl && scoreboardEl.classList && scoreboardEl.classList.contains('show'))) return;
+    scoreboardOpen = false;
+    if (scoreboardEl) {
+      if (scoreboardEl.classList) scoreboardEl.classList.remove('show');
+      try { scoreboardEl.setAttribute('aria-hidden', 'true'); } catch (eSbAria2) {}
+    }
+  }
+
+  function updateScoreboard() {
+    if (!scoreboardEl) return;
+    setText(sbAudioStateEl, 'SFX: ' + (sfxEnabled ? 'ON' : 'MUTED') + ' · M mute');
+    if (gameMode === 'run') {
+      if (sbArenaSectionEl) sbArenaSectionEl.style.display = 'none';
+      if (sbRunSectionEl) sbRunSectionEl.style.display = '';
+      var course = currentCourse();
+      var rec = v3Data.courses[currentCourseIdx];
+      setText(sbModeEl, practiceMode ? 'GAUNTLET RUN · PRACTICE (UNTIMED)' : 'GAUNTLET RUN · TIME TRIAL');
+      setText(sbSubEl, 'Course ' + (currentCourseIdx + 1) + '/3 · Hold Tab');
+      setText(sbTimeEl, practiceMode ? 'PRACTICE' : fmtTime(runTime + runPenalty));
+      setText(sbRunCourseEl, course ? course.name : '—');
+      setText(sbRunTimeEl, practiceMode ? 'UNTIMED' : fmtTime(runTime + runPenalty));
+      var ringTxt = '—';
+      if (course && course.rings) {
+        ringTxt = runFinished ? 'FINISH' : ('RING ' + (currentCP + 1) + '/' + course.rings.length + ' · ' + course.rings[currentCP].label);
+      }
+      setText(sbRunRingEl, ringTxt);
+      setText(sbRunCoresEl, runCoresDown + '/' + (course && course.cores ? course.cores.length : 3));
+      setText(sbRunSentryEl, (course && course.sentry) ? (course.sentryDown ? 'DOWN' : 'ACTIVE') : '—');
+      setText(sbRunBestEl, (rec && typeof rec.best === 'number') ? (fmtTime(rec.best) + (rec.grade ? ' (' + rec.grade + ')' : '')) : '--:--');
+      return;
+    }
+
+    if (sbArenaSectionEl) sbArenaSectionEl.style.display = '';
+    if (sbRunSectionEl) sbRunSectionEl.style.display = 'none';
+    var diffLabel = (difficultyPref || 'normal').toUpperCase();
+    if (tutorialActive) {
+      setText(sbModeEl, 'TRAINING · STEP ' + (tutorialStepIdx + 1) + '/9 · ' + diffLabel);
+      setText(sbSubEl, 'Training mission — scrap paused until complete');
+    } else if (matchWon) {
+      setText(sbModeEl, 'ARENA FREEPLAY · ' + diffLabel);
+      setText(sbSubEl, 'Target ' + matchProfile.target + ' reached · Hold Tab');
+    } else {
+      setText(sbModeEl, 'SCRAP RACE · ' + diffLabel);
+      setText(sbSubEl, 'First to ' + matchProfile.target + ' scrap · Hold Tab');
+    }
+    setText(sbTimeEl, fmtTime(Math.max(0, simNow - matchStartSimNow)));
+    setText(sbYouScrapEl, playerScrap + ' / ' + matchProfile.target);
+    setText(sbUnitsScrapEl, unitsScrap + ' / ' + matchProfile.target);
+    if (sbYouSideEl && sbYouSideEl.classList) {
+      sbYouSideEl.classList.toggle('leading', !tutorialActive && playerScrap > unitsScrap);
+    }
+    if (sbUnitsSideEl && sbUnitsSideEl.classList) {
+      sbUnitsSideEl.classList.toggle('leading', !tutorialActive && unitsScrap > playerScrap);
+    }
+    setText(sbKillsEl, String(matchKills));
+    setText(sbDeathsEl, String(matchDeaths));
+    setText(sbScoreEl, score + ' / ' + arenaBestScore);
+    setText(sbHullEl, Math.max(0, Math.ceil(playerHealth)) + '%');
+    setText(sbChargeEl, Math.max(0, Math.round(playerBattery)) + '%');
+    var wNow = WEAPONS[currentWeapon];
+    setText(sbWeaponEl, (wNow ? wNow.name : 'Pistol') + ' (' + (reloadTimer > 0 ? 'Reload' : weaponAmmo) + ')');
+
+    if (sbBotRowsEl) {
+      sbBotOrder.sort(function (ia, ib) {
+        var ba = bots[ia];
+        var bb = bots[ib];
+        if (!ba || !bb) return ia - ib;
+        var sy = (bb.scrappedYou || 0) - (ba.scrappedYou || 0);
+        if (sy !== 0) return sy;
+        var dn = (bb.downs || 0) - (ba.downs || 0);
+        if (dn !== 0) return dn;
+        return ba.id - bb.id;
+      });
+      var rowsHtml = '';
+      for (var sbi3 = 0; sbi3 < sbBotOrder.length; sbi3++) {
+        var sBot = bots[sbBotOrder[sbi3]];
+        if (!sBot) continue;
+        var hullPct = sBot.maxHp > 0 ? Math.max(0, Math.round(100 * sBot.hp / sBot.maxHp)) : 0;
+        var rowCls = 'sb-bot-row';
+        var statusTxt;
+        var distTxt;
+        if (!sBot.alive) {
+          rowCls += ' sb-down';
+          statusTxt = 'DOWN ' + Math.max(0, sBot.ragdollTimer).toFixed(1) + 's';
+          distTxt = '—';
+        } else {
+          if (hullPct < 35) rowCls += ' sb-low-hull';
+          statusTxt = hullPct + '%';
+          distTxt = Math.round(sBot.pos.distanceTo(playerPos)) + 'm';
+        }
+        var clsSlug = sBot.className ? sBot.className.toLowerCase() : 'unit';
+        rowsHtml += '<div class="' + rowCls + '">' +
+          '<span class="sb-unit-name sb-unit-' + clsSlug + '"><span class="sb-unit-dot" style="background:' + (sBot.classCss || '#ffffff') + '"></span>' + (sBot.className || 'Unit') + '</span>' +
+          '<span class="sb-status">' + statusTxt + '</span>' +
+          '<span>' + distTxt + '</span>' +
+          '<span>' + (sBot.downs || 0) + '</span>' +
+          '<span>' + (sBot.scrappedYou || 0) + '</span>' +
+          '</div>';
+      }
+      if (sbBotRowsEl._lastHtml !== rowsHtml) {
+        sbBotRowsEl.innerHTML = rowsHtml;
+        sbBotRowsEl._lastHtml = rowsHtml;
+      }
+    }
+
+    if (lastHitSource) {
+      var agoS = Math.max(0, Math.round(simNow - lastHitAtSim));
+      setText(sbLastHitEl, 'Last hit: ' + lastHitSource + ' · ' + lastHitDirLabel + ' (' + agoS + 's ago)');
+    } else {
+      setText(sbLastHitEl, 'Last hit: —');
+    }
+  }
+
+  function damagePlayer(dmg, sourceLabel, sourcePos) {
     addTrauma(0.3);
+    playDamageSfx(dmg);
+    // Compute attacker bearing BEFORE any death respawn resets playerPos/yaw
+    var posObj = null;
+    if (sourcePos && typeof sourcePos.x === 'number' && typeof sourcePos.z === 'number') {
+      posObj = sourcePos;
+    } else {
+      var fallbackBot = findBotBySourceLabel(sourceLabel);
+      if (fallbackBot) posObj = fallbackBot.pos;
+    }
+    if (posObj) {
+      var ddDx = posObj.x - playerPos.x;
+      var ddDz = posObj.z - playerPos.z;
+      if (ddDx * ddDx + ddDz * ddDz >= 0.04) {
+        damageDirHasWorld = true;
+        damageDirPosX = posObj.x;
+        damageDirPosZ = posObj.z;
+        damageDirDeg = computeDamageBearingDeg(posObj.x, posObj.z);
+      } else {
+        damageDirHasWorld = false;
+        damageDirDeg = 180;
+      }
+    } else {
+      damageDirHasWorld = false;
+      damageDirDeg = 180;
+    }
+    damageDirTimer = DAMAGE_DIR_DURATION;
+    updateDamageDirectionVisual(damageDirDeg, 1);
+
+    lastHitSource = (sourceLabel || 'UNIT').toUpperCase();
+    lastHitDirLabel = (lastHitSource === 'OWN RPG' && !damageDirHasWorld) ? 'SELF' : bearingToDirLabel(damageDirDeg);
+    lastHitAtSim = simNow;
+    lastHitBadgeTimer = 2.2;
+    if (lastHitBadgeEl) {
+      setText(lastHitBadgeEl, 'HIT BY ' + lastHitSource + ' · ' + lastHitDirLabel);
+      lastHitBadgeEl.style.opacity = '0.95';
+      lastHitBadgeOpacity = '0.95';
+    }
+
     playerHealth -= dmg;
     lastDamageAt = simNow;
     vignetteAmt = Math.min(0.85, vignetteAmt + Math.min(0.45, dmg * 0.02 + 0.12));
     if (playerHealth <= 0) {
+      var killerBot = findBotBySourceLabel(sourceLabel);
+      if (killerBot) killerBot.scrappedYou = (killerBot.scrappedYou || 0) + 1;
       playerHealth = 100;
       playerBattery = 100;
       vignetteAmt = 0;
+      damageDirTimer = 0;
+      if (damageDirectionEl) {
+        damageDirectionEl.style.opacity = '0.00';
+        lastDamageDirOpacity = '0.00';
+      }
       playerPos.set(0, PLAYER_HALF_H + 0.05, 16);
       velocity.set(0, 0, 0);
       yaw = 0;
@@ -1413,7 +1912,9 @@
       sniperCooldown: (cls.name === 'Sniper' ? 6 : 1.5),
       sniperTarget: new THREE.Vector3(),
       losCacheAt: -9999,
-      losCacheOk: false
+      losCacheOk: false,
+      downs: 0,
+      scrappedYou: 0
     };
 
     for (var i = 0; i < parts.length; i++) {
@@ -1769,6 +2270,7 @@
     bot.sniperCooldown = (bot.className === 'Sniper' ? 6 : 1.5);
     bot.losCacheAt = -9999;
     bot.losCacheOk = false;
+    // Match stats (bot.downs / bot.scrappedYou) intentionally persist across reboots; resetGame wipes them.
     if (bot.ropeMesh) bot.ropeMesh.visible = false;
     if (bot.teleMesh) bot.teleMesh.visible = false;
     if (bot.hullHolder) bot.hullHolder.visible = false;
@@ -1857,6 +2359,7 @@
     }
 
     if (bot.hp <= 0) {
+      bot.downs = (bot.downs || 0) + 1;
       lastKillAirborne = (!grounded || hooks[0].active || hooks[1].active || velocity.y > 3);
       var hookedToBotNow = (hooks[0].active && hooks[0].attachedBot) || (hooks[1].active && hooks[1].attachedBot);
       lastKillAirStyle = (!grounded && velocity.y > 3 && !hookedToBotNow);
@@ -1882,6 +2385,7 @@
     actionsDown = {};
     jumpHeldPad = false;
     padSlideHeld = false;
+    hideScoreboard();
   }
 
   function enterLockFallback(reason) {
@@ -1891,12 +2395,12 @@
     try { applySettingsFromDOM(); } catch (eFbApply) {}
     if (gameMode === 'run') {
       if (practiceMode) {
-        setStatus('Pointer lock unavailable — drag to look · Practice: timer off, R restarts, recall is free');
+        setStatus('Pointer lock unavailable — drag to look · Practice: timer off, R restarts, recall is free · Tab status · M mute');
       } else {
-        setStatus('Pointer lock unavailable — drag to look · Timer starts on move');
+        setStatus('Pointer lock unavailable — drag to look · Timer starts on move · Tab status · M mute');
       }
     } else {
-      setStatus('Pointer lock unavailable — drag to look (hold middle mouse / arrows) · LMB/RMB grapple · F fire · Esc pause');
+      setStatus('Pointer lock unavailable — drag to look (middle mouse / arrows) · LMB/RMB grapple · F fire · Tab scoreboard · M mute · Esc pause');
     }
   }
 
@@ -1929,6 +2433,7 @@
   document.addEventListener('pointerlockchange', function () {
     isPointerLocked = (document.pointerLockElement === canvas);
     if (isPointerLocked) {
+      unlockAudio();
       lockFallback = false;
       paused = false;
       clearKeys();
@@ -1936,15 +2441,16 @@
       applySettingsFromDOM();
       if (gameMode === 'run') {
         if (practiceMode) {
-          setStatus('Practice — timer off. Follow the pink beacon, R restarts, recall is free.');
+          setStatus('Practice — timer off. Follow the pink beacon, R restarts, recall is free · Tab status · M mute');
         } else {
-          setStatus('Gauntlet Run — follow the pink ring. Timer starts when you move.');
+          setStatus('Gauntlet Run — follow the pink ring. Timer starts when you move · Tab status · M mute');
         }
       } else {
-        setStatus('Smart click: LMB grapple/fire - RMB hook - Hold F/E fire - 1-5/Q/Wheel weapons - Space boost - Esc pause');
+        setStatus('Smart click: LMB grapple/fire - RMB hook - Hold F/E fire - 1-5/Q/Wheel weapons - Space boost - Tab scoreboard - M mute - Esc pause');
       }
     } else {
       paused = true;
+      hideScoreboard();
       releaseAllHooks();
       heldFiring = false;
       // Finishing a run exits pointer lock on purpose: keep the overlay hidden under results
@@ -1977,16 +2483,22 @@
 
   if (playBtn) {
     playBtn.addEventListener('click', function () {
+      unlockAudio();
       applySettingsFromDOM();
       // Overlay hides on confirmed lock; if lock is unavailable it drops to drag-look fallback instead
       tryRequestPointerLock();
       if (!lockFallback) {
-        setStatus('Smart click: LMB grapple/fire - RMB hook - Hold F/E fire - 1-5/Q/Wheel weapons - Space boost - Esc pause');
+        setStatus('Smart click: LMB grapple/fire - RMB hook - Hold F/E fire - 1-5/Q/Wheel weapons - Space boost - Tab scoreboard - M mute - Esc pause');
       }
     });
   }
 
   function resetGame() {
+    hideScoreboard();
+    clearDamageIndicators();
+    lastHitSource = '';
+    lastHitDirLabel = '';
+    lastHitAtSim = -9999;
     releaseAllHooks();
     heldFiring = false;
     mouseFiring = false;
@@ -2037,6 +2549,8 @@
     toastTimer = 0;
 
     for (var i = 0; i < bots.length; i++) {
+      bots[i].downs = 0;
+      bots[i].scrappedYou = 0;
       resetBot(bots[i]);
     }
     for (var j = 0; j < pickups.length; j++) {
@@ -2402,7 +2916,7 @@
     hook.active = true;
     hook.attachAt = simNow;
     hook.anchor.copy(hit.point);
-    hook.restLength = Math.max(2.0, dist * 0.88);
+    hook.restLength = Math.max(2.0, dist * (gameMode === 'run' ? RUN_HOOK_ATTACH_SLACK : HOOK_ATTACH_SLACK));
     hook.ropeMesh.visible = true;
     hook.tipMesh.visible = true;
 
@@ -2421,6 +2935,7 @@
       hook.attachedBot = null;
       hook.anchorMesh = null;
     }
+    playGrappleSfx(!!hook.attachedBot);
     incrementStat('grapples', 1);
     markPlayerActed();
     if (tutorialActive && tutorialStepIdx === 8) finishTutorial(true);
@@ -2479,13 +2994,13 @@
           velocity.z += blendZ / blendLen * flingBoost;
         }
         releaseAllHooks();
-        velocity.y = Math.max(velocity.y + HOOK_JUMP_BOOST, 11);
+        velocity.y = Math.max(velocity.y + RUN_HOOK_JUMP_BOOST, 11);
         grounded = false;
         return;
       }
-      // Arena tangential release: keep some horizontal swing momentum as a forward boost
+      // Arena tangential release: calmer momentum boost for controllable swings
       if (hsNow > 0.5) {
-        var tangBoost = Math.min(hsNow * 0.35, 6) / hsNow;
+        var tangBoost = Math.min(hsNow * HOOK_TANG_FACTOR, HOOK_TANG_CAP) / hsNow;
         velocity.x += velocity.x * tangBoost;
         velocity.z += velocity.z * tangBoost;
       }
@@ -2506,6 +3021,7 @@
   }
 
   canvas.addEventListener('mousedown', function (e) {
+    unlockAudio();
     if (e.button === 1) {
       e.preventDefault();
       middleDragging = true;
@@ -2584,6 +3100,7 @@
     }
     fireCooldown = w.cooldown;
     vmRecoil = 0.14;
+    playShotSfx(currentWeapon);
 
     var muzzle = getMuzzleWorldPos();
     var lookDir = lookDirTmp;
@@ -2663,7 +3180,7 @@
     }
   }
 
-  var CODE_KEY_MAP = { KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd', KeyQ: 'q', KeyE: 'e', KeyF: 'f', KeyC: 'c', KeyR: 'r', KeyT: 't', Digit1: '1', Digit2: '2', Digit3: '3', Digit4: '4', Digit5: '5', Space: ' ' };
+  var CODE_KEY_MAP = { KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd', KeyQ: 'q', KeyE: 'e', KeyF: 'f', KeyC: 'c', KeyM: 'm', KeyR: 'r', KeyT: 't', Digit1: '1', Digit2: '2', Digit3: '3', Digit4: '4', Digit5: '5', Space: ' ' };
   function codeToKey(e) {
     if (e && e.code && CODE_KEY_MAP[e.code]) return CODE_KEY_MAP[e.code];
     return (e && typeof e.key === 'string') ? e.key.toLowerCase() : '';
@@ -2671,9 +3188,23 @@
 
   document.addEventListener('keydown', function (e) {
     if (capturingAction) return;
+    if (e.code === 'Tab' || e.key === 'Tab') {
+      if (!paused) {
+        e.preventDefault();
+        if (!scoreboardOpen) showScoreboard();
+      } else {
+        hideScoreboard();
+      }
+      return;
+    }
     if (typeof e.key !== 'string' && !e.code) return;
     var k = codeToKey(e);
     var actDown = actionForCode(e.code);
+    var tagNow = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+    if (!actDown && (e.code === 'KeyM' || k === 'm') && !e.repeat && tagNow !== 'INPUT' && tagNow !== 'SELECT' && tagNow !== 'TEXTAREA') {
+      setSfxEnabled(!sfxEnabled, true);
+      return;
+    }
     if (actDown) actionsDown[actDown] = true;
     if (k === ' ' || k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright') {
       e.preventDefault();
@@ -2746,6 +3277,11 @@
   });
 
   document.addEventListener('keyup', function (e) {
+    if (e.code === 'Tab' || e.key === 'Tab') {
+      if (scoreboardOpen) e.preventDefault();
+      hideScoreboard();
+      return;
+    }
     if (typeof e.key !== 'string' && !e.code) return;
     var k = codeToKey(e);
     var actUp = actionForCode(e.code);
@@ -2841,6 +3377,7 @@
 
   // --- Touch controls (guarded; desktop unaffected) ---
   document.addEventListener('touchstart', function () {
+    unlockAudio();
     if (document.body && document.body.classList) {
       try { document.body.classList.add('touch-ui'); } catch (eTouchUi) {}
     }
@@ -2979,12 +3516,13 @@
   } catch (eBtns) { /* touch buttons are cosmetic on desktop */ }
 
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden) { releaseAllHooks(); clearKeys(); }
+    if (document.hidden) { releaseAllHooks(); clearKeys(); hideScoreboard(); }
   });
 
   window.addEventListener('blur', function () {
     releaseAllHooks();
     clearKeys();
+    hideScoreboard();
   });
 
   // AABB collision resolution
@@ -3148,7 +3686,7 @@
       if (pFalloff > 0.15) {
         incrementStat('rocketJumps', 1);
         addTrauma(0.25);
-        if (gameMode !== 'run') damagePlayer(Math.round(18 * pFalloff), 'OWN RPG');
+        if (gameMode !== 'run') damagePlayer(Math.round(18 * pFalloff), 'OWN RPG', pos);
       }
     }
   }
@@ -3507,7 +4045,10 @@
         vel: dir.clone().multiplyScalar(cls.boltSpeed),
         life: 2.5,
         damage: cls.boltDamage,
-        sourceClass: cls.name.toUpperCase()
+        sourceClass: cls.name.toUpperCase(),
+        sourceBot: bot,
+        originX: muzzle.x,
+        originZ: muzzle.z
       });
     }
     return true;
@@ -3520,7 +4061,7 @@
     spawnTracer(muzzle, target, 0xc084fc, 0.05, 0.3);
     var d = pointSegmentDistance(playerPos, muzzle, target);
     if (d < 0.9) {
-      damagePlayer(bot.cls.boltDamage, bot.className.toUpperCase());
+      damagePlayer(bot.cls.boltDamage, bot.className.toUpperCase(), bot.pos);
     }
     shotsSinceRespawn += 1;
     return true;
@@ -4164,6 +4705,7 @@
     showToast(won ? 'MATCH WON' : 'UNITS WIN');
     setStatus(won ? ('Match won — first to ' + matchProfile.target + ' scrap!') : ('Units reached ' + matchProfile.target + ' scrap first — match lost'));
     if (matchSubEl) setText(matchSubEl, 'Match decided — freeplay scoring continues');
+    hideScoreboard();
     if (overlayEl) overlayEl.classList.add('hidden');
     if (winResultsEl && winResultsEl.classList) winResultsEl.classList.add('show');
     try { if (document.exitPointerLock) document.exitPointerLock(); } catch (eWinUnlock) {}
@@ -4471,6 +5013,11 @@
     pistolReloadLeft = 0;
     fireCooldown = 0;
     reloadTimer = 0;
+    hideScoreboard();
+    clearDamageIndicators();
+    lastHitSource = '';
+    lastHitDirLabel = '';
+    lastHitAtSim = -9999;
     releaseAllHooks();
     clearKeys();
     resetPools();
@@ -4732,6 +5279,7 @@
     mouseFiring = false;
     touchFiring = false;
     heldFiring = false;
+    hideScoreboard();
     releaseAllHooks();
     if (ringBeaconMesh) ringBeaconMesh.visible = false;
     var course = currentCourse();
@@ -4985,6 +5533,7 @@
     paused = (overlayEl ? !overlayEl.classList.contains('hidden') : false) || !!resultsOpen || !!winOpenNow;
 
     if (paused) {
+      if (scoreboardOpen) hideScoreboard();
       govAccum = 0;
       govUpVotes = 0;
       govManualLowVotes = 0;
@@ -5252,8 +5801,9 @@
       var dist = tmpVecA.length();
       if (dist > 0.1) {
         var dir = tmpVecA.divideScalar(dist);
-        var reelRateNow = (gameMode === 'run') ? 18 : HOOK_REEL_SPEED;
-        var pullAccNow = (gameMode === 'run') ? 46 : HOOK_PULL_ACCEL;
+        var reelRateNow = (gameMode === 'run') ? RUN_HOOK_REEL_SPEED : HOOK_REEL_SPEED;
+        var pullAccNow = (gameMode === 'run') ? RUN_HOOK_PULL_ACCEL : HOOK_PULL_ACCEL;
+        var stretchSpringNow = (gameMode === 'run') ? RUN_HOOK_STRETCH_SPRING : HOOK_STRETCH_SPRING;
         h.restLength = Math.max(2.2, h.restLength - reelRateNow * dt);
 
         // Pull player toward anchor
@@ -5266,13 +5816,25 @@
             velocity.addScaledVector(dir, -vRad);
           }
           var stretch = dist - h.restLength;
-          velocity.addScaledVector(dir, stretch * 18 * dt);
+          velocity.addScaledVector(dir, stretch * stretchSpringNow * dt);
         }
 
         // Tug attached bot toward player
         if (h.attachedBot) {
-          h.attachedBot.vel.addScaledVector(dir, -18 * dt);
+          h.attachedBot.vel.addScaledVector(dir, -HOOK_BOT_TUG * dt);
         }
+      }
+    }
+
+    // Arena-only gentle soft cap on hook-driven horizontal speed (Run mode uncapped)
+    if (gameMode !== 'run' && anyHooked) {
+      var hSpdHook = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
+      if (hSpdHook > HOOK_MAX_HSPEED) {
+        var excessHook = hSpdHook - HOOK_MAX_HSPEED;
+        var softTarget = HOOK_MAX_HSPEED + excessHook * Math.exp(-8 * dt);
+        var softScale = softTarget / hSpdHook;
+        velocity.x *= softScale;
+        velocity.z *= softScale;
       }
     }
 
@@ -5720,7 +6282,8 @@
         continue;
       }
       if (boltSegDist < 0.95) {
-        damagePlayer(eb.damage || 8, eb.sourceClass || 'UNIT');
+        var ebSrcPos = (eb.sourceBot && eb.sourceBot.alive) ? eb.sourceBot.pos : ((typeof eb.originX === 'number') ? { x: eb.originX, z: eb.originZ } : eb.prevPos);
+        damagePlayer(eb.damage || 8, eb.sourceClass || 'UNIT', ebSrcPos);
         poolRelease(boltPool, eb.mesh);
         enemyBolts.splice(ebi, 1);
         continue;
@@ -5776,13 +6339,20 @@
       minimapTick = 0;
       drawMinimap();
     }
+    if (scoreboardOpen) {
+      scoreboardTick += dt;
+      if (scoreboardTick >= 0.18) {
+        scoreboardTick = 0;
+        updateScoreboard();
+      }
+    }
 
     resizePendingRender = false;
     renderedFrameCount += 1;
     renderer.render(scene, camera);
   }
 
-  // Toast / hitmarker / vignette decay (extracted so animate stays readable)
+  // Toast / hitmarker / vignette / directional damage decay (extracted so animate stays readable)
   function supportTimers(dt) {
     if (toastTimer > 0) {
       toastTimer -= dt;
@@ -5794,6 +6364,27 @@
     if (hitmarkerTimer > 0) {
       hitmarkerTimer -= dt;
       if (hitmarkerTimer <= 0 && hitmarkerEl && hitmarkerEl.classList) hitmarkerEl.classList.remove('show');
+    }
+    if (damageDirTimer > 0) {
+      damageDirTimer = Math.max(0, damageDirTimer - dt);
+      if (damageDirTimer > 0) {
+        if (!reducedMotion && damageDirHasWorld) {
+          damageDirDeg = computeDamageBearingDeg(damageDirPosX, damageDirPosZ);
+        }
+        updateDamageDirectionVisual(damageDirDeg, Math.min(1, damageDirTimer / DAMAGE_DIR_DURATION));
+      } else {
+        updateDamageDirectionVisual(damageDirDeg, 0);
+      }
+    }
+    if (lastHitBadgeTimer > 0) {
+      lastHitBadgeTimer = Math.max(0, lastHitBadgeTimer - dt);
+      if (lastHitBadgeEl) {
+        var badgeOp = lastHitBadgeTimer > 0 ? Math.min(0.95, (lastHitBadgeTimer / 0.45) * 0.95).toFixed(2) : '0.00';
+        if (badgeOp !== lastHitBadgeOpacity) {
+          lastHitBadgeEl.style.opacity = badgeOp;
+          lastHitBadgeOpacity = badgeOp;
+        }
+      }
     }
     if (vignetteAmt > 0) vignetteAmt = Math.max(0, vignetteAmt - dt * 0.55);
     if (damageVignetteEl) {

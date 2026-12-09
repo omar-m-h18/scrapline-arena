@@ -66,6 +66,56 @@
 
       <div id="toast" role="status" aria-live="polite"></div>
 
+      <div id="scoreboard" aria-hidden="true">
+        <div class="sb-card">
+          <div class="sb-head">
+            <div>
+              <div id="sbMode" class="sb-mode">SCRAP RACE · NORMAL</div>
+              <div id="sbSub" class="sb-sub">Hold Tab · Esc pauses</div>
+            </div>
+            <div id="sbTime" class="sb-time">0:00.00</div>
+          </div>
+          <div id="sbArenaSection">
+            <div class="sb-race">
+              <div id="sbYouSide" class="sb-side sb-side-you">
+                <span class="sb-side-label">YOU</span>
+                <span id="sbYouScrap" class="sb-side-val">0 / 200</span>
+              </div>
+              <div id="sbUnitsSide" class="sb-side sb-side-units">
+                <span class="sb-side-label">UNITS</span>
+                <span id="sbUnitsScrap" class="sb-side-val">0 / 200</span>
+              </div>
+            </div>
+            <div class="sb-player-row sb-row-you">
+              <div class="sb-stat"><span class="sb-k">KILLS</span><span id="sbKills" class="sb-v">0</span></div>
+              <div class="sb-stat"><span class="sb-k">DOWNS</span><span id="sbDeaths" class="sb-v">0</span></div>
+              <div class="sb-stat"><span class="sb-k">SCORE / BEST</span><span id="sbScore" class="sb-v">0 / 0</span></div>
+              <div class="sb-stat"><span class="sb-k">HULL</span><span id="sbHull" class="sb-v">100%</span></div>
+              <div class="sb-stat"><span class="sb-k">CHARGE</span><span id="sbCharge" class="sb-v">100%</span></div>
+              <div class="sb-stat"><span class="sb-k">WEAPON</span><span id="sbWeapon" class="sb-v">Pistol (12)</span></div>
+            </div>
+            <div class="sb-table-head">
+              <span>RIVAL UNIT</span><span>STATUS</span><span>DIST</span><span>DOWNED</span><span>GOT YOU</span>
+            </div>
+            <div id="sbBotRows" class="sb-rows"></div>
+            <div id="sbLastHit" class="sb-last-hit">Last hit: —</div>
+          </div>
+          <div id="sbRunSection" style="display:none">
+            <div class="sb-run-grid">
+              <div class="sb-stat"><span class="sb-k">COURSE</span><span id="sbRunCourse" class="sb-v">—</span></div>
+              <div class="sb-stat"><span class="sb-k">TIME</span><span id="sbRunTime" class="sb-v">0:00.00</span></div>
+              <div class="sb-stat"><span class="sb-k">RING</span><span id="sbRunRing" class="sb-v">1/4</span></div>
+              <div class="sb-stat"><span class="sb-k">CORES</span><span id="sbRunCores" class="sb-v">0/3</span></div>
+              <div class="sb-stat"><span class="sb-k">SENTRY</span><span id="sbRunSentry" class="sb-v">ACTIVE</span></div>
+              <div class="sb-stat"><span class="sb-k">BEST</span><span id="sbRunBest" class="sb-v">--:--</span></div>
+            </div>
+          </div>
+          <div class="sb-foot">
+            <span id="sbAudioState">SFX: ON · M mute</span>
+          </div>
+        </div>
+      </div>
+
       <div id="hitmarker" aria-hidden="true">
         <span class="hm-line hm-a"></span>
         <span class="hm-line hm-b"></span>
@@ -76,6 +126,9 @@
         <span class="ch-center"></span>
         <span class="hook-dot right"></span>
       </div>
+
+      <div id="damageDirection" aria-hidden="true"></div>
+      <div id="lastHitBadge" aria-hidden="true"></div>
 
       <div id="nextRingArrow" aria-hidden="true">▲</div>
 
@@ -211,13 +264,15 @@
             <li><span class="control-name">Jump</span><span class="control-keys"><kbd>Space</kbd></span></li>
             <li><span class="control-name">Switch</span><span class="control-keys"><span class="control-note">Wheel or</span><kbd>1–5</kbd></span></li>
             <li><span class="control-name">Release</span><span class="control-keys"><kbd>R</kbd><span class="control-note">/</span><kbd>Space</kbd><span class="control-note">boost-release</span></span></li>
+            <li><span class="control-name">Scoreboard</span><span class="control-keys"><span class="control-note">Hold</span><kbd>Tab</kbd></span></li>
             <li class="run-only-row"><span class="control-name">Gauntlet</span><span class="control-keys"><kbd>R</kbd><span class="control-note">Restart run ·</span><kbd>C</kbd><span class="control-note">Slide ·</span><kbd>Space</kbd><span class="control-note">wall-kick ·</span><span class="control-note">Shoot orange cores (</span><kbd>F</kbd><span class="control-note">/ smart-LMB)</span></span></li>
           </ul>
-          <p class="controls-advanced">C slide · hold Space to bhop · Q last weapon · E/Shift hold-fire</p>
+          <p class="controls-advanced">C slide · hold Space to bhop · Q last weapon · E/Shift hold-fire · M mute SFX</p>
           <p class="controls-training">Training: follow the cyan arrow · Skip anytime in the training HUD</p>
           <div id="touchHelp">Touch — left stick move · drag canvas to look · GRAPPLE smart-clicks · guns auto-equip on pickup · tap a gun slot to equip · SLIDE button: slide on longer runs · SWAP cycles guns · drag anywhere left to move</div>
           <div class="settings-group">
             <label class="setting-check"><input type="checkbox" id="easyControlsToggle" checked> Easy controls — smart click (fires when no grapple in range)</label>
+            <label class="setting-check"><input type="checkbox" id="sfxToggle" checked> Sound effects — weapons, grapple &amp; damage (M to mute)</label>
             <label class="setting-check">Graphics quality <select id="qualitySelect"><option value="auto" selected>Auto (recommended)</option><option value="high">High</option><option value="balanced">Balanced</option><option value="low">Low</option></select></label>
             <p class="settings-note">Low-end devices: Auto recommended — may adjust resolution/shadows live.</p>
             <span id="qualityStatus"></span>

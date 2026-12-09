@@ -29,6 +29,8 @@ mouse sensitivity, FOV, shadow quality, and **Easy controls** (smart click, on b
 | `1`–`5` | Equip weapon (must be unlocked via pickup first) |
 | Mouse wheel | Cycle owned weapons |
 | `Q` | Swap back to previous weapon (skips it if its ammo is empty) |
+| Hold `Tab` | Live scoreboard / match status (Scrap Race, Gauntlet Run, Training) |
+| `M` | Toggle procedural sound effects on/off (syncs overlay checkbox) |
 | `Esc` | Pause / release pointer lock |
 
 The crosshair turns **red over a live bot** (`target-bot`) and green when a grapple target
@@ -173,11 +175,19 @@ stick look, RT hold to fire, LT/RB grapples, A jump (hold to bhop), X slide,
 Y next weapon, Start pauses. Touch gets a floating stick (appears where you
 touch in the lower-left) plus a weapon-swap button.
 
-### HUD
+### HUD & Audio
 
-Minimap (units, pads, pickups, your heading), quest tracker, killfeed, hitmarker,
-damage vignette (also pulses at low hull), hull and charge bars, weapon slots with
-ammo, speed/score readouts, and a contextual control hint.
+Minimap (units, pads, pickups, your heading), Scrap Race tracker, killfeed, hitmarker,
+damage vignette (also pulses at low hull), directional damage arc (`#damageDirection`) +
+brief last-hit attribution pill (`#lastHitBadge`), hold-`Tab` live scoreboard (`#scoreboard`
+with per-unit down/scrapped-you counters, leading-side emphasis, low-hull row tint, and
+Gauntlet/Training views), hull and charge bars, weapon slots with ammo, speed/score readouts,
+and a contextual control hint.
+
+Procedural WebAudio sound effects (no external audio files) cover **player weapon shots**,
+**grapple launch/attach**, and **player damage** only, toggled via **Sound effects** in
+settings or `M` (`scraplineSfx.v1`). Arena grapple physics are tuned calmer for
+controllable swings while Gauntlet Run keeps its faster speedrun grapple tuning.
 
 ## Run
 
