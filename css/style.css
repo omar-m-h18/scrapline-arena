@@ -873,6 +873,8 @@ body.tutorial-mode #lastHitBadge { display: none; }
 
 #speedState:empty { display: none; }
 
+#speedState.wallride{color:#ff2fd6}
+
 #hudSpeed.fast { color: #ff2fd6; }
 
 /* Weapon slots */
@@ -1689,7 +1691,7 @@ body.tutorial-mode #matchHud { display: none; }
   pointer-events: none;
 }
 
-body.run-mode #compass { top: calc(4rem + 1.7em); }
+body.run-mode #compass { top: calc(4rem + 3.9em); }
 
 body.tutorial-mode #compass { top: calc(4rem + 8.2em); }
 

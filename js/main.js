@@ -277,6 +277,15 @@
   var ARENA_HALF = 24;
   var WALL_HEIGHT = 14;
   var GRAVITY = -24;
+  // Wallride (run mode + tutorial exception): ride a wall at speed, jump off it.
+  var WALLRIDE_GRAVITY_SCALE = 0.22;
+  var WALLRIDE_ENTRY_SPEED = 7;
+  var WALLRIDE_REENTRY_SPEED = 10;
+  var WALLRIDE_EXIT_SPEED = 4.5;
+  var WALLRIDE_STICK_ACCEL = 6;
+  var WALLRIDE_GRACE_SECS = 0.12;
+  var WALLRIDE_TILT_RAD = 0.21;
+  var WALLRIDE_JUMP_BOOST = 10;
   var GROUND_ACCEL = 72;
   var AIR_ACCEL = 28;
   var JUMP_SPEED = 10.5;
@@ -529,7 +538,7 @@
       goal: 'SPACE off walls to kick upward, grapple the pillar, land the perch. Kicks are the fast line, grapples always work.',
       grades: { S: 12, A: 17, B: 26 },
       rings: [
-        { label: 'EAST KICK', pos: new THREE.Vector3(20, 5, 4) },
+        { label: 'EAST WALLRIDE', pos: new THREE.Vector3(20, 5, 4) },
         { label: 'FIN KICK', pos: new THREE.Vector3(17, 8, -8) },
         { label: 'PILLAR LEAP', pos: new THREE.Vector3(8, 10.5, -16) },
         { label: 'NORTH PERCH', pos: new THREE.Vector3(0, 10.5, -18) }
@@ -564,6 +573,14 @@
   // Kick-fin wall for Perch Protocol (visible in arena too, grappleable)
   var kickFinMesh = addBoxBlock(23.2, 5, -2, 1.6, 10, 5, 0xb45309, true, 0xfbbf24);
   if (colliderMeshes && kickFinMesh) colliderMeshes.push(kickFinMesh);
+
+  // Emissive guide strip along the east-wall ride segment (visual only, no collider)
+  var eastRideStrip = new THREE.Mesh(
+    new THREE.BoxGeometry(0.12, 10, 12),
+    new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  eastRideStrip.position.set(23.85, 5, -2);
+  scene.add(eastRideStrip);
 
   // Slide-lane floor strips along z=13.5 (decals, no colliders)
   var slideStripMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.35, depthWrite: false });
@@ -698,6 +715,7 @@
   var tutPickupDone = false;
   var tutSlideDone = false;
   var tutWallKicked = false;
+  var tutRideJumped = false;
   var tutBoostCount = 0;
   var tutStepTimer = 0;
   var matchWon = false;
@@ -842,6 +860,24 @@
   var bhopChainUntil = -9999;
   var prevGroundedFrame = false;
   var lastWallNormalX = 0;
+  var wallriding = false;
+  var wallNormalV = new THREE.Vector3(1, 0, 0);
+  var wallSideSign = 1;
+  var wallContactAt = -9999;
+  var wallGraceT = 0;
+  var wallrideEnteredAt = -9999;
+  var sparkTimer = 0;
+  var scrapeTimer = 0;
+  var fovPulseUntil = -9999;
+  var sparkTmpA = new THREE.Vector3();
+  var sparkTmpB = new THREE.Vector3();
+  var wallGravScale = 1;
+  var rideRoll = 0;
+  var rideJumpNormalX = 0;
+  var rideJumpNormalZ = 0;
+  var lastRideJumpAt = -9999;
+  var preResVelX = 0;
+  var preResVelZ = 0;
   var lastWallNormalZ = 0;
   var lastWallAt = -9999;
   var lastWallJumpAt = -9999;
@@ -1083,6 +1119,23 @@
     disconnectOnEnd(src, [flt, gain]);
     src.start(tStart);
     src.stop(tStart + dur + 0.01);
+  }
+
+  function sfxWallrideTick(kind) {
+    if (!sfxEnabled) return;
+    var ctx = ensureAudio();
+    if (!ctx || !audioMasterGain) return;
+    if (ctx.state === 'suspended') unlockAudio();
+    try {
+      var t0w = ctx.currentTime;
+      if (kind === 'enter') {
+        sfxNoise(ctx, t0w, 0.07, 0.22, 'lowpass', 900, 300);
+      } else if (kind === 'jump') {
+        sfxNoise(ctx, t0w, 0.06, 0.2, 'bandpass', 1600, 2800, 1.8);
+      } else {
+        sfxNoise(ctx, t0w, 0.045, 0.12, 'highpass', 2400, 1200);
+      }
+    } catch (eWallSfx) {}
   }
 
   function playShotSfx(weaponType) {
@@ -2915,6 +2968,7 @@
     var hook = hooks[hookIndex];
     hook.active = true;
     hook.attachAt = simNow;
+    if (wallriding) exitWallride();
     hook.anchor.copy(hit.point);
     hook.restLength = Math.max(2.0, dist * (gameMode === 'run' ? RUN_HOOK_ATTACH_SLACK : HOOK_ATTACH_SLACK));
     hook.ropeMesh.visible = true;
@@ -2957,6 +3011,116 @@
     } else {
       shootHook(hookIndex);
     }
+  }
+
+  function exitWallride() {
+    wallriding = false;
+    wallGraceT = 0;
+    wallGravScale = 1;
+  }
+
+  // Wallride state machine (run mode; tutorial-arena exception for step 8 teaching).
+  // Entry needs a fresh wall contact, speed into the wall, and fast tangential motion.
+  // Perimeter walls are contacted via the arena clamp bound (resolver never overlaps
+  // them because clampToArena stops the player 0.25m short) — synthesized as bound contact.
+  function updateWallride(dt) {
+    var ridingAllowed = (gameMode === 'run' || tutorialActive);
+    if (!ridingAllowed) {
+      if (wallriding) exitWallride();
+      rideRoll += (0 - rideRoll) * Math.min(1, 10 * dt);
+      return;
+    }
+    var boundNx = 0;
+    var boundNz = 0;
+    var boundFresh = false;
+    var boundLim = ARENA_HALF - 0.61;
+    if (playerPos.x >= boundLim && preResVelX > 0.5) { boundNx = -1; boundFresh = true; }
+    else if (playerPos.x <= -boundLim && preResVelX < -0.5) { boundNx = 1; boundFresh = true; }
+    else if (playerPos.z >= boundLim && preResVelZ > 0.5) { boundNz = -1; boundFresh = true; }
+    else if (playerPos.z <= -boundLim && preResVelZ < -0.5) { boundNz = 1; boundFresh = true; }
+    var resolverFresh = (simNow - lastWallAt < 0.06) && (lastWallNormalX !== 0 || lastWallNormalZ !== 0);
+    var contactFresh = boundFresh || resolverFresh;
+    var curNx = boundFresh ? boundNx : lastWallNormalX;
+    var curNz = boundFresh ? boundNz : lastWallNormalZ;
+    var anyHookedNow = hooks[0].active || hooks[1].active;
+    var velDotCurN = velocity.x * curNx + velocity.z * curNz;
+    var preDotCurN = preResVelX * curNx + preResVelZ * curNz;
+    var tangX = velocity.x - curNx * velDotCurN;
+    var tangZ = velocity.z - curNz * velDotCurN;
+    var tangSpeed = Math.sqrt(tangX * tangX + tangZ * tangZ);
+    if (!wallriding) {
+      if (!grounded && contactFresh && !anyHookedNow && preDotCurN < -0.5) {
+        var needSpeed = WALLRIDE_ENTRY_SPEED;
+        if (simNow - lastRideJumpAt < 1.0 && (curNx * rideJumpNormalX + curNz * rideJumpNormalZ) > 0.7) {
+          needSpeed = WALLRIDE_REENTRY_SPEED;
+        }
+        if (tangSpeed > needSpeed) {
+          wallriding = true;
+          wallNormalV.set(curNx, 0, curNz);
+          wallContactAt = simNow;
+          wallGraceT = 0;
+          wallGravScale = WALLRIDE_GRAVITY_SCALE;
+          var rightXNow = Math.cos(yaw);
+          var rightZNow = -Math.sin(yaw);
+          var sideDot = rightXNow * (-curNx) + rightZNow * (-curNz);
+          wallSideSign = sideDot >= 0 ? 1 : -1;
+          wallrideEnteredAt = simNow;
+          fovPulseUntil = simNow + 0.25;
+          sparkTimer = 0;
+          scrapeTimer = 0;
+          sfxWallrideTick('enter');
+        }
+      }
+    } else {
+      if (grounded || anyHookedNow || tangSpeed < WALLRIDE_EXIT_SPEED) {
+        exitWallride();
+      } else if (contactFresh) {
+        // Adopt current contact normal (covers corner carry: perpendicular new wall)
+        wallNormalV.set(curNx, 0, curNz);
+        wallContactAt = simNow;
+        wallGraceT = 0;
+        var rightXNow2 = Math.cos(yaw);
+        var rightZNow2 = -Math.sin(yaw);
+        var sideDot2 = rightXNow2 * (-curNx) + rightZNow2 * (-curNz);
+        wallSideSign = sideDot2 >= 0 ? 1 : -1;
+      } else {
+        wallGraceT += dt;
+        if (wallGraceT > WALLRIDE_GRACE_SECS) exitWallride();
+      }
+    }
+    if (wallriding) {
+      // Stick force into the wall so resolver contact persists; tangential untouched.
+      if (contactFresh) {
+        velocity.x += -wallNormalV.x * WALLRIDE_STICK_ACCEL * dt;
+        velocity.z += -wallNormalV.z * WALLRIDE_STICK_ACCEL * dt;
+      }
+      sparkTimer -= dt;
+      if (sparkTimer <= 0 && contactFresh) {
+        sparkTimer = 0.03;
+        sparkTmpA.copy(playerPos);
+        sparkTmpA.y -= 0.8;
+        sparkTmpB.copy(sparkTmpA);
+        sparkTmpB.x += -wallNormalV.x * 1.4 + (Math.random() - 0.5) * 0.6;
+        sparkTmpB.z += -wallNormalV.z * 1.4 + (Math.random() - 0.5) * 0.6;
+        sparkTmpB.y -= 0.4 + Math.random() * 0.5;
+        spawnTracer(sparkTmpA, sparkTmpB, 0xffaa33, 0.03, 0.18);
+      }
+      scrapeTimer -= dt;
+      if (scrapeTimer <= 0) {
+        scrapeTimer = 0.09;
+        sfxWallrideTick('tick');
+      }
+      var graceFrac = wallGraceT > 0 ? Math.min(1, wallGraceT / WALLRIDE_GRACE_SECS) : 0;
+      wallGravScale = WALLRIDE_GRAVITY_SCALE + (1 - WALLRIDE_GRAVITY_SCALE) * graceFrac;
+    }
+    var targetRoll = 0;
+    if (wallriding && !reducedMotion) {
+      // camera.rotation.z positive rolls horizon CCW (left down); wall on right (side +1)
+      // must drop the right side, hence negative z.
+      targetRoll = -wallSideSign * WALLRIDE_TILT_RAD;
+    }
+    if (reducedMotion) rideRoll = 0;
+    else rideRoll += (targetRoll - rideRoll) * Math.min(1, 10 * dt);
   }
 
   function doWallJump() {
@@ -3006,6 +3170,30 @@
       }
       releaseAllHooks();
       velocity.y = Math.max(velocity.y + HOOK_JUMP_BOOST, HOOK_JUMP_BOOST);
+    } else if ((gameMode === 'run' || tutorialActive) && wallriding && spacePressedEdge) {
+      var vnRide = velocity.x * wallNormalV.x + velocity.z * wallNormalV.z;
+      if (vnRide < 0) {
+        velocity.x -= wallNormalV.x * vnRide;
+        velocity.z -= wallNormalV.z * vnRide;
+      }
+      velocity.x += wallNormalV.x * WALLRIDE_JUMP_BOOST;
+      velocity.z += wallNormalV.z * WALLRIDE_JUMP_BOOST;
+      var hSpeedRide = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
+      if (hSpeedRide > 0.1) {
+        var boostedSpeed = Math.min(hSpeedRide * 1.06, hSpeedRide + 4);
+        var boostScale = boostedSpeed / hSpeedRide;
+        velocity.x *= boostScale;
+        velocity.z *= boostScale;
+      }
+      velocity.y = Math.max(velocity.y, 11.5);
+      rideJumpNormalX = wallNormalV.x;
+      rideJumpNormalZ = wallNormalV.z;
+      lastRideJumpAt = simNow;
+      exitWallride();
+      spacePressedEdge = false;
+      jumpBufferUntil = -9999;
+      tutRideJumped = true;
+      sfxWallrideTick('jump');
     } else if ((gameMode === 'run' || tutorialActive) && !grounded && spacePressedEdge && doWallJump()) {
       spacePressedEdge = false;
       jumpBufferUntil = -9999;
@@ -3749,8 +3937,9 @@
         setText(hudSpeedEl, hSpdHud.toFixed(1) + ' m/s');
         try { hudSpeedEl.classList.toggle('fast', hSpdHud > 16); } catch (eFastCls) {}
         if (speedStateEl) {
-          var speedStateTxt = isSliding ? 'SLIDE' : (!grounded ? 'AIR' : ((bhopChainCount > 0 && simNow < bhopChainUntil) ? 'BHOP' : ''));
+          var speedStateTxt = isSliding ? 'SLIDE' : (wallriding ? 'WALLRIDE' : (!grounded ? 'AIR' : ((bhopChainCount > 0 && simNow < bhopChainUntil) ? 'BHOP' : '')));
           setText(speedStateEl, speedStateTxt);
+          try { speedStateEl.classList.toggle('wallride', wallriding); } catch (eWallCls) {}
         }
       } else {
         setText(hudSpeedEl, velocity.length().toFixed(1) + ' m/s');
@@ -4479,7 +4668,7 @@
     { id: 'shoot', title: 'SHOOT', text: 'Hit a rival unit with your gun (F or smart LMB). Bots can hurt you now — regen saves you.', pos: null },
     { id: 'pickup', title: 'PICKUP', text: 'Grab a glowing weapon cube. The yellow PULSE crate is dead ahead of spawn.', pos: new THREE.Vector3(0, 2, 11) },
     { id: 'slide', title: 'SLIDE', text: 'Run fast, then hold C to slide and keep your speed.', pos: new THREE.Vector3(-6, 1.5, 13) },
-    { id: 'wallkick', title: 'WALL-KICK', text: 'Jump against a wall and press SPACE mid-air to wall-kick.', pos: new THREE.Vector3(22, 4, 0) },
+    { id: 'wallkick', title: 'WALL-KICK', text: 'Ride a wall: jump at a wall at speed to wallride, then SPACE to jump off!', pos: new THREE.Vector3(22, 4, 0) },
     { id: 'contracts', title: 'CONTRACTS', text: 'Training complete! SCRAP RACE: first to 100 scrap wins the match — destroy rival units (+10).', pos: null }
   ];
 
@@ -4550,6 +4739,7 @@
     tutPickupDone = false;
     tutSlideDone = false;
     tutWallKicked = false;
+    tutRideJumped = false;
     tutBoostCount = 0;
     tutStepTimer = 0;
   }
@@ -4638,10 +4828,10 @@
     } else if (st.id === 'slide') {
       if (tutSlideDone) { advanceTutorialStep(); return; }
     } else if (st.id === 'wallkick') {
-      if (tutWallKicked) { advanceTutorialStep(); return; }
+      if (tutRideJumped || tutWallKicked) { advanceTutorialStep(); return; }
       if (tutBoostCount >= 2) {
         advanceTutorialStep();
-        showToast('Wall-kick is fastest here: SPACE against a wall mid-air');
+        showToast('Wall-kick is fastest here: SPACE against a wall mid-air — wallride covered it');
         return;
       }
     } else if (st.id === 'contracts') {
@@ -5417,6 +5607,9 @@
     // Run-mode FOV kick with horizontal speed: settingsFov + min(14, hSpeed*0.55), lerp 6/s
     var hSpdNow = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
     var targetFov = settingsFov + Math.max(0, Math.min(14, hSpdNow * 0.55)) * (reducedMotion ? 0 : (fovKickReduce ? 0.35 : 1));
+    if (!reducedMotion && simNow < fovPulseUntil) {
+      targetFov += 3 * Math.max(0, (fovPulseUntil - simNow) / 0.25);
+    }
     if (Math.abs(camera.fov - targetFov) > 0.05) {
       camera.fov += (targetFov - camera.fov) * Math.min(1, 6 * dt);
       camera.updateProjectionMatrix();
@@ -5773,7 +5966,7 @@
     velocity.z += accZNow * dt;
 
     // Gravity
-    velocity.y += GRAVITY * dt;
+    velocity.y += GRAVITY * dt * (wallriding ? wallGravScale : 1);
 
     // Grapple Hook Physics
     for (var hi = 0; hi < 2; hi++) {
@@ -5851,6 +6044,8 @@
 
     // Integrate player & resolve AABB collisions
     playerPos.addScaledVector(velocity, dt);
+    preResVelX = velocity.x;
+    preResVelZ = velocity.z;
     grounded = resolveEntityAABB(playerPos, velocity, PLAYER_HALF_W, PLAYER_HALF_H, PLAYER_HALF_D, true);
     clampToArena(playerPos, velocity);
     if (Math.abs(playerPos.x) > ARENA_HALF + 2 || Math.abs(playerPos.z) > ARENA_HALF + 2) {
@@ -5869,6 +6064,7 @@
       showToast('RETURNED TO ARENA');
       setStatus('RETURNED TO ARENA');
     }
+    updateWallride(dt);
     if (grounded && !prevGroundedFrame) landGraceUntil = simNow + 0.12;
     if (grounded) lastGroundedAt = simNow;
     // Run: buffered jump consumed on landing
@@ -5955,7 +6151,7 @@
     camera.position.set(playerPos.x, playerPos.y + eyeOff, playerPos.z);
     camera.rotation.y = yaw;
     camera.rotation.x = pitch;
-    camera.rotation.z = 0;
+    camera.rotation.z = rideRoll;
     if (shakeTrauma > 0 && shakeEnabled && !reducedMotion) {
       var traumaSq = shakeTrauma * shakeTrauma;
       camera.rotation.y += Math.sin(now * 0.047) * 0.045 * traumaSq;
@@ -6395,6 +6591,28 @@
       }
     }
   }
+
+  // Debug/verification hook (harmless in prod; used by copy-mode screenshots)
+  window.ScraplineDebug = {
+    state: function () {
+      return {
+        pos: playerPos.toArray(),
+        vel: velocity.toArray(),
+        riding: wallriding,
+        normal: wallNormalV ? wallNormalV.toArray() : null,
+        mode: gameMode
+      };
+    },
+    teleport: function (x, y, z, yawIn, pitchIn) {
+      playerPos.set(x, y, z);
+      yaw = (typeof yawIn === 'number') ? yawIn : yaw;
+      pitch = (typeof pitchIn === 'number') ? pitchIn : pitch;
+      velocity.set(0, 0, 0);
+      releaseAllHooks();
+      if (typeof exitWallride === 'function') exitWallride();
+    },
+    setVel: function (x, y, z) { velocity.set(x, y, z); }
+  };
 
   if (modeArenaBtnEl && modeArenaBtnEl.classList) modeArenaBtnEl.classList.add('active');
   if (modeRunBtnEl && modeRunBtnEl.classList) modeRunBtnEl.classList.remove('active');

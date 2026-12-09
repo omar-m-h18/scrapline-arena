@@ -164,6 +164,15 @@ antialiasing off decided before the renderer is created; expect roughly
 30fps in a 720p window. Manually picking a higher tier re-enables AA only
 after a page restart.
 
+### Wallriding (Gauntlet)
+
+Hit a wall at speed while airborne and you ride it: gravity mostly lets go,
+you stick to the surface, and **SPACE** kicks you off it (one kick per wall
+contact; re-riding the same wall immediately needs more speed). Ride lines
+are marked with cyan edge strips, the HUD shows WALLRIDE, and Perch
+Protocol's first ring is an east-wall ride. Wallriding is Gauntlet-only
+(plus the tutorial step that teaches it).
+
 ### Accessibility & controls
 
 Rebind movement/jump/slide/fire/grapple/prev-weapon keys in the overlay's
