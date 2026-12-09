@@ -1955,8 +1955,10 @@ body.run-mode #courseSelect { display: block; }
   color: var(--text-muted);
 }
 
-/* MVP baseline: one room only — tower floor rows stay in DOM (JS dormant) but hidden */
+/* MVP rooms: tower floor rows stay in DOM (JS dormant) but hidden; rooms 01/02 visible */
 #courseSelect .course-row { display: none; }
+#courseSelect .course-row[data-course="4"],
+#courseSelect .course-row[data-course="5"] { display: grid; }
 
 .course-row {
   position: relative;

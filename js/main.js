@@ -578,10 +578,28 @@
       introGoal: 'Reach the glowing EXIT door at the far end. R restarts instantly.',
       grades: { S: 13, A: 18, B: 28 },
       zoneRectOverride: { x0: 8, x1: 23, z0: -20, z1: 20 },
+      mvp: true,
+      hurdleSpec: { x: 16, y: 0.45, z: 12, w: 6, h: 0.9, d: 0.8 },
       guidePoints: [[12.5, 2, 16], [12, 7, 9], [13, 6, 0], [19, 5, -9], [20, 3, -17]],
       exitColumn: true,
       rings: [
         { label: 'EXIT', pos: new THREE.Vector3(20, 3, -18) }
+      ],
+      corePositions: [],
+      sentryPos: null
+    },
+    {
+      name: 'ROOM 02 · PERIMETER LAP', spawn: new THREE.Vector3(-19, 1.05, 17), yaw: 0.12, pitch: 0.06,
+      goal: 'Lap the room: wallride the west wall north, grapple the north anchors east, drop through the middle to the EXIT door.',
+      introGoal: 'Perimeter lap: ride the west wall, grapple east along the north anchors, exit SE.',
+      grades: { S: 26, A: 36, B: 55 },
+      mvp: true,
+      zoneRectOverride: { x0: -21, x1: 21, z0: -21, z1: 21 },
+      guidePoints: [[-19, 2, 16], [-20, 4, -4], [-16, 11, -16], [0, 10, -18], [16, 11, -16], [0, 6, 0], [10, 4, 10], [18, 2, 16]],
+      exitColumn: true,
+      hurdleSpec: { x: -19.8, y: 0.45, z: 8, w: 2.4, h: 0.9, d: 0.8 },
+      rings: [
+        { label: 'EXIT', pos: new THREE.Vector3(18, 2, 16) }
       ],
       corePositions: [],
       sentryPos: null
@@ -628,25 +646,26 @@
       rdef.numSprite.position.set(rdef.pos.x, rdef.pos.y + 3.2, rdef.pos.z);
       courseDef.group.add(rdef.numSprite);
     }
-    if (rci === 4) {
-      var hurdleMesh = new THREE.Mesh(new THREE.BoxGeometry(6, 0.9, 0.8), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6, metalness: 0.3 }));
-      hurdleMesh.position.set(16, 0.45, 12);
+    if (courseDef.hurdleSpec) {
+      var hs = courseDef.hurdleSpec;
+      var hurdleMesh = new THREE.Mesh(new THREE.BoxGeometry(hs.w, hs.h, hs.d), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6, metalness: 0.3 }));
+      hurdleMesh.position.set(hs.x, hs.y, hs.z);
       hurdleMesh.castShadow = true;
       hurdleMesh.receiveShadow = true;
       courseDef.group.add(hurdleMesh);
-      var hurdleTrim = new THREE.Mesh(new THREE.BoxGeometry(6.14, 0.12, 0.94), new THREE.MeshStandardMaterial({ color: 0x111827, emissive: 0xf59e0b, emissiveIntensity: 1.0 }));
-      hurdleTrim.position.set(16, 0.96, 12);
+      var hurdleTrim = new THREE.Mesh(new THREE.BoxGeometry(hs.w + 0.14, 0.12, hs.d + 0.14), new THREE.MeshStandardMaterial({ color: 0x111827, emissive: 0xf59e0b, emissiveIntensity: 1.0 }));
+      hurdleTrim.position.set(hs.x, hs.y + hs.h * 0.5 + 0.06, hs.z);
       courseDef.group.add(hurdleTrim);
       courseDef.hurdleMesh = hurdleMesh;
-      courseDef.hurdleBox = { minX: 13, maxX: 19, minY: 0, maxY: 0.9, minZ: 11.6, maxZ: 12.4 };
-      if (courseDef.exitColumn && courseDef.rings.length > 0) {
-        var exitColMesh = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.35, 0.35, 10, 12, 1, true),
-          new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
-        );
-        exitColMesh.position.set(courseDef.rings[0].pos.x, courseDef.rings[0].pos.y + 2, courseDef.rings[0].pos.z);
-        courseDef.group.add(exitColMesh);
-      }
+      courseDef.hurdleBox = { minX: hs.x - hs.w * 0.5, maxX: hs.x + hs.w * 0.5, minY: hs.y - hs.h * 0.5, maxY: hs.y + hs.h * 0.5, minZ: hs.z - hs.d * 0.5, maxZ: hs.z + hs.d * 0.5 };
+    }
+    if (courseDef.exitColumn && courseDef.rings.length > 0) {
+      var exitColMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.35, 0.35, 10, 12, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+      );
+      exitColMesh.position.set(courseDef.rings[0].pos.x, courseDef.rings[0].pos.y + 2, courseDef.rings[0].pos.z);
+      courseDef.group.add(exitColMesh);
     }
   }
 
@@ -1068,7 +1087,7 @@
   var CP_RADIUS = 4.2;
   var CP_FINISH_RADIUS = 5.0;
   var currentCourseIdx = 0;
-  var STAGE_ORDER = [4];
+  var STAGE_ORDER = [4, 5];
   var stagesData = { cleared: [] };
   try {
     var rawStages = window.localStorage ? window.localStorage.getItem('scraplineStages.v1') : null;
@@ -5879,7 +5898,7 @@
     } else {
       gradeNext = 'B needs <' + fmtTime(course.grades.B) + ' (' + (finalTime - course.grades.B).toFixed(2) + 's to go)';
     }
-    if (runResultTitleEl) setText(runResultTitleEl, currentCourseIdx === 4 ? 'EXIT REACHED' : course.name);
+    if (runResultTitleEl) setText(runResultTitleEl, course.mvp ? 'EXIT REACHED' : course.name);
     setText(runResultTimeEl, fmtTime(finalTime));
     setText(runResultGradeEl, isTraining ? 'DONE' : (isPractice ? 'PRACTICE' : grade));
     if (runResultGradeEl) {
@@ -5917,7 +5936,7 @@
       if (typeof tb === 'number') totalBest += tb;
       else allBest = false;
     }
-    if (runResultTotalEl && currentCourseIdx === 4) {
+    if (runResultTotalEl && course.mvp) {
       runResultTotalEl.style.display = 'none';
     } else if (runResultTotalEl) {
       runResultTotalEl.style.display = '';
@@ -5930,7 +5949,7 @@
     }
     updateRunBestHUD();
     refreshCourseSelect();
-    if (runNextBtnEl) runNextBtnEl.style.display = (currentCourseIdx === 4) ? 'none' : '';
+    if (runNextBtnEl) runNextBtnEl.style.display = (STAGE_ORDER.indexOf(currentCourseIdx) === STAGE_ORDER.length - 1) ? 'none' : '';
     if (runResultsEl && runResultsEl.classList) runResultsEl.classList.add('show');
     if (overlayEl) overlayEl.classList.add('hidden');
     try { if (document.exitPointerLock) document.exitPointerLock(); } catch (eExitLock) {}
