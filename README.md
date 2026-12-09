@@ -193,6 +193,15 @@ when it's off-screen.
 grapple → wallride → core+exit), untimed, each gate only opens when you
 actually do the move — the coach line tells you what's missing.
 
+### MVP baseline (current Gauntlet)
+
+One room, one exit: sprint north from spawn, hurdle the low block, ride the
+SE pad up, grapple north across the gap, wallride the east wall, and drop
+through the glowing EXIT door in the NE corner. First move starts the
+timer, **R** restarts instantly, falling far from the line recalls you to
+spawn free. Beat S <13s / A <18 / B <28. The tower floors and training bay
+remain in the code dormant pending playtest of this baseline.
+
 ### Building stages (Gauntlet)
 
 The three courses are floors of one tower, climbed in order: **B1
