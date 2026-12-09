@@ -184,6 +184,15 @@ stick look, RT hold to fire, LT/RB grapples, A jump (hold to bhop), X slide,
 Y next weapon, Start pauses. Touch gets a floating stick (appears where you
 touch in the lower-left) plus a weapon-swap button.
 
+Rings are numbered and sequenced: only the current ring is bright (with a
+beacon column and a dashed guide line from spawn), future rings are faint
+ghosts, passed rings turn green. An edge marker points at the next ring
+when it's off-screen.
+
+**B0 Training Bay** is the first floor: five verb gates (slide → pad →
+grapple → wallride → core+exit), untimed, each gate only opens when you
+actually do the move — the coach line tells you what's missing.
+
 ### Building stages (Gauntlet)
 
 The three courses are floors of one tower, climbed in order: **B1

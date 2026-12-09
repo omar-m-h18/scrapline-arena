@@ -121,6 +121,12 @@
   var practiceToggleEl = document.getElementById('practiceToggle');
   var practiceHudEl = document.getElementById('practiceHud');
   var coachTipEl = document.getElementById('coachTip');
+  var stageIntroEl = document.getElementById('stageIntro');
+  var stageIntroTitleEl = document.getElementById('stageIntroTitle');
+  var stageIntroGoalEl = document.getElementById('stageIntroGoal');
+  var nextRingMarkerEl = document.getElementById('nextRingMarker');
+  var stageIntroToken = 0;
+  var nearProjTmp = new THREE.Vector3();
   var sfxToggleEl = document.getElementById('sfxToggle');
   var damageDirectionEl = document.getElementById('damageDirection');
   var lastHitBadgeEl = document.getElementById('lastHitBadge');
@@ -510,6 +516,7 @@
     {
       name: 'L1 · ASSEMBLY FLOOR', spawn: new THREE.Vector3(0, 1.05, 16), yaw: -1.03, pitch: 0.20,
       goal: 'Ride the cyan pad, grapple the pink beams, release with SPACE to fly. Shoot orange cores on your line, down the sentry.',
+      introGoal: 'Swing the line: grapple, release with SPACE, fly the pink rings.',
       grades: { S: 13, A: 20, B: 30 }, // x1.3 calmer grapple retune (was 10/15/23)
       rings: [
         { label: 'PAD LAUNCH', pos: new THREE.Vector3(10, 6, 10), padTrigger: true },
@@ -523,6 +530,7 @@
     {
       name: 'B1 · DECOMMISSION BAY', spawn: new THREE.Vector3(-19, 1.05, 12.5), yaw: -1.62, pitch: 0.05,
       goal: 'Hold C to slide fast lanes, hop the gaps, ride the pad. Body-height cores — shoot while you slide.',
+      introGoal: 'Slide the bay lanes, ride the pad, shoot cores as you speed past.',
       grades: { S: 11, A: 17, B: 26 }, // x1.3 calmer grapple retune (was 8.5/13/20)
       rings: [
         { label: 'SLIDE START', pos: new THREE.Vector3(-8, 2, 13) },
@@ -536,6 +544,7 @@
     {
       name: 'L2 · GANTRY PERCH', spawn: new THREE.Vector3(20, 1.05, 14), yaw: 0, pitch: 0.15,
       goal: 'Ride the east wall, SPACE to kick off it, grapple the pillar, land the perch. Shoot orange cores on your line.',
+      introGoal: 'Ride the east wall, kick off pillars, land the perch.',
       grades: { S: 16, A: 22, B: 34 }, // x1.3 calmer grapple retune (was 12/17/26)
       rings: [
         { label: 'EAST WALLRIDE', pos: new THREE.Vector3(20, 5, 4) },
@@ -545,6 +554,22 @@
       ],
       corePositions: [[18, 7, -4], [11, 9.5, -14], [16, 12, -16]],
       sentryPos: [16, 18, -16]
+    },
+    {
+      name: 'B0 · TRAINING BAY', spawn: new THREE.Vector3(16, 1.05, 16), yaw: 0.3, pitch: 0.05,
+      goal: 'Learn the moves gate by gate: slide, pad, grapple, wallride, core.',
+      introGoal: 'Training Bay: slide, pad, grapple, wallride, then shoot the core.',
+      grades: { S: 999, A: 999, B: 999 },
+      training: true,
+      rings: [
+        { label: 'SLIDE GATE', pos: new THREE.Vector3(16, 2, 8), require: 'slide', coach: 'Gate 1: press C to SLIDE through the ring' },
+        { label: 'PAD GATE', pos: new THREE.Vector3(10, 6, 10), padTrigger: true, require: 'pad', coach: 'Ride the cyan pad up through the ring' },
+        { label: 'GRAPPLE GATE', pos: new THREE.Vector3(6, 11, 0), require: 'hook', coach: 'Hold LMB on the beam to grapple through' },
+        { label: 'WALLRIDE GATE', pos: new THREE.Vector3(21, 5, -8), require: 'wallride', coach: 'Jump at the east wall at speed to WALLRIDE, SPACE to jump off through the ring' },
+        { label: 'EXIT GATE', pos: new THREE.Vector3(8, 5, -16), require: 'core', coach: 'Shoot the orange core, then exit through the final ring' }
+      ],
+      corePositions: [[8, 7, -14]],
+      sentryPos: null
     }
   ];
 
@@ -553,6 +578,23 @@
   }
 
   var runRingGeom = new THREE.TorusGeometry(3.0, 0.16, 10, 40);
+  function makeNumberSprite(n, colorCss) {
+    var numCanvas = document.createElement('canvas');
+    numCanvas.width = 128;
+    numCanvas.height = 128;
+    var nctx = numCanvas.getContext('2d');
+    nctx.font = 'bold 84px monospace';
+    nctx.textAlign = 'center';
+    nctx.lineWidth = 12;
+    nctx.strokeStyle = 'rgba(5,8,14,0.9)';
+    nctx.strokeText(String(n), 64, 94);
+    nctx.fillStyle = colorCss;
+    nctx.fillText(String(n), 64, 94);
+    var numTex = new THREE.CanvasTexture(numCanvas);
+    var numSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: numTex, transparent: true, depthWrite: false, opacity: 0.55 }));
+    numSprite.scale.set(1.6, 1.6, 1);
+    return numSprite;
+  }
   for (var rci = 0; rci < RUN_COURSES.length; rci++) {
     var courseDef = RUN_COURSES[rci];
     courseDef.group = new THREE.Group();
@@ -563,11 +605,32 @@
     scene.add(courseDef.group);
     for (var rpi = 0; rpi < courseDef.rings.length; rpi++) {
       var rdef = courseDef.rings[rpi];
-      rdef.ringMat = new THREE.MeshStandardMaterial({ color: 0x1a0b16, emissive: RUN_RING_COLOR, emissiveIntensity: 0.9, roughness: 0.4 });
+      rdef.ringMat = new THREE.MeshStandardMaterial({ color: 0x1a0b16, emissive: RUN_RING_COLOR, emissiveIntensity: 0.9, roughness: 0.4, transparent: true, opacity: 1 });
       rdef.ringMesh = new THREE.Mesh(runRingGeom, rdef.ringMat);
       rdef.ringMesh.position.copy(rdef.pos);
       courseDef.group.add(rdef.ringMesh);
+      rdef.numSprite = makeNumberSprite(rpi + 1, '#ff2fd6');
+      rdef.numSprite.position.set(rdef.pos.x, rdef.pos.y + 3.2, rdef.pos.z);
+      courseDef.group.add(rdef.numSprite);
     }
+  }
+
+  // Dashed route guide line per course (spawn eye -> rings -> beyond finish)
+  for (var gli = 0; gli < RUN_COURSES.length; gli++) {
+    var gCourseDef = RUN_COURSES[gli];
+    var guidePts = [];
+    guidePts.push(new THREE.Vector3(gCourseDef.spawn.x, gCourseDef.spawn.y + 0.8, gCourseDef.spawn.z));
+    for (var gri = 0; gri < gCourseDef.rings.length; gri++) {
+      guidePts.push(gCourseDef.rings[gri].pos.clone());
+    }
+    var lastRingPt = gCourseDef.rings[gCourseDef.rings.length - 1].pos;
+    var prevRingPt = gCourseDef.rings[gCourseDef.rings.length - 2].pos;
+    var beyondDir = new THREE.Vector3().subVectors(lastRingPt, prevRingPt).normalize();
+    guidePts.push(lastRingPt.clone().addScaledVector(beyondDir, 4));
+    var guideGeom = new THREE.BufferGeometry().setFromPoints(guidePts);
+    var guideLine = new THREE.Line(guideGeom, new THREE.LineDashedMaterial({ color: 0xff2fd6, dashSize: 0.9, gapSize: 0.6, transparent: true, opacity: 0.35 }));
+    guideLine.computeLineDistances();
+    gCourseDef.group.add(guideLine);
   }
 
   // Kick-fin wall for Perch Protocol (visible in arena too, grappleable)
@@ -597,7 +660,7 @@
     var zi;
     for (zi = 0; zi < course.rings.length; zi++) expandPt(course.rings[zi].pos.x, course.rings[zi].pos.z);
     for (zi = 0; zi < course.corePositions.length; zi++) expandPt(course.corePositions[zi][0], course.corePositions[zi][2]);
-    expandPt(course.sentryPos[0], course.sentryPos[2]);
+    if (course.sentryPos) expandPt(course.sentryPos[0], course.sentryPos[2]);
     minX = Math.max(-23, minX - 3.5);
     maxX = Math.min(23, maxX + 3.5);
     minZ = Math.max(-23, minZ - 3.5);
@@ -820,6 +883,28 @@
   var tutPickupDone = false;
   var tutSlideDone = false;
   var tutWallKicked = false;
+  var slidSinceGate = false;
+  var padSinceGate = false;
+  var hookedSinceGate = false;
+  var coreSinceGate = false;
+  var wallrideTimeSinceGate = 0;
+  var lastGateCoachAt = -9999;
+  function resetGateFlags() {
+    slidSinceGate = false;
+    padSinceGate = false;
+    hookedSinceGate = false;
+    coreSinceGate = false;
+    wallrideTimeSinceGate = 0;
+  }
+  function gateRequirementMet(cp) {
+    if (!cp || !cp.require) return true;
+    if (cp.require === 'slide') return slidSinceGate;
+    if (cp.require === 'pad') return padSinceGate;
+    if (cp.require === 'hook') return hookedSinceGate;
+    if (cp.require === 'wallride') return wallrideTimeSinceGate >= 0.7;
+    if (cp.require === 'core') return coreSinceGate;
+    return true;
+  }
   var tutRideJumped = false;
   var tutBoostCount = 0;
   var tutStepTimer = 0;
@@ -925,7 +1010,7 @@
   var CP_RADIUS = 4.2;
   var CP_FINISH_RADIUS = 5.0;
   var currentCourseIdx = 0;
-  var STAGE_ORDER = [1, 0, 2];
+  var STAGE_ORDER = [3, 1, 0, 2];
   var stagesData = { cleared: [] };
   try {
     var rawStages = window.localStorage ? window.localStorage.getItem('scraplineStages.v1') : null;
@@ -942,6 +1027,11 @@
     }
   } catch (eStagesLoad) { stagesData = { cleared: [] }; }
 
+  // Returning players keep progress: training bay counts as cleared once any floor was cleared.
+  if (stagesData.cleared.length > 0 && stagesData.cleared.indexOf(3) < 0) {
+    stagesData.cleared.push(3);
+    saveStages();
+  }
   function isStageUnlocked(idx) {
     var posInOrder = STAGE_ORDER.indexOf(idx);
     if (posInOrder <= 0) return true;
@@ -2270,7 +2360,7 @@
     for (var gki = 0; gki < gCourse.corePositions.length; gki++) {
       gCourse.cores.push(buildCore(gCourse.corePositions[gki], gCourse.group, gci, gki));
     }
-    buildSentry(gCourse, gci);
+    if (gCourse.sentryPos) buildSentry(gCourse, gci);
   }
 
   // Weapon raycasts: grappleTargets + current course cores/sentry in run; grappleTargets only otherwise
@@ -2302,6 +2392,7 @@
     showHitmarker();
     if (core.hp > 0) return;
     core.alive = false;
+    coreSinceGate = true;
     runCoresDown += 1;
     core.glowMat.color.setHex(0x2b2b2b);
     core.glowMat.emissive.setHex(0x000000);
@@ -2319,17 +2410,21 @@
       velocity.addScaledVector(surgeDir, 4.5);
       surged = true;
     }
-    setText(runCoresEl, 'CORES ' + runCoresDown + '/3');
+    setText(runCoresEl, 'CORES ' + runCoresDown + '/' + ((RUN_COURSES[core.courseIdx] && RUN_COURSES[core.courseIdx].cores) ? RUN_COURSES[core.courseIdx].cores.length : 3));
     updateRunTargetsHUD();
-    showToast('CORE DOWN ' + runCoresDown + '/3' + (surged ? ' · SPEED SURGE' : ''));
-    setStatus('HUSK CORE DOWN ' + runCoresDown + '/3');
+    showToast('CORE DOWN ' + runCoresDown + '/' + ((RUN_COURSES[core.courseIdx] && RUN_COURSES[core.courseIdx].cores) ? RUN_COURSES[core.courseIdx].cores.length : 3) + (surged ? ' · SPEED SURGE' : ''));
+    setStatus('HUSK CORE DOWN ' + runCoresDown + '/' + ((RUN_COURSES[core.courseIdx] && RUN_COURSES[core.courseIdx].cores) ? RUN_COURSES[core.courseIdx].cores.length : 3));
   }
 
   function updateRunTargetsHUD() {
     if (!runResultTargetsEl) return;
     var cc = currentCourse();
-    var sentryTxt = (cc && cc.sentry && cc.sentry.alive) ? 'UP' : 'DOWN';
-    setText(runResultTargetsEl, 'CORES ' + runCoresDown + '/3 · SENTRY ' + sentryTxt);
+    if (!cc.sentry) {
+      setText(runResultTargetsEl, 'CORES ' + runCoresDown + '/' + cc.cores.length);
+      return;
+    }
+    var sentryTxt = cc.sentry.alive ? 'UP' : 'DOWN';
+    setText(runResultTargetsEl, 'CORES ' + runCoresDown + '/' + cc.cores.length + ' · SENTRY ' + sentryTxt);
   }
 
   function sentryHasLOS(sentry, now) {
@@ -3113,6 +3208,7 @@
     var hook = hooks[hookIndex];
     hook.active = true;
     hook.attachAt = simNow;
+    hookedSinceGate = true;
     if (wallriding) exitWallride();
     hook.anchor.copy(hit.point);
     hook.restLength = Math.max(2.0, dist * (gameMode === 'run' ? RUN_HOOK_ATTACH_SLACK : HOOK_ATTACH_SLACK));
@@ -3255,6 +3351,7 @@
         scrapeTimer = 0.09;
         sfxWallrideTick('tick');
       }
+      wallrideTimeSinceGate += dt;
       var graceFrac = wallGraceT > 0 ? Math.min(1, wallGraceT / WALLRIDE_GRACE_SECS) : 0;
       wallGravScale = WALLRIDE_GRAVITY_SCALE + (1 - WALLRIDE_GRAVITY_SCALE) * graceFrac;
     }
@@ -5312,8 +5409,10 @@
 
   function startRunTimer() {
     if (practiceMode) return;
+    if (currentCourse().training) return;
     if (gameMode !== 'run' || runStarted || runFinished) return;
     runStarted = true;
+    hideStageIntro();
     if (runCheckpointEl && runCheckpointEl.classList) {
       try { runCheckpointEl.classList.remove('ready'); } catch (eReadyRm) {}
     }
@@ -5351,6 +5450,7 @@
     bhopHintRunShown = false;
     lastRTapAt = 0;
     for (var wri = 0; wri < wrongRingAt.length; wri++) wrongRingAt[wri] = 0;
+    resetGateFlags();
     isSliding = false;
     spaceHeld = false;
     spacePressedEdge = false;
@@ -5411,6 +5511,8 @@
         rdef2.ringMesh.scale.set(1, 1, 1);
       }
     }
+    setRingStates();
+    showStageIntro(course);
     for (var hci = 0; hci < course.cores.length; hci++) {
       var hcore2 = course.cores[hci];
       hcore2.alive = true;
@@ -5455,13 +5557,17 @@
     refreshWeaponTargets();
     if (runResultsEl && runResultsEl.classList) runResultsEl.classList.remove('show');
     setText(runTimerEl, '0:00.00');
-    setText(runCheckpointEl, 'RING 1/4 · ' + course.rings[0].label);
+    setText(runCheckpointEl, 'RING 1/' + course.rings.length + ' · ' + course.rings[0].label);
     setText(runSplitEl, '');
-    setText(runCoresEl, 'CORES 0/3');
+    setText(runCoresEl, 'CORES 0/' + course.cores.length);
     updateRunTargetsHUD();
     updateRunBestHUD();
     if (runGradesEl) {
-      setText(runGradesEl, 'S <' + fmtTime(course.grades.S) + ' + 3/3 cores + sentry · A <' + fmtTime(course.grades.A) + ' · B <' + fmtTime(course.grades.B));
+      if (course.training) {
+        setText(runGradesEl, 'TRAINING — no timer');
+      } else {
+        setText(runGradesEl, 'S <' + fmtTime(course.grades.S) + ' + 3/3 cores + sentry · A <' + fmtTime(course.grades.A) + ' · B <' + fmtTime(course.grades.B));
+      }
     }
     if (runGoalTextEl) setText(runGoalTextEl, course.goal);
     refreshCourseSelect();
@@ -5645,6 +5751,7 @@
     lastPassedCenter.copy(cp.pos);
     var passedLabel = cp.label;
     currentCP += 1;
+    setRingStates();
     var nextLabel = (currentCP < rings.length) ? rings[currentCP].label : 'DONE';
     showToast('✓ ' + passedLabel + ' · Split ' + fmtTime(splitT) + (deltaTxt ? ' · ' + deltaTxt : '') + ' · Next: ' + nextLabel);
     if (currentCP >= rings.length) {
@@ -5672,12 +5779,13 @@
     var course = currentCourse();
     var finalTime = runTime;
     var isPractice = !!practiceMode;
-    var grade = isPractice ? 'P' : gradeForCourse(course, finalTime, runCoresDown, course.sentryDown);
-    var rec = v3Data.courses[currentCourseIdx];
+    var isTraining = !!course.training;
+    var grade = isTraining ? 'DONE' : (isPractice ? 'P' : gradeForCourse(course, finalTime, runCoresDown, course.sentryDown));
+    var rec = v3Data.courses[currentCourseIdx] || { best: null, splits: [] };
     var prevBest = rec.best;
     var prevSplits = rec.splits;
     var isFirstRun = (typeof prevBest !== 'number');
-    var isNewBest = !isPractice && (isFirstRun || finalTime < prevBest);
+    var isNewBest = !isPractice && !isTraining && (isFirstRun || finalTime < prevBest);
     if (!isPractice && stagesData.cleared.indexOf(currentCourseIdx) < 0) {
       stagesData.cleared.push(currentCourseIdx);
       saveStages();
@@ -5686,10 +5794,12 @@
       v3Data.courses[currentCourseIdx] = { best: finalTime, grade: grade, cores: runCoresDown, sentry: !!course.sentryDown, splits: runSplits.slice() };
       saveV3Data();
     }
-    var gradeLabel = isPractice ? 'PRACTICE' : grade + ' RANK';
+    var gradeLabel = isTraining ? 'TRAINING CLEAR' : (isPractice ? 'PRACTICE' : grade + ' RANK');
     var gradeNext = '';
     if (isPractice) {
       gradeNext = 'Practice complete — turn off Practice to chase bests';
+    } else if (isTraining) {
+      gradeNext = 'Training clear — B1 Decommission Bay is unlocked';
     } else if (grade === 'S') {
       gradeNext = 'Perfect run — chase a new record';
     } else if (finalTime < course.grades.S && !(runCoresDown >= 3 && course.sentryDown)) {
@@ -5702,16 +5812,16 @@
       gradeNext = 'B needs <' + fmtTime(course.grades.B) + ' (' + (finalTime - course.grades.B).toFixed(2) + 's to go)';
     }
     setText(runResultTimeEl, fmtTime(finalTime));
-    setText(runResultGradeEl, isPractice ? 'PRACTICE' : grade);
+    setText(runResultGradeEl, isTraining ? 'DONE' : (isPractice ? 'PRACTICE' : grade));
     if (runResultGradeEl) {
-      try { runResultGradeEl.className = isPractice ? '' : 'grade-' + grade.toLowerCase(); } catch (eGradeCls) {}
+      try { runResultGradeEl.className = (isPractice || isTraining) ? '' : 'grade-' + grade.toLowerCase(); } catch (eGradeCls) {}
     }
     setText(runResultGradeLabelEl, gradeLabel);
     setText(runResultNextEl, gradeNext);
-    setText(runResultCoresEl, 'CORES ' + runCoresDown + '/3');
+    setText(runResultCoresEl, 'CORES ' + runCoresDown + '/' + course.cores.length);
     updateRunTargetsHUD();
     var bestNow = v3Data.courses[currentCourseIdx].best;
-    setText(runResultBestEl, isPractice ? 'NOT SAVED — PRACTICE' : (isFirstRun ? 'FIRST RUN — this is your best to beat' : (isNewBest ? 'NEW BEST!' : 'BEST ' + fmtTime(bestNow))));
+    setText(runResultBestEl, isTraining ? 'TRAINING — no best' : (isPractice ? 'NOT SAVED — PRACTICE' : (isFirstRun ? 'FIRST RUN — this is your best to beat' : (isNewBest ? 'NEW BEST!' : 'BEST ' + fmtTime(bestNow)))));
     if (runResultSplitsEl) {
       var splitRows = [];
       for (var sri = 0; sri < runSplits.length; sri++) {
@@ -5730,6 +5840,7 @@
     var totalS = 0, totalA = 0, totalB = 0;
     var allBest = true;
     for (var tci = 0; tci < RUN_COURSES.length; tci++) {
+      if (RUN_COURSES[tci].training) continue;
       totalS += RUN_COURSES[tci].grades.S;
       totalA += RUN_COURSES[tci].grades.A;
       totalB += RUN_COURSES[tci].grades.B;
@@ -5754,6 +5865,31 @@
     if (isPractice) showToast('PRACTICE — floor not unlocked');
   }
 
+  function setRingStates() {
+    var ringsNow = currentCourse().rings;
+    for (var sri2 = 0; sri2 < ringsNow.length; sri2++) {
+      var srDef = ringsNow[sri2];
+      if (!srDef.ringMat) continue;
+      if (sri2 < currentCP) {
+        srDef.ringMat.emissive.setHex(0x22c55e);
+        srDef.ringMat.emissiveIntensity = 0.35;
+        srDef.ringMat.opacity = 1;
+        if (srDef.ringMesh) srDef.ringMesh.scale.set(1, 1, 1);
+        if (srDef.numSprite) srDef.numSprite.material.opacity = 0.35;
+      } else if (sri2 === currentCP) {
+        srDef.ringMat.emissive.setHex(RUN_RING_COLOR);
+        srDef.ringMat.opacity = 1;
+        if (srDef.numSprite) srDef.numSprite.material.opacity = 1;
+      } else {
+        srDef.ringMat.emissive.setHex(RUN_RING_COLOR);
+        srDef.ringMat.emissiveIntensity = 0.5;
+        srDef.ringMat.opacity = 0.10;
+        if (srDef.ringMesh) srDef.ringMesh.scale.set(0.8, 0.8, 0.8);
+        if (srDef.numSprite) srDef.numSprite.material.opacity = 0.55;
+      }
+    }
+  }
+
   function updateRunMode(dt, now) {
     if (gameMode !== 'run') return;
     var course = currentCourse();
@@ -5768,7 +5904,7 @@
         var rScale = 1 + 0.05 * Math.sin(now * 0.006);
         rdef4.ringMesh.scale.set(rScale, rScale, rScale);
       } else if (rci4 > currentCP) {
-        if (rdef4.ringMat) rdef4.ringMat.emissiveIntensity = 0.35;
+        if (rdef4.ringMat) { rdef4.ringMat.emissiveIntensity = 0.5; rdef4.ringMat.opacity = 0.10; }
         rdef4.ringMesh.scale.set(0.8, 0.8, 0.8);
       }
     }
@@ -5820,8 +5956,15 @@
     if (currentCP < rings.length) {
       var passR = (currentCP === rings.length - 1) ? CP_FINISH_RADIUS : CP_RADIUS;
       if (playerPos.distanceTo(rings[currentCP].pos) < passR) {
-        passCheckpoint();
-        if (runFinished) return;
+        var cpGateNow = rings[currentCP];
+        if (!cpGateNow.require || gateRequirementMet(cpGateNow)) {
+          passCheckpoint();
+          resetGateFlags();
+          if (runFinished) return;
+        } else if (now - lastGateCoachAt > 2500) {
+          lastGateCoachAt = now;
+          showCoachTip(cpGateNow.coach || 'Gate locked — do the move first');
+        }
       }
     }
     // Wrong-ring nudge (throttled 3s per ring)
@@ -5885,6 +6028,60 @@
       if (overlayEl) overlayEl.classList.remove('hidden');
       refreshCourseSelect();
     });
+  }
+
+  function showStageIntro(course) {
+    if (!stageIntroEl) return;
+    stageIntroToken += 1;
+    var myToken = stageIntroToken;
+    setText(stageIntroTitleEl, course.name);
+    setText(stageIntroGoalEl, course.introGoal || course.goal);
+    try { stageIntroEl.classList.add('show'); } catch (eIntroShow) {}
+    setTimeout(function () {
+      if (stageIntroToken === myToken && stageIntroEl && stageIntroEl.classList) {
+        stageIntroEl.classList.remove('show');
+      }
+    }, 4500);
+  }
+
+  function hideStageIntro() {
+    stageIntroToken += 1;
+    if (stageIntroEl && stageIntroEl.classList) {
+      try { stageIntroEl.classList.remove('show'); } catch (eIntroHide) {}
+    }
+  }
+
+  function updateNextRingMarker() {
+    if (!nextRingMarkerEl) return;
+    var ringsNow = currentCourse().rings;
+    var cpNow = ringsNow[currentCP];
+    if (gameMode !== 'run' || runFinished || !cpNow) {
+      nextRingMarkerEl.style.opacity = '0';
+      return;
+    }
+    nearProjTmp.copy(cpNow.pos).project(camera);
+    var behindNow = nearProjTmp.z > 1;
+    var sxN = nearProjTmp.x;
+    var syN = nearProjTmp.y;
+    if (behindNow) { sxN = -sxN; syN = -syN; }
+    if (!behindNow && Math.abs(sxN) <= 0.92 && Math.abs(syN) <= 0.92) {
+      nextRingMarkerEl.style.opacity = '0';
+      return;
+    }
+    var lenN = Math.max(Math.abs(sxN), Math.abs(syN), 0.0001);
+    var scaleN = 0.92 / lenN;
+    sxN *= scaleN;
+    syN *= scaleN;
+    var viewWN = canvas.clientWidth || window.innerWidth || 1280;
+    var viewHN = canvas.clientHeight || window.innerHeight || 800;
+    var leftN = (sxN * 0.5 + 0.5) * viewWN;
+    var topN = (-syN * 0.5 + 0.5) * viewHN;
+    leftN = Math.max(48, Math.min(viewWN - 48, leftN));
+    topN = Math.max(48, Math.min(viewHN - 48, topN));
+    if (!nextRingMarkerEl.textContent) nextRingMarkerEl.textContent = '◆';
+    nextRingMarkerEl.style.left = leftN + 'px';
+    nextRingMarkerEl.style.top = topN + 'px';
+    nextRingMarkerEl.style.opacity = '0.95';
   }
 
   function updateRunArrow() {
@@ -6126,6 +6323,7 @@
     if (!isSliding && slideKey && grounded && horizSpeedNow > slideEntrySpeed) {
       isSliding = true;
       tutSlideDone = true;
+      slidSinceGate = true;
       if (gameMode === 'run' && !slideHintRunShown) {
         slideHintRunShown = true;
         showToast('Hold C to slide and keep speed');
@@ -6311,8 +6509,15 @@
         velocity.y = jp.boostY;
         grounded = false;
         jp.cooldown = 0.35;
+        padSinceGate = true;
         if (gameMode === 'run' && currentCP < currentCourse().rings.length && currentCourse().rings[currentCP].padTrigger) {
-          passCheckpoint();
+          var padCpNow = currentCourse().rings[currentCP];
+          if (!padCpNow.require || gateRequirementMet(padCpNow)) {
+            passCheckpoint();
+          } else if (now - lastGateCoachAt > 2500) {
+            lastGateCoachAt = now;
+            showCoachTip(padCpNow.coach || 'Gate locked — do the move first');
+          }
         }
         setStatus('Jump Pad Boost!');
         incrementStat('padLaunches', 1);
@@ -6730,6 +6935,7 @@
       if (gameMode === 'run') {
         setText(runTimerEl, fmtTime(runTime + runPenalty));
         updateRunArrow();
+        updateNextRingMarker();
       }
     }
     minimapTick += dt;

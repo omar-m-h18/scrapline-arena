@@ -24,7 +24,7 @@
         <div id="minimapPanel" class="hud-panel">
           <div class="panel-label">TACTICAL</div>
           <canvas id="minimap" width="140" height="140" aria-label="Tactical minimap"></canvas>
-          <div id="minimapLegend">◆ NEXT RING · ○ LATER · ■ DONE · ● PAD · ■ CORE</div>
+          <div id="minimapLegend">◆ NEXT RING (lit) · numbers = order · ■ DONE</div>
           <div id="minimapLegendArena">● rival (lettered) · ■ gun · ● pad</div>
         </div>
       </div>
@@ -41,6 +41,11 @@
         <div id="runBest" class="run-pill">BEST --:--</div>
         <div id="runGrades" class="run-pill"></div>
         <div id="practiceHud" class="run-pill">PRACTICE — timer off</div>
+      </div>
+
+      <div id="stageIntro" aria-live="polite">
+        <div id="stageIntroTitle"></div>
+        <div id="stageIntroGoal"></div>
       </div>
 
       <div id="matchHud" aria-label="Scrap race progress">
@@ -131,6 +136,8 @@
       <div id="lastHitBadge" aria-hidden="true"></div>
 
       <div id="nextRingArrow" aria-hidden="true">▲</div>
+
+      <div id="nextRingMarker" aria-hidden="true">◆</div>
 
       <div id="tutorialArrow" aria-hidden="true">▲</div>
 
@@ -245,10 +252,11 @@
           <button id="pauseRestartBtn" class="btn secondary">RESTART MATCH</button>
           <span id="pauseRestartNote">Esc frees the cursor · Backspace twice restarts instantly</span>
           <div id="courseSelect">
-            <div class="building-head"><strong>EXTRACTION TOWER</strong><span>Clear a floor to unlock the next — one room at a time</span></div>
+            <div class="building-head"><strong>EXTRACTION TOWER</strong><span>Clear a floor to unlock the next — follow the lit ring</span></div>
             <button class="course-row" data-course="2"><span class="course-num">L2</span><span class="course-name course-title">GANTRY PERCH</span><span class="course-idea">Wallride the gantry · perch run</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
             <button class="course-row" data-course="0"><span class="course-num">L1</span><span class="course-name course-title">ASSEMBLY FLOOR</span><span class="course-idea">Grapple the line · swing &amp; boost</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
             <button class="course-row" data-course="1"><span class="course-num">B1</span><span class="course-name course-title">DECOMMISSION BAY</span><span class="course-idea">Slide the bay · learn speed</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
+            <button class="course-row" data-course="3"><span class="course-num">B0</span><span class="course-name course-title">TRAINING BAY</span><span class="course-idea">Learn slide, pads, grapple &amp; wallride — one gate at a time</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
             <div id="runTotalStrip">TOWER PROGRESS — clear floors to climb</div>
             <div id="runLegacyBest"></div>
             <label class="setting-check course-practice"><input type="checkbox" id="practiceToggle"> Practice mode — untimed, coach tips, calmer sentries</label>
@@ -256,7 +264,7 @@
           <button id="tutorialBtn" class="btn tutorial-entry-btn" aria-label="Start training mission">START TRAINING MISSION</button>
           <p id="tutorialNote">9 steps · grapple, swing, shoot, slide, wall-kick · skip anytime</p>
           <div id="arenaGoalBox"><strong>SCRAP RACE</strong> — First to 100 scrap wins. Destroy rival units (+10). If a unit scraps you, UNITS gain scrap instead. Grapple anything: walls, floors, even bots (RMB). You start with the Pistol only — glowing cubes on platforms are new guns.<br><span class="chip chip-sniper">SNIPER</span> dodge the red beam · <span class="chip chip-assault">ASSAULT</span> bursts · <span class="chip chip-juggernaut">JUGGERNAUT</span> huge shotgun, keep away.<br>Style bonuses: air kills and long shots pay extra.</div>
-          <div id="runGoalBox">GAUNTLET GOAL — Fly through the 4 pink rings in order. <span id="runGoalText">Only one sentry turret per course — its bolts scrub your speed, they can't hurt you. Shoot the orange cores (1 pistol hit) while you fly — all 3 cores + the sentry for S rank.</span> Grapples are free here. Standing still far from the next ring too long = free recall to last ring. R restarts instantly. Practice mode is untimed — learn the line first. Touch: drag stick to move — timer starts on first move or grapple.</div>
+          <div id="runGoalBox">GAUNTLET GOAL — Fly through the 4 pink rings in order. <span id="runGoalText">Only one sentry turret per course — its bolts scrub your speed, they can't hurt you. Shoot the orange cores (1 pistol hit) while you fly — all 3 cores + the sentry for S rank.</span> Grapples are free here. Standing still far from the next ring too long = free recall to last ring. R restarts instantly. Practice mode is untimed — learn the line first. Touch: drag stick to move — timer starts on first move or grapple. Follow the dotted line — only the next numbered ring is lit.</div>
           <ul class="controls-list">
             <li><span class="control-name">Move</span><span class="control-keys"><kbd>WASD</kbd></span></li>
             <li><span class="control-name">Look</span><span class="control-keys"><kbd class="key-mouse">Mouse</kbd><span class="control-note">— click Play</span></span></li>
