@@ -2,7 +2,7 @@
 
 A first-person robot arena shooter inspired by **Grapples Galore**, built with Three.js.
 You pilot a combat chassis with twin grappling hooks against three rival robot units in a
-48×48 neon arena. Everything in the game is a robot — no living creatures anywhere.
+neon robot arena. Everything in the game is a robot — no living creatures anywhere.
 
 ## How to play
 
@@ -26,7 +26,7 @@ mouse sensitivity, FOV, shadow quality, and **Easy controls** (smart click, on b
 | `Space` | Jump; while hooked, release and hook-boost upward keeping swing momentum. **Hold** Space to bunny-hop on landing |
 | `C` / `Ctrl` (hold) | Slide while grounded and moving fast: lower camera, less friction, 35% accel |
 | `R` | Release both hooks |
-| `1`–`5` | Equip weapon (must be unlocked via pickup first) |
+| `1`–`6` | Equip weapon (must be unlocked via pickup first) |
 | Mouse wheel | Cycle owned weapons |
 | `Q` | Swap back to previous weapon (skips it if its ammo is empty) |
 | Hold `Tab` | Live scoreboard / match status (Scrap Race, Gauntlet Run, Training) |
@@ -52,10 +52,28 @@ and **JUMP** (jump / hook-boost).
 | Shotgun | 7-pellet spread, 8 shells (pickup) |
 | Railgun | Heavy single shot, 5 cells (pickup) |
 | RPG | Rocket with splash damage — point it at your feet to rocket-jump |
+| Arc Lance | Chain zap (pickup, key 6): arcs bonus damage to the nearest other unit near the hit point, 6 cells per pickup |
 
 Weapons other than the Pistol are locked until you grab their pickup in the arena
 (they respawn 10s after pickup). Ammo is kept per weapon; empty non-infinite weapons
 fall back to the Pistol.
+
+### Arenas
+
+Pick an arena on the overlay before Play (Arena Combat only; Gauntlet Run always uses
+the Classic Yard layout its courses are built on). Your pick persists across visits.
+
+| Arena | Size | Notes |
+| --- | --- | --- |
+| Classic Yard | 48×48 | The original pit — everything where you left it. |
+| Foundry Pit | 64×64 | Wider floor, warm foundry light, longer sightlines, longer hook range (50m). |
+| Spire Deck | 72×72 | Tall pillars, high perches, violet light, long swings (54m hook range). |
+| Crater Ring | 60×60 | Rim walls and a ring of pillars around a sunken core, emerald light (48m hook range). |
+| Shatter Deck | 80×80 | Four quadrant decks and crossing beams, rose light, the longest swings (58m hook range). |
+
+Movement is deliberately a touch slower than a pure speedrun feel: gravity is gentler
+in Arena Combat, jumps arc slower, and grapple pull/reel are toned down so swings stay
+readable. Gauntlet Run uses the calmer grapple tuning adopted on main (pull 26 / reel 9 / boost 7.2) with its own fast ground-cruise movement.
 
 ### Arena fairness & onboarding
 
@@ -87,7 +105,9 @@ early steps. Arena mode has a goal now: the **Scrap Race** (see below).
 - **Assault** — balanced Pulse-auto unit. Spawns at (−14, 8).
 
 The AI leads its targets, fires in disciplined bursts (only with line-of-sight),
-sidesteps when hit, grapples between pillars and beams, steers onto jump pads, and
+strafes beside your aim while firing (flipping direction when hit; the Sniper
+relocates after each shot, and units hunt your last known position when they lose
+sight of you), grapples between pillars and beams, steers onto jump pads, and
 keeps separation from allies. Downed units ragdoll into their component parts, then
 reboot after a few seconds. (A Repairer class + heal logic exists in code but is not
 currently fielded.)
@@ -235,7 +255,7 @@ controllable swings while Gauntlet Run keeps its faster speedrun grapple tuning.
 ## Run
 
 ```bash
-python3 -m http.server 8000 --directory /home/omar/programming/scrapline-arena
+python3 -m http.server 8000   # run from the repo root
 # → http://localhost:8000
 ```
 

@@ -266,10 +266,10 @@
   dirLight.position.set(18, 32, 14);
   dirLight.castShadow = true;
   dirLight.shadow.mapSize.set(1024, 1024);
-  dirLight.shadow.camera.left = -32;
-  dirLight.shadow.camera.right = 32;
-  dirLight.shadow.camera.top = 32;
-  dirLight.shadow.camera.bottom = -32;
+  dirLight.shadow.camera.left = -44;
+  dirLight.shadow.camera.right = 44;
+  dirLight.shadow.camera.top = 44;
+  dirLight.shadow.camera.bottom = -44;
   dirLight.shadow.camera.near = 2;
   dirLight.shadow.camera.far = 90;
   dirLight.shadow.bias = -0.0005;
@@ -282,6 +282,7 @@
 
   // Constants
   var ARENA_HALF = 24;
+  var spawnZ = ARENA_HALF - 8;
   var WALL_HEIGHT = 14;
   var GRAVITY = -24;
   // Wallride (run mode + tutorial exception): ride a wall at speed, jump off it.
@@ -293,15 +294,20 @@
   var WALLRIDE_GRACE_SECS = 0.12;
   var WALLRIDE_TILT_RAD = 0.21;
   var WALLRIDE_JUMP_BOOST = 10;
-  var GROUND_ACCEL = 72;
-  var AIR_ACCEL = 28;
-  var JUMP_SPEED = 10.5;
+  var ARENA_GRAVITY = -18;
+  var GROUND_ACCEL = 62;
+  var AIR_ACCEL = 24;
+  var JUMP_SPEED = 9.0;
   // Grapple constants: Arena is tuned calmer for controllable swings;
   // Gauntlet Run keeps its faster speedrun tuning (pull 46 / reel 18 / boost 9.5 / spring 18).
   var MAX_HOOK_DIST = 45;
-  var HOOK_PULL_ACCEL = 26;         // Arena pull accel (was 38)
-  var HOOK_REEL_SPEED = 9;          // Arena reel speed (was 14)
-  var HOOK_JUMP_BOOST = 7.2;        // Arena hook-jump upward boost (was 9.5)
+  var arenaHookRange = 45;
+  function currentHookRange() {
+    return (gameMode === 'run') ? 45 : arenaHookRange;
+  }
+  var HOOK_PULL_ACCEL = 22;         // Arena pull accel (was 26)
+  var HOOK_REEL_SPEED = 7.5;        // Arena reel speed (was 9)
+  var HOOK_JUMP_BOOST = 6.4;        // Arena hook-jump upward boost (was 7.2)
   var HOOK_TANG_FACTOR = 0.20;      // Arena tangential release momentum factor (was 0.35)
   var HOOK_TANG_CAP = 3.5;          // Arena tangential release speed cap m/s (was 6)
   var HOOK_STRETCH_SPRING = 12;     // Arena taut-rope stretch spring (was 18)
@@ -365,13 +371,247 @@
   var lastHealthWidthPct = -1;
   var lastBatteryWidthPct = -1;
 
-  // Arena geometry & colliders
+  // Arena geometry & colliders: three prebuilt variants (classic/foundry/spire).
+  // All groups stay in the scene; applyArenaVariant() toggles visibility and
+  // swaps the active collider/LOS/grapple arrays (no destroy/rebuild at runtime).
   var colliders = [];
+  var floorMesh = null;
+  var activeZoneIdx = null;
+  var colliderMeshes = [];
   var grappleTargets = [];
+  var botGrappleMeshes = [];
   var jumpPads = [];
+  var holoRings = [];
+  var ARENA_VARIANTS = {};
+  var ARENA_STORAGE_KEY = 'scraplineArenaVariant.v1';
+  var selectedArenaVariantId = 'classic';
+  var activeArenaVariantId = 'classic';
+
+  var ARENA_VARIANT_DEFS = {
+    classic: {
+      id: 'classic',
+      half: 24,
+      hookRange: 45,
+      floorColor: 0x1e2542,
+      palette: { background: 0x14182e, fog: 0x14182e, hemiSky: 0xaecbff, hemiGround: 0x262b44, dir: 0xffffff, fill: 0x66aaff, wall: 0x263159, trim: 0x38bdf8, gridCenter: 0x3b82f6, gridLine: 0x2a355d },
+      blocks: [
+        [-16, 9, -16, 3.2, 18, 3.2, 0x0ea5e9, 0x7dd3fc],
+        [16, 9, -16, 3.2, 18, 3.2, 0x0ea5e9, 0x7dd3fc],
+        [-16, 9, 16, 3.2, 18, 3.2, 0x0ea5e9, 0x7dd3fc],
+        [16, 9, 16, 3.2, 18, 3.2, 0x0ea5e9, 0x7dd3fc],
+        [0, 6, 0, 8, 1, 8, 0x6366f1, 0xa5b4fc],
+        [-12, 4, 0, 6, 0.9, 6, 0x38bdf8, 0x7dd3fc],
+        [12, 4, 0, 6, 0.9, 6, 0x38bdf8, 0x7dd3fc],
+        [0, 4, -13, 7, 0.9, 5, 0x10b981, 0x6ee7b7],
+        [0, 4, 13, 7, 0.9, 5, 0x10b981, 0x6ee7b7],
+        [0, 9.5, -18, 8, 0.9, 4.5, 0xf59e0b, 0xfcd34d],
+        [0, 9.5, 18, 8, 0.9, 4.5, 0xf59e0b, 0xfcd34d],
+        [-12, 1.0, -5.5, 3, 2.0, 2.5, 0x334155, 0x64748b],
+        [-12, 2.5, -3.5, 3, 2.0, 2.0, 0x475569, 0x94a3b8],
+        [12, 1.0, 5.5, 3, 2.0, 2.5, 0x334155, 0x64748b],
+        [12, 2.5, 3.5, 3, 2.0, 2.0, 0x475569, 0x94a3b8],
+        [-7, 1.1, -4, 2.2, 2.2, 2.2, 0x475569, 0xf59e0b],
+        [7, 1.1, 4, 2.2, 2.2, 2.2, 0x475569, 0xf59e0b],
+        [-5, 0.7, 9, 3.4, 1.4, 1.2, 0x334155, 0x22d3ee],
+        [5, 0.7, -9, 3.4, 1.4, 1.2, 0x334155, 0x22d3ee],
+        [-18, 1.4, 0, 2.0, 2.8, 2.0, 0x3b4a63, 0xa855f7],
+        [18, 1.4, 0, 2.0, 2.8, 2.0, 0x3b4a63, 0xa855f7],
+        [0, 0.7, 11, 3, 1.4, 3, 0xfacc15, 0xfde68a],
+        [0, 14.5, 0, 46, 1.2, 1.4, 0xec4899, 0xf9a8d4],
+        [0, 14.5, 0, 1.4, 1.2, 46, 0xec4899, 0xf9a8d4],
+        [-10, 12.2, -10, 1.2, 1.2, 10, 0xa855f7, 0xd8b4fe],
+        [10, 12.2, 10, 1.2, 1.2, 10, 0xa855f7, 0xd8b4fe],
+        [23.2, 5, -2, 1.6, 10, 5, 0xb45309, 0xfbbf24]
+      ],
+      rings: [
+        [0, 11, 0, 3.2, 0x22d3ee],
+        [-10, 9.5, -10, 2.2, 0xa855f7],
+        [10, 9.5, 10, 2.2, 0xf97316]
+      ],
+      pickupPositions: [[-12, 5.1, 0], [0, 7.2, 0], [12, 5.1, 0], [0, 2, 11], [0, 5.1, -13]],
+      padPositions: [[-10, -10], [10, 10]],
+      botSpawns: [[12, 1.5, -12], [0, 7.5, 0], [-14, 1.5, 8]]
+    },
+    foundry: {
+      id: 'foundry',
+      half: 32,
+      hookRange: 50,
+      floorColor: 0x2a180e,
+      palette: { background: 0x1e120c, fog: 0x1e120c, hemiSky: 0xffc9a3, hemiGround: 0x3a2010, dir: 0xffd9b0, fill: 0xff8c42, wall: 0x4a2b18, trim: 0xff8c42, gridCenter: 0xd97706, gridLine: 0x4a2b18 },
+      blocks: [
+        [-22, 7, -22, 3, 14, 3, 0x7c421e, 0xff8c42],
+        [22, 7, -22, 3, 14, 3, 0x7c421e, 0xff8c42],
+        [-22, 7, 22, 3, 14, 3, 0x7c421e, 0xff8c42],
+        [22, 7, 22, 3, 14, 3, 0x7c421e, 0xff8c42],
+        [-22, 7, 0, 3, 14, 3, 0x7c421e, 0xff8c42],
+        [22, 7, 0, 3, 14, 3, 0x7c421e, 0xff8c42],
+        [0, 6.5, 0, 9, 1, 9, 0x8a4b24, 0xff8c42],
+        [-16, 4.5, 0, 6, 1, 6, 0xa85b2a, 0xff8c42],
+        [16, 4.5, 0, 6, 1, 6, 0xa85b2a, 0xff8c42],
+        [0, 6.5, -18, 8, 1, 8, 0xb45309, 0xff8c42],
+        [0, 4.5, 18, 8, 1, 6, 0xa85b2a, 0xff8c42],
+        [-16, 1.0, -5.5, 3, 2.0, 2.5, 0x5b3a24, 0xff8c42],
+        [-16, 2.5, -3.5, 3, 2.0, 2.0, 0x6b4429, 0xff8c42],
+        [16, 1.0, 5.5, 3, 2.0, 2.5, 0x5b3a24, 0xff8c42],
+        [16, 2.5, 3.5, 3, 2.0, 2.0, 0x6b4429, 0xff8c42],
+        [-8, 1.1, -24, 2.2, 2.2, 2.2, 0x5b3a24, 0xff8c42],
+        [8, 1.1, -24, 2.2, 2.2, 2.2, 0x5b3a24, 0xff8c42],
+        [-24, 1.4, 18, 2.0, 2.8, 2.0, 0x6b4429, 0xff8c42],
+        [24, 1.4, -8, 2.0, 2.8, 2.0, 0x6b4429, 0xff8c42],
+        [-7, 1.1, -4, 2.2, 2.2, 2.2, 0x5b3a24, 0xff8c42],
+        [7, 1.1, 4, 2.2, 2.2, 2.2, 0x5b3a24, 0xff8c42],
+        [-5, 0.7, 9, 3.4, 1.4, 1.2, 0x6b4429, 0xff8c42],
+        [5, 0.7, -9, 3.4, 1.4, 1.2, 0x6b4429, 0xff8c42],
+        [-10, 0.7, 14, 3.4, 1.4, 1.2, 0x5b3a24, 0xff8c42],
+        [0, 0.7, 19, 3.4, 1.4, 1.2, 0xd97706, 0xff8c42],
+        [0, 12, -14, 60, 1.2, 1.4, 0x9a3412, 0xff8c42],
+        [14, 13, 0, 1.4, 1.2, 60, 0x9a3412, 0xff8c42]
+      ],
+      rings: [
+        [0, 11, 0, 4.0, 0xff8c42],
+        [-14, 9.5, -14, 2.6, 0xff8c42],
+        [14, 9.5, 14, 2.6, 0xff8c42]
+      ],
+      pickupPositions: [[-16, 5.1, 0], [0, 7.2, -18], [16, 5.1, 0], [0, 2, 19], [0, 5.65, 18]],
+      padPositions: [[-16, -16], [16, 16]],
+      botSpawns: [[18, 1.5, -18], [0, 8.0, 0], [-20, 1.5, 12]]
+    },
+    spire: {
+      id: 'spire',
+      half: 36,
+      hookRange: 54,
+      floorColor: 0x1b1533,
+      palette: { background: 0x120e24, fog: 0x120e24, hemiSky: 0xc4b5fd, hemiGround: 0x1e1b3a, dir: 0xe9d5ff, fill: 0x8b5cf6, wall: 0x2e2456, trim: 0xa78bfa, gridCenter: 0x8b5cf6, gridLine: 0x2e2456 },
+      blocks: [
+        [-26, 9, -26, 3, 18, 3, 0x3b2d6b, 0xa78bfa],
+        [26, 9, -26, 3, 18, 3, 0x3b2d6b, 0xa78bfa],
+        [-26, 9, 26, 3, 18, 3, 0x3b2d6b, 0xa78bfa],
+        [26, 9, 26, 3, 18, 3, 0x3b2d6b, 0xa78bfa],
+        [-26, 9, 0, 3, 18, 3, 0x3b2d6b, 0xa78bfa],
+        [26, 9, 0, 3, 18, 3, 0x3b2d6b, 0xa78bfa],
+        [0, 9, -26, 3, 18, 3, 0x3b2d6b, 0xa78bfa],
+        [0, 9.5, 0, 8, 1, 8, 0x4c3a8a, 0xa78bfa],
+        [-18, 4.5, 0, 6, 1, 6, 0x5540a0, 0xa78bfa],
+        [18, 4.5, 0, 6, 1, 6, 0x5540a0, 0xa78bfa],
+        [0, 6.5, -20, 8, 1, 8, 0x6d28d9, 0xa78bfa],
+        [0, 4.5, 20, 8, 1, 6, 0x5540a0, 0xa78bfa],
+        [-18, 1.0, -5.5, 3, 2.0, 2.5, 0x2e2456, 0xa78bfa],
+        [-18, 2.5, -3.5, 3, 2.0, 2.0, 0x3b2d6b, 0xa78bfa],
+        [18, 1.0, 5.5, 3, 2.0, 2.5, 0x2e2456, 0xa78bfa],
+        [18, 2.5, 3.5, 3, 2.0, 2.0, 0x3b2d6b, 0xa78bfa],
+        [-10, 1.1, 26, 2.2, 2.2, 2.2, 0x3b2d6b, 0xa78bfa],
+        [10, 1.1, 26, 2.2, 2.2, 2.2, 0x3b2d6b, 0xa78bfa],
+        [26, 1.4, -8, 2.0, 2.8, 2.0, 0x4c3a8a, 0xa78bfa],
+        [-26, 1.4, -12, 2.0, 2.8, 2.0, 0x4c3a8a, 0xa78bfa],
+        [-7, 1.1, -4, 2.2, 2.2, 2.2, 0x3b2d6b, 0xa78bfa],
+        [7, 1.1, 4, 2.2, 2.2, 2.2, 0x3b2d6b, 0xa78bfa],
+        [-5, 0.7, 9, 3.4, 1.4, 1.2, 0x4c3a8a, 0xa78bfa],
+        [5, 0.7, -9, 3.4, 1.4, 1.2, 0x4c3a8a, 0xa78bfa],
+        [0, 0.7, 23, 3.4, 1.4, 1.2, 0x7c3aed, 0xa78bfa],
+        [0, 14, -18, 68, 1.2, 1.4, 0x6d28d9, 0xa78bfa],
+        [18, 15, 0, 1.4, 1.2, 68, 0x6d28d9, 0xa78bfa]
+      ],
+      rings: [
+        [0, 14, 0, 4.2, 0xa78bfa],
+        [-16, 11, -16, 2.8, 0xa78bfa],
+        [16, 11, 16, 2.8, 0xa78bfa]
+      ],
+      pickupPositions: [[-18, 5.1, 0], [0, 7.2, -20], [18, 5.1, 0], [0, 2, 23], [0, 5.65, 20]],
+      padPositions: [[-20, -20], [20, 20]],
+      botSpawns: [[22, 1.5, -20], [0, 11.0, 0], [-24, 1.5, 14]]
+    },
+    crater: {
+      id: 'crater',
+      half: 30,
+      hookRange: 48,
+      floorColor: 0x16241c,
+      palette: { background: 0x0b1410, fog: 0x0b1410, hemiSky: 0x8fd8c0, hemiGround: 0x1a2b22, dir: 0xe8fff4, fill: 0x34d399, wall: 0x1f3329, trim: 0x34d399, gridCenter: 0x10b981, gridLine: 0x1f3329 },
+      blocks: [
+        [-11, 2, 0, 3, 4, 14, 0x2f4f3e, 0x34d399],
+        [11, 2, 0, 3, 4, 14, 0x2f4f3e, 0x34d399],
+        [0, 2, -11, 14, 4, 3, 0x2f4f3e, 0x34d399],
+        [0, 2, 11, 14, 4, 3, 0x2f4f3e, 0x34d399],
+        [0, 0.4, 0, 7, 0.8, 7, 0x2f4f3e, 0x34d399],
+        [17, 8, 0, 3, 16, 3, 0x2f4f3e, 0x34d399],
+        [-17, 8, 0, 3, 16, 3, 0x2f4f3e, 0x34d399],
+        [0, 8, -17, 3, 16, 3, 0x2f4f3e, 0x34d399],
+        [12, 8, 12, 3, 16, 3, 0x2f4f3e, 0x34d399],
+        [-12, 8, -12, 3, 16, 3, 0x2f4f3e, 0x34d399],
+        [12, 8, -12, 3, 16, 3, 0x2f4f3e, 0x34d399],
+        [-12, 8, 12, 3, 16, 3, 0x2f4f3e, 0x34d399],
+        [24, 10, 24, 4, 20, 4, 0x2f4f3e, 0x34d399],
+        [-24, 10, -24, 4, 20, 4, 0x2f4f3e, 0x34d399],
+        [24, 10, -24, 4, 20, 4, 0x2f4f3e, 0x34d399],
+        [-24, 10, 24, 4, 20, 4, 0x2f4f3e, 0x34d399],
+        [0, 13, -17, 56, 1.2, 1.4, 0x2f4f3e, 0x34d399],
+        [17, 14, 0, 1.4, 1.2, 56, 0x2f4f3e, 0x34d399],
+        [-7, 1.1, -4, 2.2, 2.2, 2.2, 0x2f4f3e, 0x34d399],
+        [7, 1.1, 4, 2.2, 2.2, 2.2, 0x2f4f3e, 0x34d399],
+        [-20, 1.1, 8, 2.2, 2.2, 2.2, 0x2f4f3e, 0x34d399],
+        [20, 1.1, -8, 2.2, 2.2, 2.2, 0x2f4f3e, 0x34d399],
+        [0, 0.7, 17, 3.4, 1.4, 1.2, 0xfacc15, 0xfde68a]
+      ],
+      rings: [
+        [0, 10, 0, 3.4, 0x34d399],
+        [-12, 9, 12, 2.4, 0x34d399],
+        [12, 9, -12, 2.4, 0x34d399]
+      ],
+      pickupPositions: [[-11, 4.7, 0], [0, 4.7, -11], [11, 4.7, 0], [0, 2, 17], [0, 4.7, 11]],
+      padPositions: [[-19, -19], [19, 19]],
+      botSpawns: [[20, 1.5, -20], [0, 5.0, -11], [-20, 1.5, 12]]
+    },
+    shatter: {
+      id: 'shatter',
+      half: 40,
+      hookRange: 58,
+      floorColor: 0x241019,
+      palette: { background: 0x170a12, fog: 0x170a12, hemiSky: 0xffc4d6, hemiGround: 0x2b1220, dir: 0xffe4ec, fill: 0xfb7185, wall: 0x3a1626, trim: 0xfb7185, gridCenter: 0xf43f5e, gridLine: 0x3a1626 },
+      blocks: [
+        [-20, 3, -20, 12, 6, 12, 0x4a1f33, 0xfb7185],
+        [20, 3, -20, 12, 6, 12, 0x4a1f33, 0xfb7185],
+        [-20, 3, 20, 12, 6, 12, 0x4a1f33, 0xfb7185],
+        [20, 3, 20, 12, 6, 12, 0x4a1f33, 0xfb7185],
+        [32, 9, 32, 3, 18, 3, 0x4a1f33, 0xfb7185],
+        [-32, 9, -32, 3, 18, 3, 0x4a1f33, 0xfb7185],
+        [32, 9, -32, 3, 18, 3, 0x4a1f33, 0xfb7185],
+        [-32, 9, 32, 3, 18, 3, 0x4a1f33, 0xfb7185],
+        [20, 7, 0, 3, 14, 3, 0x4a1f33, 0xfb7185],
+        [-20, 7, 0, 3, 14, 3, 0x4a1f33, 0xfb7185],
+        [0, 7, -20, 3, 14, 3, 0x4a1f33, 0xfb7185],
+        [0, 9.5, 0, 8, 1, 8, 0x4a1f33, 0xfb7185],
+        [0, 4.5, 20, 8, 1, 6, 0x4a1f33, 0xfb7185],
+        [0, 13, 0, 76, 1.2, 1.4, 0x4a1f33, 0xfb7185],
+        [0, 14, 0, 1.4, 1.2, 76, 0x4a1f33, 0xfb7185],
+        [-7, 1.1, -4, 2.2, 2.2, 2.2, 0x4a1f33, 0xfb7185],
+        [7, 1.1, 4, 2.2, 2.2, 2.2, 0x4a1f33, 0xfb7185],
+        [24, 1.1, 8, 2.2, 2.2, 2.2, 0x4a1f33, 0xfb7185],
+        [-24, 1.1, -8, 2.2, 2.2, 2.2, 0x4a1f33, 0xfb7185],
+        [0, 0.7, 27, 3.4, 1.4, 1.2, 0xfacc15, 0xfde68a]
+      ],
+      rings: [
+        [0, 12, 0, 4.4, 0xfb7185],
+        [-20, 10, -20, 2.8, 0xfb7185],
+        [20, 10, 20, 2.8, 0xfb7185]
+      ],
+      pickupPositions: [[-20, 6.7, -20], [20, 6.7, -20], [-20, 6.7, 20], [0, 2, 27], [0, 5.65, 20]],
+      padPositions: [[-26, -26], [26, 26]],
+      botSpawns: [[28, 1.5, -28], [0, 11.0, 0], [-28, 1.5, 24]]
+    }
+  };
+
+  function loadArenaVariantId() {
+    try {
+      var rawArenaId = window.localStorage ? window.localStorage.getItem(ARENA_STORAGE_KEY) : null;
+      if (rawArenaId && ARENA_VARIANT_DEFS[rawArenaId]) return rawArenaId;
+    } catch (eArenaLoad) { /* default classic */ }
+    return 'classic';
+  }
 
   // trimColor (optional 9th arg): thin emissive strip along the block's top edge.
-  function addBoxBlock(x, y, z, w, h, d, color, grappleable, trimColor) {
+  // parent (10th arg, default scene); collector (11th arg): per-variant
+  // {colliders, losMeshes, grappleMeshes} buckets instead of the global arrays.
+  function addBoxBlock(x, y, z, w, h, d, color, grappleable, trimColor, parent, collector) {
+    var targetParent = parent || scene;
     var mat = new THREE.MeshStandardMaterial({
       color: color,
       roughness: 0.6,
@@ -382,7 +622,7 @@
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     registerLambertMesh(mesh, false);
-    scene.add(mesh);
+    targetParent.add(mesh);
 
     if (trimColor !== undefined && trimColor !== null) {
       var trimMat = new THREE.MeshStandardMaterial({
@@ -395,10 +635,10 @@
       trim.position.set(x, y + h * 0.5 + 0.07, z);
       trim.receiveShadow = true;
       registerLambertMesh(trim, true);
-      scene.add(trim);
+      targetParent.add(trim);
     }
 
-    colliders.push({
+    var blockCollider = {
       minX: x - w * 0.5,
       maxX: x + w * 0.5,
       minY: y - h * 0.5,
@@ -406,110 +646,215 @@
       minZ: z - d * 0.5,
       maxZ: z + d * 0.5,
       mesh: mesh
-    });
-    if (grappleable !== false) {
-      grappleTargets.push(mesh);
+    };
+    if (collector) {
+      collector.colliders.push(blockCollider);
+      collector.losMeshes.push(mesh);
+      if (grappleable !== false) collector.grappleMeshes.push(mesh);
+    } else {
+      colliders.push(blockCollider);
+      if (grappleable !== false) {
+        grappleTargets.push(mesh);
+      }
     }
     return mesh;
   }
 
-  // Floor & grid
-  var floorMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(ARENA_HALF * 2, ARENA_HALF * 2),
-    new THREE.MeshStandardMaterial({ color: 0x1e2542, roughness: 0.8, metalness: 0.08 })
-  );
-  floorMesh.rotation.x = -Math.PI / 2;
-  floorMesh.receiveShadow = true;
-  registerLambertMesh(floorMesh, false);
-  scene.add(floorMesh);
-  grappleTargets.push(floorMesh);
-
-  var grid = new THREE.GridHelper(ARENA_HALF * 2, 24, 0x3b82f6, 0x2a355d);
-  grid.position.y = 0.02;
-  scene.add(grid);
-
-  // Perimeter walls (48x48 arena) with cyan top trim
-  addBoxBlock(0, WALL_HEIGHT * 0.5, -ARENA_HALF - 1, ARENA_HALF * 2 + 4, WALL_HEIGHT, 2, 0x263159, true, 0x38bdf8);
-  addBoxBlock(0, WALL_HEIGHT * 0.5, ARENA_HALF + 1, ARENA_HALF * 2 + 4, WALL_HEIGHT, 2, 0x263159, true, 0x38bdf8);
-  addBoxBlock(-ARENA_HALF - 1, WALL_HEIGHT * 0.5, 0, 2, WALL_HEIGHT, ARENA_HALF * 2, 0x263159, true, 0x38bdf8);
-  addBoxBlock(ARENA_HALF + 1, WALL_HEIGHT * 0.5, 0, 2, WALL_HEIGHT, ARENA_HALF * 2, 0x263159, true, 0x38bdf8);
-
-  // Invisible tall perimeter extensions: collision only up to y=34 (same XZ footprints,
-  // mesh:null so LOS skips them and grapple raycast never targets them)
-  colliders.push({ minX: -26, maxX: 26, minY: WALL_HEIGHT, maxY: 34, minZ: -26, maxZ: -24, mesh: null });
-  colliders.push({ minX: -26, maxX: 26, minY: WALL_HEIGHT, maxY: 34, minZ: 24, maxZ: 26, mesh: null });
-  colliders.push({ minX: -26, maxX: -24, minY: WALL_HEIGHT, maxY: 34, minZ: -24, maxZ: 24, mesh: null });
-  colliders.push({ minX: 24, maxX: 26, minY: WALL_HEIGHT, maxY: 34, minZ: -24, maxZ: 24, mesh: null });
-
-  // 4 Tall corner pillars
-  var pillarCoords = [
-    [-16, -16],
-    [16, -16],
-    [-16, 16],
-    [16, 16]
-  ];
-  for (var pi = 0; pi < pillarCoords.length; pi++) {
-    addBoxBlock(pillarCoords[pi][0], 9, pillarCoords[pi][1], 3.2, 18, 3.2, 0x0ea5e9, true, 0x7dd3fc);
-  }
-
-  // Center high platform & mid platforms
-  addBoxBlock(0, 6, 0, 8, 1, 8, 0x6366f1, true, 0xa5b4fc);
-  addBoxBlock(-12, 4, 0, 6, 0.9, 6, 0x38bdf8, true, 0x7dd3fc);
-  addBoxBlock(12, 4, 0, 6, 0.9, 6, 0x38bdf8, true, 0x7dd3fc);
-  addBoxBlock(0, 4, -13, 7, 0.9, 5, 0x10b981, true, 0x6ee7b7);
-  addBoxBlock(0, 4, 13, 7, 0.9, 5, 0x10b981, true, 0x6ee7b7);
-
-  // Upper sniper/perch platforms
-  addBoxBlock(0, 9.5, -18, 8, 0.9, 4.5, 0xf59e0b, true, 0xfcd34d);
-  addBoxBlock(0, 9.5, 18, 8, 0.9, 4.5, 0xf59e0b, true, 0xfcd34d);
-
-  // Stepped ramps leading to side platforms
-  addBoxBlock(-12, 1.0, -5.5, 3, 2.0, 2.5, 0x334155, true, 0x64748b);
-  addBoxBlock(-12, 2.5, -3.5, 3, 2.0, 2.0, 0x475569, true, 0x94a3b8);
-  addBoxBlock(12, 1.0, 5.5, 3, 2.0, 2.5, 0x334155, true, 0x64748b);
-  addBoxBlock(12, 2.5, 3.5, 3, 2.0, 2.0, 0x475569, true, 0x94a3b8);
-
-  // Decorative cover crates/barriers mid-arena (new grapple targets, spawn lanes kept clear)
-  addBoxBlock(-7, 1.1, -4, 2.2, 2.2, 2.2, 0x475569, true, 0xf59e0b);
-  addBoxBlock(7, 1.1, 4, 2.2, 2.2, 2.2, 0x475569, true, 0xf59e0b);
-  addBoxBlock(-5, 0.7, 9, 3.4, 1.4, 1.2, 0x334155, true, 0x22d3ee);
-  addBoxBlock(5, 0.7, -9, 3.4, 1.4, 1.2, 0x334155, true, 0x22d3ee);
-  addBoxBlock(-18, 1.4, 0, 2.0, 2.8, 2.0, 0x3b4a63, true, 0xa855f7);
-  addBoxBlock(18, 1.4, 0, 2.0, 2.8, 2.0, 0x3b4a63, true, 0xa855f7);
-  // Low ground crate in front of spawn holding the Pulse pickup (reachable on foot)
-  addBoxBlock(0, 0.7, 11, 3, 1.4, 3, 0xfacc15, true, 0xfde68a);
-
-  // Overhead grapple-able beams / arches
-  addBoxBlock(0, 14.5, 0, 46, 1.2, 1.4, 0xec4899, true, 0xf9a8d4);
-  addBoxBlock(0, 14.5, 0, 1.4, 1.2, 46, 0xec4899, true, 0xf9a8d4);
-  addBoxBlock(-10, 12.2, -10, 1.2, 1.2, 10, 0xa855f7, true, 0xd8b4fe);
-  addBoxBlock(10, 12.2, 10, 1.2, 1.2, 10, 0xa855f7, true, 0xd8b4fe);
-
-  // Collider meshes for LOS raycasts (built once all blocks exist; excludes bot grapple parts)
-  var colliderMeshes = [];
-  for (var cli = 0; cli < colliders.length; cli++) {
-    if (colliders[cli].enabled !== false && colliders[cli].mesh && colliders[cli].mesh.visible) {
-      colliderMeshes.push(colliders[cli].mesh);
-    }
-  }
-  colliderMeshes.push(floorMesh);
-
-  // Floating holo rings over the arena center (decorative, animated in animate)
-  var holoRings = [];
-  function createHoloRing(x, y, z, radius, colorHex) {
+  function createVariantHoloRing(parent, ringsOut, x, y, z, radius, colorHex) {
     var ring = new THREE.Mesh(
       new THREE.TorusGeometry(radius, 0.09, 10, 48),
       new THREE.MeshStandardMaterial({ color: 0x082f3a, emissive: colorHex, emissiveIntensity: 1.5, roughness: 0.3 })
     );
     ring.position.set(x, y, z);
     ring.rotation.x = Math.PI / 2.4;
-    scene.add(ring);
-    holoRings.push({ mesh: ring, baseY: y, phase: Math.random() * Math.PI * 2 });
+    parent.add(ring);
+    ringsOut.push({ mesh: ring, baseY: y, phase: Math.random() * Math.PI * 2 });
     return ring;
   }
-  createHoloRing(0, 11, 0, 3.2, 0x22d3ee);
-  createHoloRing(-10, 9.5, -10, 2.2, 0xa855f7);
-  createHoloRing(10, 9.5, 10, 2.2, 0xf97316);
+
+  function buildArenaVariant(def) {
+    var half = def.half;
+    var pal = def.palette;
+    var group = new THREE.Group();
+    group.visible = false;
+    scene.add(group);
+    var collector = { colliders: [], losMeshes: [], grappleMeshes: [] };
+
+    // Floor & grid
+    var floorMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(half * 2, half * 2),
+      new THREE.MeshStandardMaterial({ color: def.floorColor, roughness: 0.8, metalness: 0.08 })
+    );
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.receiveShadow = true;
+    registerLambertMesh(floorMesh, false);
+    group.add(floorMesh);
+    collector.grappleMeshes.push(floorMesh);
+    collector.losMeshes.push(floorMesh);
+
+    var grid = new THREE.GridHelper(half * 2, half, pal.gridCenter, pal.gridLine);
+    grid.position.y = 0.02;
+    group.add(grid);
+
+    // Perimeter walls with trim along the top edge
+    addBoxBlock(0, WALL_HEIGHT * 0.5, -half - 1, half * 2 + 4, WALL_HEIGHT, 2, pal.wall, true, pal.trim, group, collector);
+    addBoxBlock(0, WALL_HEIGHT * 0.5, half + 1, half * 2 + 4, WALL_HEIGHT, 2, pal.wall, true, pal.trim, group, collector);
+    addBoxBlock(-half - 1, WALL_HEIGHT * 0.5, 0, 2, WALL_HEIGHT, half * 2, pal.wall, true, pal.trim, group, collector);
+    addBoxBlock(half + 1, WALL_HEIGHT * 0.5, 0, 2, WALL_HEIGHT, half * 2, pal.wall, true, pal.trim, group, collector);
+
+    // Invisible tall perimeter extensions: collision only up to y=34 (same XZ footprints,
+    // mesh:null so LOS skips them and grapple raycast never targets them)
+    collector.colliders.push({ minX: -half - 2, maxX: half + 2, minY: WALL_HEIGHT, maxY: 34, minZ: -half - 2, maxZ: -half, mesh: null });
+    collector.colliders.push({ minX: -half - 2, maxX: half + 2, minY: WALL_HEIGHT, maxY: 34, minZ: half, maxZ: half + 2, mesh: null });
+    collector.colliders.push({ minX: -half - 2, maxX: -half, minY: WALL_HEIGHT, maxY: 34, minZ: -half, maxZ: half, mesh: null });
+    collector.colliders.push({ minX: half, maxX: half + 2, minY: WALL_HEIGHT, maxY: 34, minZ: -half, maxZ: half, mesh: null });
+
+    for (var bbi = 0; bbi < def.blocks.length; bbi++) {
+      var bb = def.blocks[bbi];
+      addBoxBlock(bb[0], bb[1], bb[2], bb[3], bb[4], bb[5], bb[6], true, bb[7], group, collector);
+    }
+
+    var rings = [];
+    for (var rgi = 0; rgi < def.rings.length; rgi++) {
+      var rg = def.rings[rgi];
+      createVariantHoloRing(group, rings, rg[0], rg[1], rg[2], rg[3], rg[4]);
+    }
+
+    // Classic-only slide-lane floor strips along z=13.5 (decals, no colliders;
+    // the kick-fin block itself is the last classic blocks entry above)
+    if (def.id === 'classic') {
+      var slideStripMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.35, depthWrite: false });
+      var slideStripGeom = new THREE.PlaneGeometry(8.5, 1.2);
+      var slideStripCenters = [-13.75, -5.25, 3.25];
+      for (var ssi = 0; ssi < slideStripCenters.length; ssi++) {
+        var stripMesh = new THREE.Mesh(slideStripGeom, slideStripMat);
+        stripMesh.rotation.x = -Math.PI / 2;
+        stripMesh.position.set(slideStripCenters[ssi], 0.03, 13.5);
+        group.add(stripMesh);
+      }
+    }
+
+    ARENA_VARIANTS[def.id] = {
+      id: def.id,
+      half: half,
+      hookRange: def.hookRange,
+      palette: pal,
+      group: group,
+      colliders: collector.colliders,
+      losMeshes: collector.losMeshes,
+      grappleMeshes: collector.grappleMeshes,
+      rings: rings,
+      pickupPositions: def.pickupPositions,
+      padPositions: def.padPositions,
+      botSpawns: def.botSpawns
+    };
+  }
+
+  buildArenaVariant(ARENA_VARIANT_DEFS.classic);
+  buildArenaVariant(ARENA_VARIANT_DEFS.foundry);
+  buildArenaVariant(ARENA_VARIANT_DEFS.spire);
+  buildArenaVariant(ARENA_VARIANT_DEFS.crater);
+  buildArenaVariant(ARENA_VARIANT_DEFS.shatter);
+
+  function applyArenaPalette() {
+    var variant = ARENA_VARIANTS[activeArenaVariantId] || ARENA_VARIANTS.classic;
+    if (!variant || !variant.palette) return;
+    var p = variant.palette;
+    try {
+      if (scene.background && scene.background.setHex) scene.background.setHex(p.background);
+      else scene.background = new THREE.Color(p.background);
+    } catch (ePalBg) { /* cosmetic */ }
+    try {
+      if (scene.fog && scene.fog.color && scene.fog.color.setHex) scene.fog.color.setHex(p.fog);
+    } catch (ePalFog) { /* cosmetic */ }
+    try {
+      if (hemiLight && hemiLight.color && hemiLight.color.setHex) hemiLight.color.setHex(p.hemiSky);
+      if (hemiLight && hemiLight.groundColor && hemiLight.groundColor.setHex) hemiLight.groundColor.setHex(p.hemiGround);
+    } catch (ePalHemi) { /* cosmetic */ }
+    try {
+      if (dirLight && dirLight.color && dirLight.color.setHex) dirLight.color.setHex(p.dir);
+    } catch (ePalDir) { /* cosmetic */ }
+    try {
+      if (fillLight && fillLight.color && fillLight.color.setHex) fillLight.color.setHex(p.fill);
+    } catch (ePalFill) { /* cosmetic */ }
+  }
+
+  // opts.forRun: apply classic geometry for Gauntlet Run without changing the
+  // player's selected arena (switchMode re-applies the selection in arena mode).
+  // Never calls resetGame: callers (arena-row click, switchMode, init) own resets.
+  function applyArenaVariant(id, opts) {
+    opts = opts || {};
+    var variant = ARENA_VARIANTS[id] || ARENA_VARIANTS.classic;
+    if (!variant) return false;
+    if (gameMode === 'run' && !opts.forRun) {
+      refreshArenaSelect();
+      return false;
+    }
+    if (!opts.forRun) {
+      selectedArenaVariantId = variant.id;
+      try {
+        if (window.localStorage) window.localStorage.setItem(ARENA_STORAGE_KEY, variant.id);
+      } catch (eArenaSave) { /* cosmetic */ }
+    }
+    activeArenaVariantId = variant.id;
+    ARENA_HALF = variant.half;
+    spawnZ = ARENA_HALF - 8;
+    arenaHookRange = variant.hookRange;
+    for (var vid in ARENA_VARIANTS) {
+      if (Object.prototype.hasOwnProperty.call(ARENA_VARIANTS, vid)) {
+        ARENA_VARIANTS[vid].group.visible = (vid === variant.id);
+      }
+    }
+    colliders = variant.colliders.slice();
+    colliderMeshes = variant.losMeshes.slice();
+    grappleTargets = variant.grappleMeshes.slice();
+    for (var bgmi = 0; bgmi < botGrappleMeshes.length; bgmi++) {
+      grappleTargets.push(botGrappleMeshes[bgmi]);
+    }
+    holoRings = variant.rings;
+    applyArenaPalette();
+    if (pickups && variant.pickupPositions) {
+      for (var pui = 0; pui < variant.pickupPositions.length && pui < pickups.length; pui++) {
+        var pp = variant.pickupPositions[pui];
+        if (!pickups[pui] || !pp) continue;
+        pickups[pui].pos.set(pp[0], pp[1], pp[2]);
+        pickups[pui].baseY = pp[1];
+        if (pickups[pui].mesh) pickups[pui].mesh.position.set(pp[0], pp[1], pp[2]);
+      }
+    }
+    if (jumpPads && variant.padPositions) {
+      for (var jui = 0; jui < variant.padPositions.length && jui < jumpPads.length; jui++) {
+        var jpPos = variant.padPositions[jui];
+        if (!jumpPads[jui] || !jpPos) continue;
+        jumpPads[jui].x = jpPos[0];
+        jumpPads[jui].z = jpPos[1];
+        if (jumpPads[jui].group) jumpPads[jui].group.position.set(jpPos[0], 0.12, jpPos[1]);
+      }
+    }
+    if (BOT_SPAWNS && variant.botSpawns) {
+      for (var bsi3 = 0; bsi3 < variant.botSpawns.length && bsi3 < BOT_SPAWNS.length; bsi3++) {
+        var bsp = variant.botSpawns[bsi3];
+        if (BOT_SPAWNS[bsi3] && bsp) BOT_SPAWNS[bsi3].set(bsp[0], bsp[1], bsp[2]);
+      }
+    }
+    if (BOT_GRAPPLE_ANCHORS && BOT_GRAPPLE_ANCHORS_CLASSIC) {
+      var anchorScale = variant.half / 24;
+      for (var bga2 = 0; bga2 < BOT_GRAPPLE_ANCHORS.length && bga2 < BOT_GRAPPLE_ANCHORS_CLASSIC.length; bga2++) {
+        BOT_GRAPPLE_ANCHORS[bga2].copy(BOT_GRAPPLE_ANCHORS_CLASSIC[bga2]).multiplyScalar(anchorScale);
+      }
+    }
+    floorMesh = variant.losMeshes[0] || floorMesh;
+    if (activeZoneIdx !== null && RUN_COURSES[activeZoneIdx] && RUN_COURSES[activeZoneIdx].zoneColliders) {
+      var zcPreserve = RUN_COURSES[activeZoneIdx];
+      for (var zci4 = 0; zci4 < zcPreserve.zoneColliders.length; zci4++) colliders.push(zcPreserve.zoneColliders[zci4]);
+      for (var zmi4 = 0; zmi4 < zcPreserve.zoneWallMeshes.length; zmi4++) grappleTargets.push(zcPreserve.zoneWallMeshes[zmi4]);
+    }
+    rebuildLosMeshes();
+    refreshWeaponTargets();
+    refreshArenaSelect();
+    return true;
+  }
+
 
   // Gauntlet Run v3: three data-driven courses (rings built here; cores/sentries below)
   var RUN_RING_COLOR = 0xff2fd6;
@@ -717,9 +1062,7 @@
     gCourseDef.group.add(guideLine);
   }
 
-  // Kick-fin wall for Perch Protocol (visible in arena too, grappleable)
-  var kickFinMesh = addBoxBlock(23.2, 5, -2, 1.6, 10, 5, 0xb45309, true, 0xfbbf24);
-  if (colliderMeshes && kickFinMesh) colliderMeshes.push(kickFinMesh);
+  // Kick-fin + slide strips: built with the classic arena variant (PR2 defs).
 
   // Emissive guide strip along the east-wall ride segment (visual only, no collider)
   var eastRideStrip = new THREE.Mesh(
@@ -727,7 +1070,8 @@
     new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false })
   );
   eastRideStrip.position.set(23.85, 5, -2);
-  scene.add(eastRideStrip);
+  if (typeof ARENA_VARIANTS !== 'undefined' && ARENA_VARIANTS.classic) ARENA_VARIANTS.classic.group.add(eastRideStrip);
+  else scene.add(eastRideStrip);
   // --- Building-stage partition zones (one room per course, toggled by setActiveZone) ---
   var zoneWallMat = new THREE.MeshStandardMaterial({ color: 0x1c2536, roughness: 0.7, metalness: 0.3 });
   var zoneTrimMat = new THREE.MeshStandardMaterial({ color: 0x111827, emissive: 0xf59e0b, emissiveIntensity: 1.0, roughness: 0.4 });
@@ -842,6 +1186,7 @@
   }
 
   function setActiveZone(idx) {
+    activeZoneIdx = idx;
     for (var zai = 0; zai < RUN_COURSES.length; zai++) {
       var zCourse = RUN_COURSES[zai];
       var zActive = (zai === idx);
@@ -861,18 +1206,6 @@
       }
     }
     rebuildLosMeshes();
-  }
-
-
-  // Slide-lane floor strips along z=13.5 (decals, no colliders)
-  var slideStripMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.35, depthWrite: false });
-  var slideStripGeom = new THREE.PlaneGeometry(8.5, 1.2);
-  var slideStripCenters = [-13.75, -5.25, 3.25];
-  for (var ssi = 0; ssi < slideStripCenters.length; ssi++) {
-    var stripMesh = new THREE.Mesh(slideStripGeom, slideStripMat);
-    stripMesh.rotation.x = -Math.PI / 2;
-    stripMesh.position.set(slideStripCenters[ssi], 0.03, 13.5);
-    scene.add(stripMesh);
   }
 
   // Reusable beacon column that marks the current ring in run mode
@@ -913,7 +1246,8 @@
       radius: 1.75,
       boostY: 22,
       cooldown: 0,
-      glowMesh: glow
+      glowMesh: glow,
+      group: padGroup
     });
   }
   createJumpPad(-10, -10);
@@ -929,6 +1263,10 @@
     new THREE.Vector3(0, 10.2, -18), new THREE.Vector3(0, 10.2, 18),
     new THREE.Vector3(-12, 5.2, 0), new THREE.Vector3(12, 5.2, 0)
   ];
+  var BOT_GRAPPLE_ANCHORS_CLASSIC = [];
+  for (var bgaC = 0; bgaC < BOT_GRAPPLE_ANCHORS.length; bgaC++) {
+    BOT_GRAPPLE_ANCHORS_CLASSIC.push(BOT_GRAPPLE_ANCHORS[bgaC].clone());
+  }
 
   // First-person weapon viewmodel attached to camera (robot arm-cannon)
   var viewModelGroup = new THREE.Group();
@@ -949,7 +1287,7 @@
   var vmRecoil = 0;
 
   // Player state (a robot unit: hull + grapple charge)
-  var playerPos = new THREE.Vector3(0, PLAYER_HALF_H + 0.05, 16);
+  var playerPos = new THREE.Vector3(0, PLAYER_HALF_H + 0.05, spawnZ);
   var velocity = new THREE.Vector3();
   var yaw = 0;
   var pitch = 0;
@@ -1506,6 +1844,9 @@
         sfxTone(ctx, t0, 0.22, 'sawtooth', 1650, 180, 0.28, 'bandpass', 1800, 420);
         sfxTone(ctx, t0, 0.18, 'sine', 125, 45, 0.34);
         sfxNoise(ctx, t0, 0.15, 0.26, 'highpass', 2200, 900);
+      } else if (weaponType === 'arc') {
+        sfxTone(ctx, t0, 0.16, 'sawtooth', 1450, 240, 0.24, 'bandpass', 2400, 600);
+        sfxNoise(ctx, t0, 0.12, 0.20, 'highpass', 2600, 1200);
       } else if (weaponType === 'rpg') {
         sfxTone(ctx, t0, 0.18, 'triangle', 135, 52, 0.32);
         sfxNoise(ctx, t0, 0.27, 0.40, 'bandpass', 280, 880, 1.4);
@@ -1879,11 +2220,22 @@
       color: 0xef4444,
       vmColor: 0xdc2626,
       infinite: false
+    },
+    arc: {
+      name: 'Arc Lance',
+      maxAmmo: 6,
+      cooldown: 0.85,
+      damage: 34,
+      chainDamage: 16,
+      knockback: 12,
+      color: 0x67e8f9,
+      vmColor: 0x67e8f9,
+      infinite: false
     }
   };
-  var WEAPON_ORDER = ['pistol', 'pulse', 'shotgun', 'railgun', 'rpg'];
+  var WEAPON_ORDER = ['pistol', 'pulse', 'shotgun', 'railgun', 'rpg', 'arc'];
   var ownedWeapons = { pistol: true };
-  var ammoStore = { pistol: 12, pulse: 30, shotgun: 8, railgun: 5, rpg: 4 };
+  var ammoStore = { pistol: 12, pulse: 30, shotgun: 8, railgun: 5, rpg: 4, arc: 6 };
 
   var currentWeapon = 'pistol';
   var prevWeapon = 'pistol';
@@ -1925,7 +2277,8 @@
     { type: 'shotgun', x: -12, y: 5.1, z: 0, color: 0xb45309 },
     { type: 'railgun', x: 0, y: 7.2, z: 0, color: 0x22d3ee },
     { type: 'rpg', x: 12, y: 5.1, z: 0, color: 0xef4444 },
-    { type: 'pulse', x: 0, y: 2.0, z: 11, color: 0xfacc15 }
+    { type: 'pulse', x: 0, y: 2.0, z: 11, color: 0xfacc15 },
+    { type: 'arc', x: 0, y: 5.1, z: -13, color: 0x67e8f9 }
   ];
 
   for (var pki = 0; pki < PICKUP_DEFS.length; pki++) {
@@ -2294,7 +2647,7 @@
       burstTimer: 0,
       burstPause: 0.8 + Math.random() * 1.2,
       strafeDir: Math.random() < 0.5 ? -1 : 1,
-      strafeTimer: 1.5 + Math.random() * 2,
+      strafeFlipAt: 1.2 + Math.random() * 1.2,
       jumpTimer: 1.0 + Math.random() * 3,
       flashTimer: 0,
       grounded: false,
@@ -2313,6 +2666,10 @@
       sniperTimer: 0,
       sniperCooldown: (cls.name === 'Sniper' ? 6 : 1.5),
       sniperTarget: new THREE.Vector3(),
+      lastKnownPlayerPos: spawnPos.clone(),
+      lastSeenAt: -9999,
+      moveGoal: new THREE.Vector3(spawnPos.x, 1.5, spawnPos.z),
+      moveGoalUntil: -9999,
       losCacheAt: -9999,
       losCacheOk: false,
       downs: 0,
@@ -2327,6 +2684,7 @@
       parts[i].mesh.receiveShadow = true;
       group.add(parts[i].mesh);
       grappleTargets.push(parts[i].mesh);
+      botGrappleMeshes.push(parts[i].mesh);
     }
 
     scene.add(group);
@@ -2664,7 +3022,11 @@
     bot.burstTimer = 0;
     bot.burstPause = 0.8 + Math.random() * 1.2;
     bot.strafeDir = Math.random() < 0.5 ? -1 : 1;
-    bot.strafeTimer = 1.5 + Math.random() * 2;
+    bot.strafeFlipAt = simNow + 1.2 + Math.random() * 1.2;
+    bot.lastSeenAt = -9999;
+    if (bot.lastKnownPlayerPos) bot.lastKnownPlayerPos.copy(sp);
+    bot.moveGoalUntil = -9999;
+    if (bot.moveGoal) bot.moveGoal.set(sp.x, 1.5, sp.z);
     bot.jumpTimer = 1.0 + Math.random() * 3;
     bot.evadeCooldown = 0;
     bot.stuckTimer = 0;
@@ -2741,6 +3103,7 @@
     if (!bot.alive) return;
     tutPlayerDealtDamage = true;
     bot.hp -= dmg;
+    bot.strafeFlipAt = simNow;
     bot.flashTimer = 0.12;
     bot.armorMat.color.setHex(0xffffff);
     bot.vel.addScaledVector(impulseDir, knockback);
@@ -2853,7 +3216,7 @@
           setStatus('Gauntlet Run — follow the pink ring. Timer starts when you move · Tab status · M mute');
         }
       } else {
-        setStatus('Smart click: LMB grapple/fire - RMB hook - Hold F/E fire - 1-5/Q/Wheel weapons - Space boost - Tab scoreboard - M mute - Esc pause');
+        setStatus('Smart click: LMB grapple/fire - RMB hook - Hold F/E fire - 1-6/Q/Wheel weapons - Space boost - Tab scoreboard - M mute - Esc pause');
       }
     } else {
       paused = true;
@@ -2895,7 +3258,7 @@
       // Overlay hides on confirmed lock; if lock is unavailable it drops to drag-look fallback instead
       tryRequestPointerLock();
       if (!lockFallback) {
-        setStatus('Smart click: LMB grapple/fire - RMB hook - Hold F/E fire - 1-5/Q/Wheel weapons - Space boost - Tab scoreboard - M mute - Esc pause');
+        setStatus('Smart click: LMB grapple/fire - RMB hook - Hold F/E fire - 1-6/Q/Wheel weapons - Space boost - Tab scoreboard - M mute - Esc pause');
       }
     });
   }
@@ -2916,7 +3279,7 @@
     pistolReloadLeft = 0;
     fireCooldown = 0;
     lastCentreHit = null;
-    playerPos.set(0, PLAYER_HALF_H + 0.05, 16);
+    playerPos.set(0, PLAYER_HALF_H + 0.05, spawnZ);
     velocity.set(0, 0, 0);
     yaw = 0;
     pitch = 0;
@@ -2947,7 +3310,7 @@
     lockMatchProfile();
   refreshCourseLocks();
     ownedWeapons = { pistol: true };
-    ammoStore = { pistol: 12, pulse: 30, shotgun: 8, railgun: 5, rpg: 4 };
+    ammoStore = { pistol: 12, pulse: 30, shotgun: 8, railgun: 5, rpg: 4, arc: 6 };
     prevWeapon = 'pistol';
     currentWeapon = 'pistol';
     weaponAmmo = WEAPONS.pistol.maxAmmo;
@@ -3257,6 +3620,8 @@
   var lookDirTmp = new THREE.Vector3();
   var pelletDirTmp = new THREE.Vector3();
   var endPtTmp = new THREE.Vector3();
+  var arcAimTmp = new THREE.Vector3();
+  var arcDirTmp = new THREE.Vector3();
   var lastCentreHit = null;
 
   function getAimNDC(clientX, clientY) {
@@ -3314,8 +3679,9 @@
     if (!hit) return;
 
     var dist = playerPos.distanceTo(hit.point);
-    if (dist > MAX_HOOK_DIST) {
-      setStatus('Target too far (' + Math.round(dist) + 'm > ' + MAX_HOOK_DIST + 'm)');
+    var hookRangeNow = currentHookRange();
+    if (dist > hookRangeNow) {
+      setStatus('Target too far (' + Math.round(dist) + 'm > ' + hookRangeNow + 'm)');
       return;
     }
 
@@ -3358,7 +3724,7 @@
     if (isEasyControls()) {
       var ch = centreHit();
       lastCentreHit = ch;
-      if (ch && !(ch.object.userData && (ch.object.userData.botRef || ch.object.userData.coreRef)) && playerPos.distanceTo(ch.point) <= MAX_HOOK_DIST) {
+      if (ch && !(ch.object.userData && (ch.object.userData.botRef || ch.object.userData.coreRef)) && playerPos.distanceTo(ch.point) <= currentHookRange()) {
         shootHook(hookIndex, undefined, undefined, ch);
       } else {
         if (useTouch) { touchFiring = true; } else { mouseFiring = true; }
@@ -3650,6 +4016,12 @@
     var muzzle = getMuzzleWorldPos();
     var lookDir = lookDirTmp;
     camera.getWorldDirection(lookDir);
+    var muzzleFlashScale = 0.5;
+    if (currentWeapon === 'shotgun') muzzleFlashScale = 1.1;
+    else if (currentWeapon === 'railgun') muzzleFlashScale = 1.3;
+    else if (currentWeapon === 'arc') muzzleFlashScale = 1.1;
+    else if (currentWeapon === 'rpg') muzzleFlashScale = 1.2;
+    spawnExplosion(muzzle, w.color, muzzleFlashScale);
 
     if (currentWeapon === 'rpg') {
       var rMesh = poolAcquire(rocketPool, function () {
@@ -3661,7 +4033,8 @@
           mesh: rMesh,
           pos: rMesh.position.clone(),
           vel: lookDir.clone().multiplyScalar(38),
-          life: 3.5
+          life: 3.5,
+          smokeTimer: 0
         });
       }
     } else {
@@ -3680,6 +4053,8 @@
         var hits = raycaster.intersectObjects((weaponTargets && weaponTargets.length) ? weaponTargets : grappleTargets, false);
         var endPt = endPtTmp;
         endPt.copy(camera.position).addScaledVector(dir, 90);
+        var pelletHitAny = false;
+        var pelletHitBot = null;
         for (var hi = 0; hi < hits.length; hi++) {
           var obj = hits[hi].object;
           if (obj.userData && obj.userData.botRef) {
@@ -3688,26 +4063,80 @@
             lastKillDist = camera.position.distanceTo(hits[hi].point);
             damageBot(obj.userData.botRef, w.damage, dir, w.knockback);
             endPt.copy(hits[hi].point);
+            pelletHitAny = true;
+            pelletHitBot = obj.userData.botRef;
+            if (currentWeapon === 'arc') {
+              spawnExplosion(endPt, w.color, 1.0);
+              var chainBest = null;
+              var chainBestD2 = 81;
+              for (var abi = 0; abi < bots.length; abi++) {
+                var chainBot = bots[abi];
+                if (!chainBot.alive || chainBot === pelletHitBot) continue;
+                var chDx = chainBot.pos.x - endPt.x;
+                var chDy = chainBot.pos.y - endPt.y;
+                var chDz = chainBot.pos.z - endPt.z;
+                var chD2 = chDx * chDx + chDy * chDy + chDz * chDz;
+                if (chD2 < chainBestD2) { chainBestD2 = chD2; chainBest = chainBot; }
+              }
+              if (chainBest) {
+                arcAimTmp.copy(chainBest.pos);
+                arcAimTmp.y += 0.45 * chainBest.classScale;
+                arcDirTmp.subVectors(arcAimTmp, endPt);
+                if (arcDirTmp.lengthSq() > 0.0001) arcDirTmp.normalize(); else arcDirTmp.set(0, 1, 0);
+                damageBot(chainBest, w.chainDamage || 16, arcDirTmp, (w.knockback || 12) * 0.5);
+                spawnTracer(endPt, arcAimTmp, 0x67e8f9, 0.03, 0.25);
+                spawnExplosion(arcAimTmp, w.color, 0.8);
+              }
+            } else if (currentWeapon === 'railgun') {
+              var pierceBest = null;
+              var pierceBestT = Infinity;
+              for (var pbi2 = 0; pbi2 < bots.length; pbi2++) {
+                var pierceBot = bots[pbi2];
+                if (!pierceBot.alive || pierceBot === pelletHitBot) continue;
+                var prx = pierceBot.pos.x - endPt.x;
+                var pry = pierceBot.pos.y - endPt.y;
+                var prz = pierceBot.pos.z - endPt.z;
+                var pierceT = prx * dir.x + pry * dir.y + prz * dir.z;
+                if (pierceT <= 0) continue;
+                var piercePerp2 = prx * prx + pry * pry + prz * prz - pierceT * pierceT;
+                if (piercePerp2 > 1.69) continue;
+                if (camera.position.distanceTo(pierceBot.pos) > 90) continue;
+                if (pierceT < pierceBestT) { pierceBestT = pierceT; pierceBest = pierceBot; }
+              }
+              if (pierceBest && hasLOS(endPt, pierceBest.pos)) {
+                damageBot(pierceBest, w.damage * 0.5, dir, w.knockback * 0.5);
+                spawnExplosion(pierceBest.pos, w.color, 1.2);
+              }
+            }
             break;
           } else if (obj.userData && obj.userData.sentryRef) {
             if (obj.userData.sentryRef.alive) damageSentry(obj.userData.sentryRef, w.damage);
             endPt.copy(hits[hi].point);
+            pelletHitAny = true;
             break;
           } else if (obj.userData && obj.userData.coreRef) {
             damageCore(obj.userData.coreRef, w.damage);
             endPt.copy(hits[hi].point);
+            pelletHitAny = true;
             break;
           } else {
             endPt.copy(hits[hi].point);
+            pelletHitAny = true;
             break;
           }
+        }
+        if (currentWeapon === 'railgun' && pelletHitAny) {
+          spawnExplosion(endPt, w.color, 2.0);
+        }
+        if (currentWeapon === 'arc' && pelletHitAny && !pelletHitBot) {
+          spawnExplosion(endPt, w.color, 0.8);
         }
         spawnTracer(
           muzzle,
           endPt,
           w.color,
-          currentWeapon === 'railgun' ? 0.065 : 0.024,
-          currentWeapon === 'railgun' ? 0.28 : 0.11
+          currentWeapon === 'railgun' ? 0.09 : (currentWeapon === 'arc' ? 0.05 : 0.024),
+          currentWeapon === 'railgun' ? 0.4 : (currentWeapon === 'arc' ? 0.3 : (currentWeapon === 'pulse' ? 0.15 : (currentWeapon === 'shotgun' ? 0.16 : 0.11)))
         );
       }
       if (currentWeapon === 'shotgun') {
@@ -3725,7 +4154,7 @@
     }
   }
 
-  var CODE_KEY_MAP = { KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd', KeyQ: 'q', KeyE: 'e', KeyF: 'f', KeyC: 'c', KeyM: 'm', KeyR: 'r', KeyT: 't', Digit1: '1', Digit2: '2', Digit3: '3', Digit4: '4', Digit5: '5', Space: ' ' };
+  var CODE_KEY_MAP = { KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd', KeyQ: 'q', KeyE: 'e', KeyF: 'f', KeyC: 'c', KeyM: 'm', KeyR: 'r', KeyT: 't', Digit1: '1', Digit2: '2', Digit3: '3', Digit4: '4', Digit5: '5', Digit6: '6', Space: ' ' };
   function codeToKey(e) {
     if (e && e.code && CODE_KEY_MAP[e.code]) return CODE_KEY_MAP[e.code];
     return (e && typeof e.key === 'string') ? e.key.toLowerCase() : '';
@@ -3807,7 +4236,7 @@
           equipWeapon(prevWeapon);
         }
       }
-    } else if (k >= '1' && k <= '5') {
+    } else if (k >= '1' && k <= '6') {
       var target = WEAPON_ORDER[parseInt(k, 10) - 1];
       if (target) {
         if (ownedWeapons[target]) {
@@ -4341,7 +4770,7 @@
     if (hit) {
       var bRef = hit.object.userData && (hit.object.userData.botRef || hit.object.userData.coreRef || hit.object.userData.sentryRef);
       isBot = !!bRef;
-      inRange = playerPos.distanceTo(hit.point) <= MAX_HOOK_DIST;
+      inRange = playerPos.distanceTo(hit.point) <= currentHookRange();
     }
     if (crosshairEl && crosshairEl.classList) {
       if (inRange) crosshairEl.classList.add('in-range');
@@ -4398,7 +4827,7 @@
     hook.tipMesh.position.copy(hook.anchor);
   }
 
-  var PICKUP_CSS = { shotgun: '#f97316', pulse: '#facc15', railgun: '#22d3ee', rpg: '#ef4444', pistol: '#facc15' };
+  var PICKUP_CSS = { shotgun: '#f97316', pulse: '#facc15', railgun: '#22d3ee', rpg: '#ef4444', pistol: '#facc15', arc: '#67e8f9' };
   function drawMinimap() {
     if (!minimapEl || !minimapCtx) return;
     try {
@@ -4418,7 +4847,7 @@
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(mapV(0), mapV(16), 4, 0, Math.PI * 2);
+      ctx.arc(mapV(0), mapV(spawnZ), 4, 0, Math.PI * 2);
       ctx.stroke();
       var j;
       for (j = 0; j < jumpPads.length; j++) {
@@ -4882,6 +5311,7 @@
       try { hudQualityEl.title = qTitle; } catch (eQTtl) {}
       setPerfClass(hudQualityEl, tierName === 'high' ? 'perf-good' : (tierName === 'balanced' ? 'perf-mid' : 'perf-bad'));
     }
+    applyArenaPalette();
     persistQuality();
     if (typeof reason === 'string' && (reason.indexOf('governor') === 0 || reason === 'manual-floor')) {
       showToast('Quality → ' + def.label + ' · ' + scale.toFixed(2) + 'x' + ((rendererAntialiasCreated && isLowTier) ? ' restart for full Low' : ''));
@@ -5593,8 +6023,8 @@
     vignetteAmt = 0;
     camera.fov = settingsFov;
     camera.updateProjectionMatrix();
-    ownedWeapons = { pistol: true, pulse: true, shotgun: true, railgun: true, rpg: true };
-    ammoStore = { pistol: WEAPONS.pistol.maxAmmo, pulse: WEAPONS.pulse.maxAmmo, shotgun: WEAPONS.shotgun.maxAmmo, railgun: WEAPONS.railgun.maxAmmo, rpg: WEAPONS.rpg.maxAmmo };
+    ownedWeapons = { pistol: true, pulse: true, shotgun: true, railgun: true, rpg: true, arc: true };
+    ammoStore = { pistol: WEAPONS.pistol.maxAmmo, pulse: WEAPONS.pulse.maxAmmo, shotgun: WEAPONS.shotgun.maxAmmo, railgun: WEAPONS.railgun.maxAmmo, rpg: WEAPONS.rpg.maxAmmo, arc: WEAPONS.arc.maxAmmo };
     prevWeapon = 'pistol';
     currentWeapon = 'pistol';
     weaponAmmo = WEAPONS.pistol.maxAmmo;
@@ -5792,6 +6222,33 @@
     }
   } catch (eCourseRowBind) { /* cosmetic */ }
 
+  function refreshArenaSelect() {
+    try {
+      var arenaRows = document.querySelectorAll('.arena-row');
+      for (var ari = 0; ari < arenaRows.length; ari++) {
+        var arenaRowEl = arenaRows[ari];
+        if (arenaRowEl.classList) {
+          if (arenaRowEl.getAttribute('data-arena') === selectedArenaVariantId) arenaRowEl.classList.add('active');
+          else arenaRowEl.classList.remove('active');
+        }
+      }
+    } catch (eArenaRows) { /* cosmetic */ }
+  }
+
+  try {
+    var arenaRowNodes = document.querySelectorAll('.arena-row');
+    for (var arni = 0; arni < arenaRowNodes.length; arni++) {
+      (function (arenaNode) {
+        arenaNode.addEventListener('click', function () {
+          var arenaId = arenaNode.getAttribute('data-arena');
+          if (!arenaId || !ARENA_VARIANTS[arenaId]) return;
+          if (gameMode === 'run') return;
+          if (applyArenaVariant(arenaId)) resetGame();
+        });
+      })(arenaRowNodes[arni]);
+    }
+  } catch (eArenaRowBind) { /* cosmetic */ }
+
   function switchMode(mode) {
     resetGovernor();
     gameMode = (mode === 'run') ? 'run' : 'arena';
@@ -5820,6 +6277,8 @@
       runResultsEl.classList.remove('show');
     }
     if (gameMode === 'run') {
+      // Courses ride the classic arena: force classic geometry before setupRun.
+      applyArenaVariant('classic', { forRun: true });
       // Mode select alone must not capture the mouse: Play launches (lock or fallback).
       setupRun();
     } else {
@@ -5827,6 +6286,7 @@
       for (var rci3 = 0; rci3 < RUN_COURSES.length; rci3++) {
         RUN_COURSES[rci3].group.visible = false;
       }
+      applyArenaVariant(selectedArenaVariantId);
       refreshWeaponTargets();
       camera.fov = settingsFov;
       camera.updateProjectionMatrix();
@@ -6495,7 +6955,7 @@
     velocity.z += accZNow * dt;
 
     // Gravity
-    velocity.y += GRAVITY * dt * (wallriding ? wallGravScale : 1);
+    velocity.y += (gameMode === 'run' ? GRAVITY * (wallriding ? wallGravScale : 1) : ARENA_GRAVITY) * dt;
 
     // Grapple Hook Physics
     for (var hi = 0; hi < 2; hi++) {
@@ -6584,7 +7044,7 @@
         yaw = rescueCourse.yaw;
         pitch = rescueCourse.pitch;
       } else {
-        playerPos.set(0, PLAYER_HALF_H + 0.05, 16);
+        playerPos.set(0, PLAYER_HALF_H + 0.05, spawnZ);
         yaw = 0;
         pitch = 0;
       }
@@ -6635,7 +7095,7 @@
       var jdx = playerPos.x - jp.x;
       var jdz = playerPos.z - jp.z;
       if (jp.cooldown <= 0 && jdx * jdx + jdz * jdz <= jp.radius * jp.radius && playerPos.y - PLAYER_HALF_H < 0.9) {
-        velocity.y = jp.boostY;
+        velocity.y = (gameMode === 'run' ? jp.boostY : 19);
         grounded = false;
         jp.cooldown = 0.35;
         padSinceGate = true;
@@ -6737,6 +7197,11 @@
       } else {
         rk.pos.copy(nextPos);
         rk.mesh.position.copy(nextPos);
+        rk.smokeTimer -= dt;
+        if (rk.smokeTimer <= 0) {
+          spawnExplosion(nextPos, 0xffaa55, 0.45);
+          rk.smokeTimer = 0.05;
+        }
       }
     }
 
@@ -6751,7 +7216,7 @@
         bot.group.position.copy(bot.pos);
         for (var pi2 = 0; pi2 < bot.parts.length; pi2++) {
           var part = bot.parts[pi2];
-          part.vel.y += GRAVITY * dt;
+          part.vel.y += ARENA_GRAVITY * dt;
           part.mesh.position.addScaledVector(part.vel, dt);
           part.mesh.rotation.x += part.ang.x * dt;
           part.mesh.rotation.y += part.ang.y * dt;
@@ -6783,10 +7248,15 @@
       var dirX = flatDist > 0.01 ? toPlayer.x / flatDist : 0;
       var dirZ = flatDist > 0.01 ? toPlayer.z / flatDist : 1;
 
-      bot.strafeTimer -= dt;
-      if (bot.strafeTimer <= 0) {
+      var playerLOS = botHasLOS(bot, playerPos, now);
+      if (playerLOS && bot.lastKnownPlayerPos) {
+        bot.lastKnownPlayerPos.copy(playerPos);
+        bot.lastSeenAt = simNow;
+      }
+
+      if (simNow >= bot.strafeFlipAt) {
         bot.strafeDir = -bot.strafeDir;
-        bot.strafeTimer = 1.5 + Math.random() * 2;
+        bot.strafeFlipAt = simNow + 1.2 + Math.random() * 1.2;
       }
 
       // Per-class preferred range movement
@@ -6796,7 +7266,13 @@
       } else if (flatDist < cls.range - 1.5) {
         radial = -3.2 * cls.speedMul;
       }
-      var strafeSpeed = cls.strafe * bot.strafeDir;
+      var strafeMag = cls.strafe;
+      if (playerLOS && !bot.grappleActive && attacksAllowed()) {
+        if (bot.className === 'Assault') strafeMag = 3.5;
+        else if (bot.className === 'Sniper') strafeMag = 1.2;
+        else if (bot.className === 'Juggernaut') strafeMag = 0.8;
+      }
+      var strafeSpeed = strafeMag * bot.strafeDir;
       var desiredVX = dirX * radial - dirZ * strafeSpeed;
       var desiredVZ = dirZ * radial + dirX * strafeSpeed;
 
@@ -6814,6 +7290,30 @@
       if (padTarget) {
         desiredVX = (padTarget.x - bot.pos.x) / padBest * 6.5 * cls.speedMul;
         desiredVZ = (padTarget.z - bot.pos.z) / padBest * 6.5 * cls.speedMul;
+      }
+
+      // Seek last known player pos on lost LOS; timed moveGoal (sniper relocation) reuses this
+      if (!bot.grappleActive && !playerLOS && bot.lastSeenAt > -100 && (simNow - bot.lastSeenAt) > 1.5 && bot.lastKnownPlayerPos) {
+        var seekDx = bot.lastKnownPlayerPos.x - bot.pos.x;
+        var seekDz = bot.lastKnownPlayerPos.z - bot.pos.z;
+        if (seekDx * seekDx + seekDz * seekDz > 4) {
+          bot.moveGoal.copy(bot.lastKnownPlayerPos);
+          bot.moveGoal.y = 1.5;
+          bot.moveGoalUntil = simNow + 0.5;
+        }
+      }
+      if (!bot.grappleActive && simNow < bot.moveGoalUntil) {
+        var goalDx = bot.moveGoal.x - bot.pos.x;
+        var goalDz = bot.moveGoal.z - bot.pos.z;
+        var goalD2 = goalDx * goalDx + goalDz * goalDz;
+        if (goalD2 <= 4) {
+          bot.moveGoalUntil = -9999;
+        } else {
+          var goalD = Math.sqrt(goalD2);
+          var goalSpeed = 6.8 * cls.speedMul;
+          desiredVX = goalDx / goalD * goalSpeed;
+          desiredVZ = goalDz / goalD * goalSpeed;
+        }
       }
 
       var lerpF = Math.min(1, 5 * dt);
@@ -6870,12 +7370,12 @@
         }
       }
 
-      bot.vel.y += GRAVITY * dt;
+      bot.vel.y += ARENA_GRAVITY * dt;
 
       // Random hop
       bot.jumpTimer -= dt;
       if (bot.grounded && bot.jumpTimer <= 0) {
-        bot.vel.y = 9.5;
+        bot.vel.y = 8.2;
         bot.grounded = false;
         bot.jumpTimer = 2.0 + Math.random() * 2.5;
       }
@@ -6886,7 +7386,7 @@
       if (bot.grounded && intended > 1.5 && horizSpeed < 0.5) {
         bot.stuckTimer += dt;
         if (bot.stuckTimer > 0.8) {
-          bot.vel.y = 9.5;
+          bot.vel.y = 8.2;
           bot.grounded = false;
           bot.stuckTimer = 0;
         }
@@ -6900,7 +7400,7 @@
         var bdx = bot.pos.x - bpad.x;
         var bdz = bot.pos.z - bpad.z;
         if (bpad.cooldown <= 0 && bdx * bdx + bdz * bdz <= bpad.radius * bpad.radius && bot.pos.y - 1.0 < 0.9) {
-          bot.vel.y = bpad.boostY;
+          bot.vel.y = (gameMode === 'run' ? bpad.boostY : 19);
           bot.grounded = false;
           bpad.cooldown = 0.35;
         }
@@ -6943,6 +7443,22 @@
             var sniperFiredOk = fireSniperShot(bot);
             bot.sniperState = 0;
             bot.sniperCooldown = sniperFiredOk ? (bot.cls.postShotCd || 2.2) : 1.0;
+            if (sniperFiredOk && BOT_GRAPPLE_ANCHORS && BOT_GRAPPLE_ANCHORS.length && bot.moveGoal) {
+              var snrBest = null;
+              var snrBestD2 = -1;
+              for (var snrI = 0; snrI < 4; snrI++) {
+                var snrCand = BOT_GRAPPLE_ANCHORS[Math.floor(Math.random() * BOT_GRAPPLE_ANCHORS.length)];
+                var snrDx = snrCand.x - bot.pos.x;
+                var snrDz = snrCand.z - bot.pos.z;
+                var snrD2 = snrDx * snrDx + snrDz * snrDz;
+                if (snrD2 > snrBestD2) { snrBestD2 = snrD2; snrBest = snrCand; }
+              }
+              if (snrBest) {
+                bot.moveGoal.copy(snrBest);
+                bot.moveGoal.y = 1.5;
+                bot.moveGoalUntil = simNow + 5;
+              }
+            }
             if (bot.teleMesh) bot.teleMesh.visible = false;
             if (sniperTargetRing) sniperTargetRing.visible = false;
           }
@@ -7160,6 +7676,8 @@
   loadSettingsPref();
   applySettingsFromDOM();
   resize();
+  selectedArenaVariantId = loadArenaVariantId();
+  if (applyArenaVariant(selectedArenaVariantId)) resetGame();
   updateHUD();
   setStatus('Click Play or canvas to grapple!');
   requestAnimationFrame(animate);

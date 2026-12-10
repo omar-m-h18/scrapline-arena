@@ -882,14 +882,17 @@ body.tutorial-mode #lastHitBadge { display: none; }
   grid-area: weapons;
   justify-self: center;
   display: flex;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4rem;
   pointer-events: none;
 }
 
 .weapon-slot {
   position: relative;
-  min-width: 86px;
-  padding: 0.62rem 0.55rem 0.55rem;
+  flex: 0 1 auto;
+  min-width: 76px;
+  padding: 0.55rem 0.45rem 0.5rem;
   text-align: center;
   background: var(--panel-bg);
   border: 1px solid var(--panel-border);
@@ -958,9 +961,9 @@ body.tutorial-mode #lastHitBadge { display: none; }
 .slot-name {
   display: block;
   margin-top: 0.85rem;
-  font-size: 0.72em;
+  font-size: 0.68em;
   font-weight: 800;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
   color: var(--text-muted);
   white-space: nowrap;
@@ -1091,29 +1094,40 @@ body.tutorial-mode #tutorialArrow { display: block; }
   z-index: 30;
   display: flex;
   overflow-y: auto;
-  padding: 1.25rem;
+  padding: 0.9rem;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 229, 255, 0.45) rgba(255, 255, 255, 0.06);
   background:
     radial-gradient(circle at 50% 38%, rgba(0, 229, 255, 0.07), transparent 46%),
+    radial-gradient(circle at 82% 78%, rgba(255, 123, 41, 0.05), transparent 44%),
     radial-gradient(circle at center, rgba(10, 15, 24, 0.66), rgba(4, 7, 12, 0.88));
 }
 
 #overlay.hidden { display: none; }
 
+#overlay::-webkit-scrollbar { width: 8px; }
+#overlay::-webkit-scrollbar-thumb {
+  background: rgba(0, 229, 255, 0.4);
+  border-radius: 999px;
+}
+#overlay::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.05); }
+
 .overlay-card {
   margin: auto;
   width: min(560px, 100%);
   background:
+    radial-gradient(600px 240px at 50% 0%, rgba(0, 229, 255, 0.12), transparent 70%),
     linear-gradient(rgba(0, 229, 255, 0.035) 1px, transparent 1px),
     linear-gradient(90deg, rgba(0, 229, 255, 0.035) 1px, transparent 1px),
     rgba(11, 17, 27, 0.94);
-  background-size: 28px 28px, 28px 28px, auto;
+  background-size: auto, 28px 28px, 28px 28px, auto;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-top: 3px solid var(--hook-left);
   border-bottom: 3px solid var(--hook-right);
   border-radius: 12px;
-  padding: 1.9rem 2.1rem 1.55rem;
+  padding: 1.25rem 1.6rem 1.05rem;
   text-align: center;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 42px rgba(0, 229, 255, 0.12);
   animation: cardIn 0.4s ease both;
 }
 
@@ -1134,18 +1148,18 @@ body.tutorial-mode #tutorialArrow { display: block; }
 
 .overlay-card h2 {
   margin: 0;
-  font-size: 2.05rem;
+  font-size: 1.8rem;
   font-weight: 900;
   letter-spacing: 0.09em;
   text-transform: uppercase;
   color: #ffffff;
-  text-shadow: 0 0 20px rgba(0, 229, 255, 0.28);
+  text-shadow: 0 0 18px rgba(0, 229, 255, 0.32), 0 0 44px rgba(0, 229, 255, 0.14);
 }
 
 .overlay-sub {
-  margin: 0.55rem auto 0;
+  margin: 0.4rem auto 0;
   max-width: 430px;
-  font-size: 0.88rem;
+  font-size: 0.85rem;
   line-height: 1.5;
   color: var(--text-muted);
 }
@@ -1252,10 +1266,37 @@ body.run-mode .controls-list li.run-only-row { display: flex; }
   color: var(--hook-left);
 }
 
+/* Collapsed long-form help: Missions + How to play (summaries reuse .settings-heading) */
+.help-details {
+  margin-top: 0.65rem;
+  padding: 0.55rem 0.85rem 0.65rem;
+  background: var(--panel-bg-soft);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 8px;
+  text-align: left;
+}
+
+.help-summary {
+  margin: 0;
+  cursor: pointer;
+}
+
+.help-details[open] .help-summary { margin-bottom: 0.6rem; }
+
+.help-summary::marker { color: var(--hook-right); }
+
+/* Closed details must stay hidden even where mode/coarse rules set display on children */
+.help-details:not([open]) > *:not(summary) { display: none !important; }
+
+.howto-details .controls-list { margin: 0 0 0.7rem; }
+.howto-details .controls-advanced { margin: 0; }
+.howto-details .controls-training { margin: 0.3rem 0 0.6rem; }
+.howto-details #touchHelp { margin: 0; }
+
 /* Settings */
 .settings-group {
-  margin: 0 0 1.35rem;
-  padding: 0.9rem 1rem 0.95rem;
+  margin: 0.65rem 0 0.8rem;
+  padding: 0.7rem 0.85rem 0.75rem;
   background: var(--panel-bg-soft);
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 8px;
@@ -1358,7 +1399,8 @@ body.reduced-motion #ui *,
 body.reduced-motion #toast,
 body.reduced-motion #scoreboard,
 body.reduced-motion #lastHitBadge,
-body.reduced-motion .overlay-card {
+body.reduced-motion .overlay-card,
+body.reduced-motion .arena-row {
   animation-duration: 0.01ms !important;
   transition-duration: 0.01ms !important;
 }
@@ -1368,7 +1410,8 @@ body.reduced-motion .overlay-card {
   #toast,
   #scoreboard,
   #lastHitBadge,
-  .overlay-card {
+  .overlay-card,
+  .arena-row {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
@@ -1453,7 +1496,7 @@ body.reduced-motion .overlay-card {
 #qualityStatus + .setting-check { margin-top: 0.55rem; }
 
 .settings-note {
-  margin: 0.7rem 0 0;
+  margin: 0.4rem 0 0;
   font-size: 0.74rem;
   line-height: 1.45;
   color: var(--text-muted);
@@ -1463,9 +1506,21 @@ body.reduced-motion .overlay-card {
   position: sticky;
   bottom: 0;
   z-index: 3;
-  margin-top: 0.2rem;
-  padding: 0.85rem 0 0.3rem;
+  margin-top: 0.35rem;
+  padding: 0.6rem 0 0.2rem;
   background: rgba(11, 17, 27, 0.96);
+}
+
+/* Compact secondary rows under Play: restart match + training */
+.overlay-secondary-row,
+.training-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.8rem;
+  margin-top: 0.5rem;
+  text-align: left;
 }
 
 .btn.secondary {
@@ -1482,32 +1537,30 @@ body.reduced-motion .overlay-card {
 }
 
 #pauseRestartBtn {
-  width: 100%;
-  min-height: 44px;
-  margin-top: 0.65rem;
+  width: auto;
+  min-height: 36px;
+  padding: 0.4rem 0.85rem;
+  font-size: 0.72rem;
 }
 
 #pauseRestartNote {
-  display: block;
-  margin-top: 0.45rem;
   font-family: var(--mono);
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   letter-spacing: 0.03em;
   line-height: 1.5;
-  text-align: center;
   color: var(--text-muted);
 }
 
 #playBtn {
   width: 100%;
-  min-height: 52px;
-  padding: 0.85rem 1.5rem;
+  min-height: 50px;
+  padding: 0.7rem 1.5rem;
   font-size: 1rem;
   letter-spacing: 0.1em;
 }
 
 .overlay-foot {
-  margin: 0.85rem 0 0;
+  margin: 0.6rem 0 0;
   font-family: var(--mono);
   font-size: 0.68rem;
   letter-spacing: 0.06em;
@@ -1518,14 +1571,14 @@ body.reduced-motion .overlay-card {
 .mode-select {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.65rem;
-  margin: 1.15rem 0 0;
+  gap: 0.55rem;
+  margin: 0.8rem 0 0;
   text-align: left;
 }
 
 .mode-card {
-  min-height: 52px;
-  padding: 0.8rem 0.9rem;
+  min-height: 46px;
+  padding: 0.65rem 0.8rem;
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: var(--panel-bg-soft);
@@ -1541,7 +1594,7 @@ body.reduced-motion .overlay-card {
 
 .mode-card span {
   display: block;
-  margin-top: 0.35rem;
+  margin-top: 0.25rem;
   font-family: var(--mono);
   font-size: 0.66rem;
   font-weight: 600;
@@ -1568,6 +1621,117 @@ body.reduced-motion .overlay-card {
   border-color: rgba(255, 176, 32, 0.8);
   background: rgba(80, 55, 5, 0.45);
   box-shadow: 0 0 16px rgba(255, 176, 32, 0.3);
+}
+
+/* Arena Combat: arena picker (shown by default, hidden in run mode — inverse of #courseSelect) */
+#arenaSelect {
+  display: block;
+  margin-top: 0.65rem;
+  text-align: left;
+}
+
+body.run-mode #arenaSelect { display: none; }
+
+#arenaSelect::before {
+  content: "ARENA";
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--hook-left);
+}
+
+.arena-row {
+  min-height: 44px;
+  display: grid;
+  grid-template-columns: 2.4rem minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  column-gap: 0.7rem;
+  align-items: center;
+  width: 100%;
+  margin-top: 0.45rem;
+  padding: 0.55rem 0.75rem;
+  background: var(--panel-bg-soft);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  color: #ffffff;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease, transform 0.12s ease;
+}
+
+.arena-row:first-child { margin-top: 0; }
+
+.arena-row:hover {
+  border-color: rgba(0, 229, 255, 0.45);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), 0 0 12px rgba(0, 229, 255, 0.15);
+}
+
+.arena-row:active { transform: translateY(0); }
+
+.arena-row:focus-visible {
+  outline: 2px solid var(--hook-left);
+  outline-offset: 2px;
+}
+
+.arena-row.active {
+  border-color: rgba(0, 229, 255, 0.75);
+  background: rgba(0, 60, 80, 0.45);
+  box-shadow: inset 3px 0 0 var(--hook-left), 0 0 16px rgba(0, 229, 255, 0.28);
+}
+
+.arena-num {
+  grid-row: 1 / 3;
+  font-family: var(--mono);
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--text-muted);
+}
+
+.arena-row.active .arena-num { color: var(--hook-left); }
+
+.arena-name {
+  grid-column: 2;
+  grid-row: 1;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.arena-idea {
+  grid-column: 2;
+  grid-row: 2;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.arena-row.active .arena-idea { color: var(--text-main); }
+
+.arena-size {
+  grid-column: 3;
+  grid-row: 1 / 3;
+  padding: 0.2rem 0.5rem;
+  background: rgba(0, 229, 255, 0.08);
+  border: 1px solid rgba(0, 229, 255, 0.35);
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  color: var(--text-main);
+}
+
+.arena-row.active .arena-size {
+  border-color: rgba(0, 229, 255, 0.75);
+  background: rgba(0, 60, 80, 0.55);
+  color: #ffffff;
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.3);
 }
 
 /* Gauntlet Run: HUD (arena-only panels hide in run mode) */
@@ -1888,10 +2052,10 @@ body.practice-mode #runTimer { opacity: 0.35; }
 
 /* Training mission entry (secondary cyan, under the mode cards) */
 .btn.tutorial-entry-btn {
-  width: 100%;
-  min-height: 52px;
-  margin-top: 0.85rem;
-  padding: 0.8rem 1.2rem;
+  width: auto;
+  min-height: 40px;
+  padding: 0.5rem 1.05rem;
+  font-size: 0.76rem;
   background: rgba(0, 229, 255, 0.08);
   border-color: rgba(0, 229, 255, 0.55);
   color: var(--hook-left);
@@ -1905,12 +2069,11 @@ body.practice-mode #runTimer { opacity: 0.35; }
 }
 
 #tutorialNote {
-  margin: 0.45rem 0 0;
+  margin: 0;
   font-family: var(--mono);
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   letter-spacing: 0.04em;
   line-height: 1.5;
-  text-align: center;
   color: var(--text-muted);
 }
 
@@ -1920,7 +2083,7 @@ body.practice-mode #runTimer { opacity: 0.35; }
 #courseSelect {
   display: none;
   position: relative;
-  margin-top: 0.8rem;
+  margin-top: 0.65rem;
   padding-left: 1.5rem;
   text-align: left;
 }
@@ -1969,8 +2132,8 @@ body.run-mode #courseSelect { display: block; }
   column-gap: 0.7rem;
   align-items: center;
   width: 100%;
-  margin-top: 0.55rem;
-  padding: 0.7rem 0.8rem;
+  margin-top: 0.45rem;
+  padding: 0.55rem 0.75rem;
   background: var(--panel-bg-soft);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 8px;
@@ -2108,8 +2271,8 @@ body.run-mode #courseSelect { display: block; }
 
 #runGoalBox {
   display: none;
-  margin-top: 0.8rem;
-  padding: 0.8rem 0.95rem;
+  margin-top: 0.5rem;
+  padding: 0.7rem 0.85rem;
   background: rgba(255, 176, 32, 0.08);
   border: 1px solid rgba(255, 176, 32, 0.4);
   border-radius: 8px;
@@ -2119,7 +2282,8 @@ body.run-mode #courseSelect { display: block; }
   color: var(--text-main);
 }
 
-body.run-mode #runGoalBox { display: block; }
+/* Goal boxes live inside the collapsed Missions details: show only when open + mode matches */
+body.run-mode .missions-details[open] #runGoalBox { display: block; }
 
 .mode-note {
   margin: 0.55rem 0 0;
@@ -2130,18 +2294,19 @@ body.run-mode #runGoalBox { display: block; }
 }
 
 #arenaGoalBox {
-  margin-top: 0.8rem;
-  padding: 0.8rem 0.95rem;
+  display: none;
+  margin-top: 0.5rem;
+  padding: 0.7rem 0.85rem;
   background: rgba(0, 229, 255, 0.06);
   border: 1px solid rgba(0, 229, 255, 0.3);
   border-radius: 8px;
   font-size: 0.8rem;
-  line-height: 1.55;
+  line-height: 1.5;
   text-align: left;
   color: var(--text-main);
 }
 
-body.run-mode #arenaGoalBox { display: none; }
+body:not(.run-mode) .missions-details[open] #arenaGoalBox { display: block; }
 
 #arenaGoalBox strong {
   color: var(--hook-left);
@@ -2610,7 +2775,7 @@ body.run-mode #runGrades { display: block; }
   #hudWeapon { font-size: 0.84em; }
   .vital-note { display: none; }
 
-  .weapon-slot { min-width: 58px; padding: 0.55rem 0.4rem 0.45rem; }
+  .weapon-slot { min-width: 52px; padding: 0.55rem 0.35rem 0.45rem; }
   .slot-key { font-size: 0.58em; }
   .slot-name { font-size: 0.6em; letter-spacing: 0.06em; }
   .slot-ammo { font-size: 0.84em; }
@@ -2634,8 +2799,8 @@ body.run-mode #runGrades { display: block; }
 
   #coachTip { bottom: 7.1rem; font-size: 0.68em; }
 
-  #overlay { padding: 0.8rem; }
-  .overlay-card { padding: 1.35rem 1.1rem 1.15rem; }
+  #overlay { padding: 0.7rem; }
+  .overlay-card { padding: 1.1rem 1rem 0.95rem; }
   .overlay-card h2 { font-size: 1.55rem; }
   .setting-row { grid-template-columns: 122px 1fr 42px; font-size: 0.78rem; }
 
@@ -2654,6 +2819,8 @@ body.run-mode #runGrades { display: block; }
   .control-name { padding-top: 0.18rem; }
   #controlHint { bottom: 4.7rem; font-size: 0.68em; }
   .mode-select { grid-template-columns: minmax(0, 1fr); }
+  .arena-row { grid-template-columns: 2rem minmax(0, 1fr); grid-template-rows: auto auto auto; padding: 0.65rem 0.7rem; }
+  .arena-size { grid-column: 2; grid-row: 3; justify-self: start; margin-top: 0.35rem; }
   #runResults { padding: 0.8rem; }
   .run-results-card { width: 100%; padding: 1.4rem 1.1rem 1.2rem; }
   .win-results-card { width: 100%; padding: 1.4rem 1.1rem 1.2rem; }
@@ -2662,7 +2829,7 @@ body.run-mode #runGrades { display: block; }
   .run-results-actions { flex-direction: column; }
   .setting-row { grid-template-columns: 108px 1fr 40px; gap: 0.55rem; }
 
-  .weapon-slot { min-width: 50px; }
+  .weapon-slot { min-width: 46px; }
   .slot-name { display: none; }
   .slot-ammo { margin-top: 0.7rem; }
 
@@ -2829,7 +2996,7 @@ body.touch-ui #controlHint { bottom: 12rem; }
 }
 
 @media (pointer: coarse) {
-  #touchHelp { display: block; }
+  .howto-details[open] #touchHelp { display: block; }
   .weapon-slot { pointer-events: auto; cursor: pointer; }
   #coachTip { bottom: 14.3rem; }
 }
