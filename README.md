@@ -67,9 +67,9 @@ the Classic Yard layout its courses are built on). Your pick persists across vis
 | --- | --- | --- |
 | Classic Yard | 60×60 | The original pit, stretched: same layout, longer grapple-first routes (55m hook range). |
 | Foundry Pit | 80×80 | Wider floor, warm foundry light, longer sightlines, longer hook range (62m). |
-| Spire Deck | 88×88 | Tall pillars, high perches, violet light, long swings (66m hook range). |
+| Spire Deck | 88×88 | Island hops over the void — no floor, falling downs you. Violet light, long swings (66m hook range). |
 | Crater Ring | 76×76 | Rim walls and a ring of pillars around a sunken core, emerald light (58m hook range). |
-| Shatter Deck | 96×96 | Four quadrant decks and crossing beams, rose light, the longest swings (70m hook range). |
+| Shatter Deck | 96×96 | Four quadrant islands and crossing beams over the void, rose light, the longest swings (70m hook range). |
 
 Movement is deliberately a touch slower than a pure speedrun feel: gravity is gentler
 in Arena Combat, jumps arc slower, and grapple pull/reel are toned down so swings stay

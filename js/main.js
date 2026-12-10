@@ -281,6 +281,7 @@
 
   // Constants
   var ARENA_HALF = 24;
+  var currentVariantIslands = false;
   var spawnZ = ARENA_HALF - 8;
   var WALL_HEIGHT = 14;
   var GRAVITY = -24;
@@ -304,10 +305,10 @@
   var HOOK_BOT_TUG = 14;            // Arena tug on attached rival unit (was 18)
   var HOOK_ATTACH_SLACK = 0.92;     // Arena attach restLength ratio (was 0.88)
   var HOOK_MAX_HSPEED = 19;         // Arena soft horizontal speed cap while hooked (m/s)
-  var RUN_HOOK_PULL_ACCEL = 46;     // Gauntlet Run pull accel (byte-identical)
-  var RUN_HOOK_REEL_SPEED = 18;     // Gauntlet Run reel speed (byte-identical)
-  var RUN_HOOK_JUMP_BOOST = 9.5;    // Gauntlet Run hook-jump boost (byte-identical)
-  var RUN_HOOK_STRETCH_SPRING = 18; // Gauntlet Run taut-rope stretch spring (byte-identical)
+  var RUN_HOOK_PULL_ACCEL = 30;     // Gauntlet Run pull accel (calmed from 46)
+  var RUN_HOOK_REEL_SPEED = 11;     // Gauntlet Run reel speed (calmed from 18)
+  var RUN_HOOK_JUMP_BOOST = 7.5;    // Gauntlet Run hook-jump boost (calmed from 9.5)
+  var RUN_HOOK_STRETCH_SPRING = 13; // Gauntlet Run taut-rope stretch spring (calmed from 18)
   var RUN_HOOK_ATTACH_SLACK = 0.88; // Gauntlet Run attach restLength ratio (byte-identical)
   var LOOK_SENS_BASE = 0.0024;
   var lookSens = LOOK_SENS_BASE; // settings multiplier applied by sens slider
@@ -471,6 +472,7 @@
       id: 'spire',
       half: 44,
       baseHalf: 36,
+      islands: true,
       hookRange: 66,
       floorColor: 0x1b1533,
       palette: { background: 0x120e24, fog: 0x120e24, hemiSky: 0xc4b5fd, hemiGround: 0x1e1b3a, dir: 0xe9d5ff, fill: 0x8b5cf6, wall: 0x2e2456, trim: 0xa78bfa, gridCenter: 0x8b5cf6, gridLine: 0x2e2456 },
@@ -557,6 +559,7 @@
       id: 'shatter',
       half: 48,
       baseHalf: 40,
+      islands: true,
       hookRange: 70,
       floorColor: 0x241019,
       palette: { background: 0x170a12, fog: 0x170a12, hemiSky: 0xffc4d6, hemiGround: 0x2b1220, dir: 0xffe4ec, fill: 0xfb7185, wall: 0x3a1626, trim: 0xfb7185, gridCenter: 0xf43f5e, gridLine: 0x3a1626 },
@@ -674,21 +677,23 @@
     scene.add(group);
     var collector = { colliders: [], losMeshes: [], grappleMeshes: [] };
 
-    // Floor & grid
-    var floorMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(half * 2, half * 2),
-      new THREE.MeshStandardMaterial({ color: def.floorColor, roughness: 0.8, metalness: 0.08 })
-    );
-    floorMesh.rotation.x = -Math.PI / 2;
-    floorMesh.receiveShadow = true;
-    registerLambertMesh(floorMesh, false);
-    group.add(floorMesh);
-    collector.grappleMeshes.push(floorMesh);
-    collector.losMeshes.push(floorMesh);
+    // Floor & grid (island maps skip both: platforms float over the void)
+    if (!def.islands) {
+      var floorMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(half * 2, half * 2),
+        new THREE.MeshStandardMaterial({ color: def.floorColor, roughness: 0.8, metalness: 0.08 })
+      );
+      floorMesh.rotation.x = -Math.PI / 2;
+      floorMesh.receiveShadow = true;
+      registerLambertMesh(floorMesh, false);
+      group.add(floorMesh);
+      collector.grappleMeshes.push(floorMesh);
+      collector.losMeshes.push(floorMesh);
 
-    var grid = new THREE.GridHelper(half * 2, half, pal.gridCenter, pal.gridLine);
-    grid.position.y = 0.02;
-    group.add(grid);
+      var grid = new THREE.GridHelper(half * 2, half, pal.gridCenter, pal.gridLine);
+      grid.position.y = 0.02;
+      group.add(grid);
+    }
 
     // Perimeter walls with trim along the top edge
     addBoxBlock(0, WALL_HEIGHT * 0.5, -half - 1, half * 2 + 4, WALL_HEIGHT, 2, pal.wall, true, pal.trim, group, collector);
@@ -712,6 +717,18 @@
       var bw = bb[3] > 20 ? bb[3] * scaleXZ : bb[3];
       var bd = bb[5] > 20 ? bb[5] * scaleXZ : bb[5];
       addBoxBlock(bb[0] * scaleXZ, bb[1], bb[2] * scaleXZ, bw, bb[4], bd, bb[6], true, bb[7], group, collector);
+    }
+
+    // Island maps: the authored blocks float as islands over the void; add
+    // landable slabs under the player spawn, jump pads and bot spawns.
+    if (def.islands) {
+      addBoxBlock(0, -0.5, half - 8, 7, 1, 7, pal.wall, true, pal.trim, group, collector);
+      for (var isi = 0; isi < def.padPositions.length; isi++) {
+        addBoxBlock(def.padPositions[isi][0] * scaleXZ, -0.5, def.padPositions[isi][1] * scaleXZ, 5, 1, 5, pal.wall, true, pal.trim, group, collector);
+      }
+      for (var isj = 0; isj < def.botSpawns.length; isj++) {
+        addBoxBlock(def.botSpawns[isj][0] * scaleXZ, 0, def.botSpawns[isj][2] * scaleXZ, 5, 1, 5, pal.wall, true, pal.trim, group, collector);
+      }
     }
 
     var rings = [];
@@ -738,6 +755,7 @@
       id: def.id,
       half: half,
       scaleXZ: scaleXZ,
+      islands: !!def.islands,
       hookRange: def.hookRange,
       palette: pal,
       group: group,
@@ -799,6 +817,7 @@
     }
     activeArenaVariantId = variant.id;
     ARENA_HALF = variant.half;
+    currentVariantIslands = !!variant.islands;
     spawnZ = ARENA_HALF - 8;
     arenaHookRange = variant.hookRange;
     for (var vid in ARENA_VARIANTS) {
@@ -1078,15 +1097,13 @@
   vmForearm.position.set(0.01, -0.1, 0.1);
   vmForearm.rotation.x = 0.38;
   viewModelGroup.add(vmForearm);
-  var vmPalm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.05, 0.13), vmDarkMat);
-  vmPalm.position.set(0.01, -0.045, -0.06);
-  vmPalm.rotation.x = 0.2;
+  var vmPalm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 0.13), vmDarkMat);
+  vmPalm.position.set(0.01, -0.05, -0.05);
   viewModelGroup.add(vmPalm);
-  for (var vmFi = -1; vmFi <= 1; vmFi++) {
-    var vmFinger = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.07, 0.024), vmDarkMat);
-    vmFinger.position.set(0.01 + vmFi * 0.032, -0.015, -0.13);
-    vmFinger.rotation.x = -0.6;
-    viewModelGroup.add(vmFinger);
+  for (var vmFi = -1; vmFi <= 1; vmFi += 2) {
+    var vmProng = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.04, 0.09), vmDarkMat);
+    vmProng.position.set(0.01 + vmFi * 0.04, -0.02, -0.13);
+    viewModelGroup.add(vmProng);
   }
   camera.add(viewModelGroup);
 
@@ -1111,28 +1128,35 @@
       grp.add(m);
       return m;
     }
-    ab(new THREE.SphereGeometry(0.17, 10, 8), darkMat, 0, 0, 0);
+    // All-cubic construction to match the blocky chassis: cube joints, boxy
+    // segments, and a big cube hand with blocky gripper prongs.
+    ab(new THREE.BoxGeometry(0.3, 0.3, 0.3), darkMat, 0, 0, 0);
     if (opts.heavy) ab(new THREE.BoxGeometry(0.36, 0.22, 0.52), armorMat, side * 0.03, 0.17, -0.02);
     ab(new THREE.BoxGeometry(0.22, 0.5, 0.22), armorMat, side * 0.07, -0.27, 0, 0, 0, side * 0.14);
-    ab(new THREE.SphereGeometry(0.12, 8, 6), darkMat, side * 0.11, -0.5, 0.02);
-    var forearm = ab(new THREE.BoxGeometry(0.2, 0.44, 0.24), darkMat, side * 0.13, -0.72, 0.08, -0.18, 0, 0);
-    ab(new THREE.BoxGeometry(0.22, 0.08, 0.26), glowMat, side * 0.13, -0.58, 0.06, -0.18, 0, 0);
-    var palm = ab(new THREE.BoxGeometry(0.27, 0.15, 0.3), armorMat, side * 0.13, -0.98, 0.16);
-    for (var fgi = -1; fgi <= 1; fgi++) {
-      ab(new THREE.BoxGeometry(0.07, 0.2, 0.07), darkMat, side * 0.13 + fgi * 0.09, -1.05, 0.34, -0.55, 0, 0);
-    }
+    ab(new THREE.BoxGeometry(0.24, 0.24, 0.24), darkMat, side * 0.11, -0.5, 0.02);
+    var forearm = ab(new THREE.BoxGeometry(0.22, 0.44, 0.26), darkMat, side * 0.13, -0.72, 0.08, -0.18, 0, 0);
+    ab(new THREE.BoxGeometry(0.24, 0.08, 0.28), glowMat, side * 0.13, -0.58, 0.06, -0.18, 0, 0);
+    var palm = ab(new THREE.BoxGeometry(0.34, 0.34, 0.34), armorMat, side * 0.13, -1.0, 0.18);
+    ab(new THREE.BoxGeometry(0.1, 0.13, 0.3), darkMat, side * 0.13 - 0.11, -1.0, 0.48);
+    ab(new THREE.BoxGeometry(0.1, 0.13, 0.3), darkMat, side * 0.13 + 0.11, -1.0, 0.48);
+    ab(new THREE.BoxGeometry(0.12, 0.12, 0.22), darkMat, side * 0.13 - side * 0.22, -0.92, 0.3);
+    ab(new THREE.BoxGeometry(0.36, 0.08, 0.1), glowMat, side * 0.13, -0.82, 0.34);
     meshes.push(forearm);
     meshes.push(palm);
+    var muzzleObj = null;
     if (opts.barrelR) {
       var bLen = opts.barrelLen || 0.75;
-      var barrelM = ab(new THREE.CylinderGeometry(opts.barrelR, opts.barrelR * 1.25, bLen, 10), opts.cannonMat || darkMat, side * 0.13, -0.8, 0.18 + bLen / 2, Math.PI / 2, 0, 0);
+      var barrelM = ab(new THREE.BoxGeometry(opts.barrelR * 2.1, opts.barrelR * 2.1, bLen), opts.cannonMat || darkMat, side * 0.13, -0.8, 0.18 + bLen / 2);
       meshes.push(barrelM);
-      ab(new THREE.SphereGeometry(opts.barrelR * 1.15, 8, 6), glowMat, side * 0.13, -0.8, 0.18 + bLen + 0.03);
+      ab(new THREE.BoxGeometry(opts.barrelR * 1.9, opts.barrelR * 1.9, 0.12), glowMat, side * 0.13, -0.8, 0.18 + bLen + 0.04);
+      muzzleObj = new THREE.Object3D();
+      muzzleObj.position.set(side * 0.13, -0.8, 0.24 + bLen);
+      grp.add(muzzleObj);
     }
     var tip = new THREE.Object3D();
-    tip.position.set(side * 0.13, -0.98, 0.38);
+    tip.position.set(side * 0.13, -1.0, 0.6);
     grp.add(tip);
-    return { group: grp, tip: tip, meshes: meshes };
+    return { group: grp, tip: tip, muzzle: muzzleObj || tip, meshes: meshes };
   }
 
   // Player chassis (third-person camera + death tumble). Mirrors the bot
@@ -1168,6 +1192,7 @@
   playerBodyParts.push({ mesh: playerArmR.group, restPos: playerArmR.group.position.clone(), vel: new THREE.Vector3(), angVel: new THREE.Vector3() });
   var playerHandLTip = playerArmL.tip;
   var playerHandRTip = playerArmR.tip;
+  var playerArmRMuzzle = playerArmR.muzzle;
   addPlayerBodyPart(new THREE.BoxGeometry(0.34, 0.5, 1.3), playerDarkMat, -0.62, -0.55, 0);
   addPlayerBodyPart(new THREE.BoxGeometry(0.34, 0.5, 1.3), playerDarkMat, 0.62, -0.55, 0);
   playerBodyGroup.visible = false;
@@ -3818,6 +3843,8 @@
   var tmpAnchor = new THREE.Vector3();
   var tmpMid = new THREE.Vector3();
   var muzzleTmp = new THREE.Vector3();
+  var shotDirTmp = new THREE.Vector3();
+  var shotAimTmp = new THREE.Vector3();
   var lookDirTmp = new THREE.Vector3();
   var pelletDirTmp = new THREE.Vector3();
   var endPtTmp = new THREE.Vector3();
@@ -3971,7 +3998,7 @@
           velocity.z += blendZ / blendLen * flingBoost;
         }
         releaseAllHooks();
-        velocity.y = Math.max(velocity.y + RUN_HOOK_JUMP_BOOST, 11);
+        velocity.y = Math.max(velocity.y + RUN_HOOK_JUMP_BOOST, 9);
         grounded = false;
         return;
       }
@@ -4046,6 +4073,11 @@
 
   // Weapon firing
   function getMuzzleWorldPos() {
+    // Third person: shots leave from the actual barrel tip of the right arm
+    if (thirdPerson && playerBodyGroup.visible && playerArmRMuzzle) {
+      playerArmRMuzzle.getWorldPosition(muzzleTmp);
+      return muzzleTmp;
+    }
     muzzleTmp.set(0.28, -0.2, -0.75);
     muzzleTmp.applyMatrix4(camera.matrixWorld);
     return muzzleTmp;
@@ -4083,6 +4115,19 @@
     var muzzle = getMuzzleWorldPos();
     var lookDir = lookDirTmp;
     camera.getWorldDirection(lookDir);
+    // Shot origin/direction: in third person the camera sits behind the player,
+    // so fire from the barrel tip converged on the crosshair aim point.
+    var shotOrigin = muzzle;
+    var baseDir = lookDir;
+    if (thirdPerson && playerBodyGroup.visible) {
+      shotAimTmp.copy(camera.position).addScaledVector(lookDir, 90);
+      raycaster.set(camera.position, lookDir);
+      var aimHits = raycaster.intersectObjects((weaponTargets && weaponTargets.length) ? weaponTargets : grappleTargets, false);
+      if (aimHits.length) shotAimTmp.copy(aimHits[0].point);
+      baseDir = shotDirTmp.subVectors(shotAimTmp, muzzle);
+      if (baseDir.lengthSq() < 0.0001) baseDir = lookDir;
+      else baseDir.normalize();
+    }
     var muzzleFlashScale = 0.5;
     if (currentWeapon === 'shotgun') muzzleFlashScale = 1.1;
     else if (currentWeapon === 'railgun') muzzleFlashScale = 1.3;
@@ -4095,11 +4140,11 @@
         return new THREE.Mesh(rocketGeom, new THREE.MeshBasicMaterial({ color: 0xff4444 }));
       });
       if (rMesh) {
-        rMesh.position.copy(camera.position).addScaledVector(lookDir, 0.9);
+        rMesh.position.copy(shotOrigin).addScaledVector(baseDir, 0.9);
         rockets.push({
           mesh: rMesh,
           pos: rMesh.position.clone(),
-          vel: lookDir.clone().multiplyScalar(38),
+          vel: baseDir.clone().multiplyScalar(38),
           life: 3.5,
           smokeTimer: 0
         });
@@ -4109,17 +4154,17 @@
       var spread = w.spread || 0;
       for (var p = 0; p < pellets; p++) {
         var dir = pelletDirTmp;
-        dir.copy(lookDir);
+        dir.copy(baseDir);
         if (spread > 0) {
           dir.x += (Math.random() - 0.5) * spread;
           dir.y += (Math.random() - 0.5) * spread;
           dir.z += (Math.random() - 0.5) * spread;
           dir.normalize();
         }
-        raycaster.set(camera.position, dir);
+        raycaster.set(shotOrigin, dir);
         var hits = raycaster.intersectObjects((weaponTargets && weaponTargets.length) ? weaponTargets : grappleTargets, false);
         var endPt = endPtTmp;
-        endPt.copy(camera.position).addScaledVector(dir, 90);
+        endPt.copy(shotOrigin).addScaledVector(dir, 90);
         var pelletHitAny = false;
         var pelletHitBot = null;
         for (var hi = 0; hi < hits.length; hi++) {
@@ -4127,7 +4172,7 @@
           if (obj.userData && obj.userData.botRef) {
             if (!obj.userData.botRef.alive) continue;
             lastKillWeapon = currentWeapon;
-            lastKillDist = camera.position.distanceTo(hits[hi].point);
+            lastKillDist = shotOrigin.distanceTo(hits[hi].point);
             damageBot(obj.userData.botRef, w.damage, dir, w.knockback);
             endPt.copy(hits[hi].point);
             pelletHitAny = true;
@@ -4167,7 +4212,7 @@
                 if (pierceT <= 0) continue;
                 var piercePerp2 = prx * prx + pry * pry + prz * prz - pierceT * pierceT;
                 if (piercePerp2 > 1.69) continue;
-                if (camera.position.distanceTo(pierceBot.pos) > 90) continue;
+                if (shotOrigin.distanceTo(pierceBot.pos) > 90) continue;
                 if (pierceT < pierceBestT) { pierceBestT = pierceT; pierceBest = pierceBot; }
               }
               if (pierceBest && hasLOS(endPt, pierceBest.pos)) {
@@ -4207,10 +4252,10 @@
         );
       }
       if (currentWeapon === 'shotgun') {
-        velocity.addScaledVector(lookDir, (gameMode === 'run') ? -5.5 : -3.2);
+        velocity.addScaledVector(baseDir, (gameMode === 'run') ? -5.5 : -3.2);
       }
       if (currentWeapon === 'railgun' && gameMode === 'run') {
-        velocity.addScaledVector(lookDir, -4);
+        velocity.addScaledVector(baseDir, -4);
       }
     }
 
@@ -4940,6 +4985,15 @@
       ctx.strokeStyle = '#38bdf8';
       ctx.lineWidth = 2;
       ctx.strokeRect(2, 2, size - 4, size - 4);
+      if (currentVariantIslands && ARENA_VARIANTS[activeArenaVariantId]) {
+        ctx.fillStyle = '#1e293b';
+        var islCols = ARENA_VARIANTS[activeArenaVariantId].colliders;
+        for (var isci = 0; isci < islCols.length; isci++) {
+          var isc = islCols[isci];
+          if (!isc.mesh || (isc.maxY - isc.minY) > 4) continue;
+          ctx.fillRect(mapV(isc.minX), mapV(isc.minZ), Math.max(1, mapV(isc.maxX) - mapV(isc.minX)), Math.max(1, mapV(isc.maxZ) - mapV(isc.minZ)));
+        }
+      }
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 10px monospace';
       ctx.textAlign = 'center';
@@ -7013,7 +7067,12 @@
     playerPos.addScaledVector(velocity, dt);
     grounded = resolveEntityAABB(playerPos, velocity, PLAYER_HALF_W, PLAYER_HALF_H, PLAYER_HALF_D, true);
     clampToArena(playerPos, velocity);
-    if (Math.abs(playerPos.x) > ARENA_HALF + 2 || Math.abs(playerPos.z) > ARENA_HALF + 2) {
+    // Island maps: the void kills — falling below the islands (or flinging
+    // out of bounds) downs the unit like any other death.
+    if (currentVariantIslands && !playerDead && gameMode === 'arena' && (playerPos.y < -8 || Math.abs(playerPos.x) > ARENA_HALF + 2 || Math.abs(playerPos.z) > ARENA_HALF + 2)) {
+      damagePlayer(10000, 'VOID', null);
+    }
+    if (!playerDead && (Math.abs(playerPos.x) > ARENA_HALF + 2 || Math.abs(playerPos.z) > ARENA_HALF + 2)) {
       if (gameMode === 'run') {
         var rescueCourse = currentCourse();
         playerPos.copy(rescueCourse.spawn);
@@ -7455,7 +7514,13 @@
       bot.pos.addScaledVector(bot.vel, dt);
       bot.grounded = resolveEntityAABB(bot.pos, bot.vel, 0.5, 1.0, 0.5);
       clampToArena(bot.pos, bot.vel);
-      if (Math.abs(bot.pos.x) > ARENA_HALF + 2 || Math.abs(bot.pos.z) > ARENA_HALF + 2) {
+      // Island maps: falling into the void destroys the unit (no scrap credit)
+      if (currentVariantIslands && bot.alive && bot.pos.y < -8) {
+        spawnExplosion(bot.pos, bot.cls.color, 1.6);
+        resetBot(bot);
+        continue;
+      }
+      if (!currentVariantIslands && (Math.abs(bot.pos.x) > ARENA_HALF + 2 || Math.abs(bot.pos.z) > ARENA_HALF + 2)) {
         bot.pos.copy((bot.isBoss && bot.bossSpawn) ? bot.bossSpawn : BOT_SPAWNS[bot.id % BOT_SPAWNS.length]);
         bot.vel.set(0, 0, 0);
       }
