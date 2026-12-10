@@ -60,6 +60,7 @@
   var deathTitleEl = document.getElementById('deathTitle');
   var deathSubEl = document.getElementById('deathSub');
   var deathFillEl = document.getElementById('deathFill');
+  var bossBannerEl = document.getElementById('bossBanner');
   var thirdPersonToggleEl = document.getElementById('thirdPersonToggle');
   var touchControlsEl = document.getElementById('touchControls');
   var touchStickEl = document.getElementById('touchStick');
@@ -1430,7 +1431,7 @@
   }
 
   function attacksAllowed() {
-    if (playerDead) return false;
+    if (playerDead || bossCutsceneT > 0) return false;
     if (tutorialBlockAttacks) return false;
     return playerHasActed || (simNow - spawnAtSim) >= 6;
   }
@@ -2367,7 +2368,7 @@
 
   // Boss unit: drops in every 30-60s in Arena Combat. ~3.6x Juggernaut hull,
   // heavier shotgun bursts. Downing it pays +40 scrap.
-  var BOSS_CLASS = { name: 'Boss', hp: 650, speedMul: 0.58, range: 16, css: '#ff3355', color: 0xff3355, weapon: 'shotgun', boltSpeed: 26, boltDamage: 9, pellets: 5, burst: 4, burstInterval: 0.12, burstPause: 1.5, spread: 0.07, lead: 0.70, strafe: 2.2, scale: 1.85, grappleMin: 8, grappleMax: 14 };
+  var BOSS_CLASS = { name: 'Boss', hp: 420, speedMul: 0.58, range: 16, css: '#ff3355', color: 0xff3355, weapon: 'shotgun', boltSpeed: 26, boltDamage: 6, pellets: 4, burst: 3, burstInterval: 0.12, burstPause: 1.9, spread: 0.09, lead: 0.70, strafe: 2.2, scale: 1.85, grappleMin: 8, grappleMax: 14 };
   var BOSS_SCRAP = 40;
 
   var difficultyPref = 'normal';
@@ -2656,14 +2657,59 @@
     }
     bossBot = createBot(3, BOSS_CLASS, best);
     bots.push(bossBot);
+    // Boss meshes must join the hitscan target snapshot or shots pass through it
+    refreshWeaponTargets();
+    // Entrance cutscene: the boss drops from the sky while the camera orbits it
+    bossBot.cutToY = best.y;
+    bossBot.cutFromY = best.y + 17;
+    bossBot.pos.y = bossBot.cutFromY;
+    bossBot.vel.set(0, 0, 0);
+    bossBot.group.position.copy(bossBot.pos);
+    bossCutsceneT = BOSS_CUTSCENE_LEN;
+    setBossCutsceneVisuals(true);
     spawnExplosion(best, 0xff3355, 2.5);
-    showToast('BOSS UNIT INCOMING — heavy hull, heavy guns');
     addKillfeed('BOSS INCOMING');
+  }
+  var BOSS_CUTSCENE_LEN = 3.4;
+  var bossCutsceneT = 0;
+  function setBossCutsceneVisuals(on) {
+    try {
+      if (document.body && document.body.classList) document.body.classList.toggle('boss-cutscene', on);
+    } catch (eBossCut) { /* cosmetic */ }
+    if (bossBannerEl && bossBannerEl.classList) bossBannerEl.classList.toggle('show', on);
+  }
+  function finishBossCutscene() {
+    bossCutsceneT = 0;
+    setBossCutsceneVisuals(false);
+    if (bossBot) {
+      bossBot.pos.y = bossBot.cutToY;
+      bossBot.vel.set(0, 0, 0);
+      bossBot.group.position.copy(bossBot.pos);
+      spawnExplosion(bossBot.pos, 0xff3355, 3);
+    }
+    addTrauma(0.45);
+    showToast('BOSS UNIT — DOWN IT FOR +40 SCRAP');
+  }
+  function updateBossCutscene(dt) {
+    if (bossCutsceneT <= 0) return;
+    bossCutsceneT -= dt;
+    if (bossBot) {
+      var p = 1 - Math.max(0, bossCutsceneT) / BOSS_CUTSCENE_LEN;
+      bossBot.pos.y = bossBot.cutFromY + (bossBot.cutToY - bossBot.cutFromY) * (p * p);
+      bossBot.vel.set(0, 0, 0);
+      bossBot.group.position.copy(bossBot.pos);
+      if (Math.random() < 0.35) spawnExplosion(bossBot.pos, 0xff7733, 0.7);
+    }
+    if (bossCutsceneT <= 0) finishBossCutscene();
   }
   function removeBossBot() {
     if (!bossBot) return;
     var b = bossBot;
     bossBot = null;
+    if (bossCutsceneT > 0) {
+      bossCutsceneT = 0;
+      setBossCutsceneVisuals(false);
+    }
     for (var rbi4 = bots.length - 1; rbi4 >= 0; rbi4--) {
       if (bots[rbi4] === b) bots.splice(rbi4, 1);
     }
@@ -3259,6 +3305,8 @@
 
   function resetGame() {
     if (bossBot) removeBossBot();
+    bossCutsceneT = 0;
+    setBossCutsceneVisuals(false);
     bossNextAt = simNow + 30 + Math.random() * 30;
     playerDead = false;
     deathTimer = 0;
@@ -3668,7 +3716,7 @@
   }
 
   function shootHook(hookIndex, clientX, clientY, preHit) {
-    if (playerDead) return;
+    if (playerDead || bossCutsceneT > 0) return;
     if (gameMode !== 'run' && playerBattery < HOOK_COST) {
       setStatus('CHARGE LOW');
       return;
@@ -3730,7 +3778,7 @@
 
   // Easy mode: grapple a world surface in range, otherwise fire. Legacy: always hook.
   function smartClick(hookIndex, useTouch) {
-    if (playerDead) return;
+    if (playerDead || bossCutsceneT > 0) return;
     if (isEasyControls()) {
       var ch = centreHit();
       lastCentreHit = ch;
@@ -3763,7 +3811,7 @@
   }
 
   function doJumpOrBoost() {
-    if (playerDead) return;
+    if (playerDead || bossCutsceneT > 0) return;
     if (hooks[0].active || hooks[1].active) {
       tutBoostFired = true;
       if (tutorialActive && tutorialStepIdx === 7) tutBoostCount += 1;
@@ -3862,7 +3910,7 @@
   }
 
   function fireWeapon() {
-    if (playerDead) return;
+    if (playerDead || bossCutsceneT > 0) return;
     markPlayerActed();
     if (gameMode === 'run') startRunTimer();
     if (fireCooldown > 0 || reloadTimer > 0) return;
@@ -6573,6 +6621,7 @@
     simNow += dt;
     updateDeath(dt);
     if (gameMode === 'arena' && !bossBot && !tutorialActive && !playerDead && simNow >= bossNextAt) spawnBoss();
+    updateBossCutscene(dt);
     if (shakeTrauma > 0) shakeTrauma = Math.max(0, shakeTrauma - dt * 1.2);
     pollGamepad(dt);
     fpsHudTimer += dt;
@@ -6650,7 +6699,7 @@
       moveZ += -fwdZ * pollGamepad._my + rightZ * pollGamepad._mx;
     }
 
-    if (playerDead) { moveX = 0; moveZ = 0; }
+    if (playerDead || bossCutsceneT > 0) { moveX = 0; moveZ = 0; }
     var moveLen = Math.sqrt(moveX * moveX + moveZ * moveZ);
     if (moveLen > 0) {
       moveX /= moveLen;
@@ -6894,7 +6943,15 @@
     // Update camera & viewmodel (eye height dips while sliding)
     var targetEyeOff = EYE_OFFSET - (isSliding ? 0.28 : 0);
     eyeOff += (targetEyeOff - eyeOff) * Math.min(1, 10 * dt);
-    if (playerDead) {
+    if (bossCutsceneT > 0 && bossBot) {
+      // Boss entrance: slow orbit around the descending boss, letterboxed
+      var cutP = 1 - Math.max(0, bossCutsceneT) / BOSS_CUTSCENE_LEN;
+      var cutAng = Math.atan2(playerPos.x - bossBot.pos.x, playerPos.z - bossBot.pos.z) + (0.5 - cutP) * 0.9;
+      camera.position.set(bossBot.pos.x + Math.sin(cutAng) * 13, bossBot.pos.y + 3.4, bossBot.pos.z + Math.cos(cutAng) * 13);
+      tmpVecB.set(bossBot.pos.x, bossBot.pos.y + 1.6, bossBot.pos.z);
+      camera.lookAt(tmpVecB);
+      viewModelGroup.visible = false;
+    } else if (playerDead) {
       // Death cam: the view collapses to the floor with a roll as the chassis tumbles apart
       var dieT = Math.min(1, deathAnimT * 1.7);
       var dieEase = dieT * dieT * (3 - 2 * dieT);
