@@ -352,6 +352,7 @@
   var renderedFrameCount = 0;
   var lockFallback = false;
   var lockRequestAt = 0;
+  var lockRetryPending = false;
   var probeFrameCount = 0;
   var probeDts = [];
   var probeDone = false;
@@ -1079,9 +1080,68 @@
   vmBarrel.position.set(0, 0.02, -0.22);
   viewModelGroup.add(vmBody);
   viewModelGroup.add(vmBarrel);
+  // Forearm + gripping hand under the cannon, matching the robot arms
+  var vmDarkMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.45, roughness: 0.4 });
+  var vmForearm = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.1, 0.3), vmDarkMat);
+  vmForearm.position.set(0.01, -0.1, 0.1);
+  vmForearm.rotation.x = 0.38;
+  viewModelGroup.add(vmForearm);
+  var vmPalm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.05, 0.13), vmBody.material);
+  vmPalm.position.set(0.01, -0.045, -0.06);
+  vmPalm.rotation.x = 0.2;
+  viewModelGroup.add(vmPalm);
+  for (var vmFi = -1; vmFi <= 1; vmFi++) {
+    var vmFinger = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.07, 0.024), vmDarkMat);
+    vmFinger.position.set(0.01 + vmFi * 0.032, -0.015, -0.13);
+    vmFinger.rotation.x = -0.6;
+    viewModelGroup.add(vmFinger);
+  }
   camera.add(viewModelGroup);
 
   var vmRecoil = 0;
+
+  // Shared robot arm: identical mirrored construction for bots and the player
+  // chassis (shoulder ball, upper arm, elbow, forearm with glow stripe, palm
+  // with three curled fingers). The right arm can carry a weapon barrel under
+  // the forearm. `tip` marks the palm front (hook origin); `meshes` are the
+  // raycastable surfaces (forearm + palm).
+  function buildRobotArm(side, armorMat, darkMat, glowMat, opts) {
+    opts = opts || {};
+    var grp = new THREE.Group();
+    var meshes = [];
+    function ab(geom, mat, x, y, z, rx, ry, rz) {
+      var m = new THREE.Mesh(geom, mat);
+      m.position.set(x, y, z);
+      if (rx) m.rotation.x = rx;
+      if (ry) m.rotation.y = ry;
+      if (rz) m.rotation.z = rz;
+      m.castShadow = true;
+      grp.add(m);
+      return m;
+    }
+    ab(new THREE.SphereGeometry(0.17, 10, 8), darkMat, 0, 0, 0);
+    if (opts.heavy) ab(new THREE.BoxGeometry(0.36, 0.22, 0.52), armorMat, side * 0.03, 0.17, -0.02);
+    ab(new THREE.BoxGeometry(0.22, 0.5, 0.22), armorMat, side * 0.07, -0.27, 0, 0, 0, side * 0.14);
+    ab(new THREE.SphereGeometry(0.12, 8, 6), darkMat, side * 0.11, -0.5, 0.02);
+    var forearm = ab(new THREE.BoxGeometry(0.2, 0.44, 0.24), darkMat, side * 0.13, -0.72, 0.08, -0.18, 0, 0);
+    ab(new THREE.BoxGeometry(0.22, 0.08, 0.26), glowMat, side * 0.13, -0.58, 0.06, -0.18, 0, 0);
+    var palm = ab(new THREE.BoxGeometry(0.27, 0.15, 0.3), armorMat, side * 0.13, -0.98, 0.16);
+    for (var fgi = -1; fgi <= 1; fgi++) {
+      ab(new THREE.BoxGeometry(0.07, 0.2, 0.07), darkMat, side * 0.13 + fgi * 0.09, -1.05, 0.34, -0.55, 0, 0);
+    }
+    meshes.push(forearm);
+    meshes.push(palm);
+    if (opts.barrelR) {
+      var bLen = opts.barrelLen || 0.75;
+      var barrelM = ab(new THREE.CylinderGeometry(opts.barrelR, opts.barrelR * 1.25, bLen, 10), opts.cannonMat || darkMat, side * 0.13, -0.8, 0.18 + bLen / 2, Math.PI / 2, 0, 0);
+      meshes.push(barrelM);
+      ab(new THREE.SphereGeometry(opts.barrelR * 1.15, 8, 6), glowMat, side * 0.13, -0.8, 0.18 + bLen + 0.03);
+    }
+    var tip = new THREE.Object3D();
+    tip.position.set(side * 0.13, -0.98, 0.38);
+    grp.add(tip);
+    return { group: grp, tip: tip, meshes: meshes };
+  }
 
   // Player chassis (third-person camera + death tumble). Mirrors the bot
   // silhouette; hidden in first person unless the unit is down.
@@ -1106,11 +1166,16 @@
   var playerVisor = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.06), playerGlowMat);
   playerVisor.position.set(0, 0.05, 0.34);
   playerHead.add(playerVisor);
-  addPlayerBodyPart(new THREE.BoxGeometry(0.5, 0.4, 0.8), playerArmorMat, -0.75, 0.35, -0.1);
-  var playerCannon = addPlayerBodyPart(new THREE.BoxGeometry(0.3, 0.3, 1.15), playerDarkMat, 0.72, 0.15, 0.4);
-  var playerCannonTip = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.36, 0.18), playerGlowMat);
-  playerCannonTip.position.set(0, 0, 0.6);
-  playerCannon.add(playerCannonTip);
+  var playerArmL = buildRobotArm(-1, playerArmorMat, playerDarkMat, playerGlowMat, {});
+  playerArmL.group.position.set(-0.62, 0.38, 0);
+  playerBodyGroup.add(playerArmL.group);
+  playerBodyParts.push({ mesh: playerArmL.group, restPos: playerArmL.group.position.clone(), vel: new THREE.Vector3(), angVel: new THREE.Vector3() });
+  var playerArmR = buildRobotArm(1, playerArmorMat, playerDarkMat, playerGlowMat, { barrelR: 0.11, barrelLen: 0.85, cannonMat: playerDarkMat });
+  playerArmR.group.position.set(0.62, 0.38, 0);
+  playerBodyGroup.add(playerArmR.group);
+  playerBodyParts.push({ mesh: playerArmR.group, restPos: playerArmR.group.position.clone(), vel: new THREE.Vector3(), angVel: new THREE.Vector3() });
+  var playerHandLTip = playerArmL.tip;
+  var playerHandRTip = playerArmR.tip;
   addPlayerBodyPart(new THREE.BoxGeometry(0.34, 0.5, 1.3), playerDarkMat, -0.62, -0.55, 0);
   addPlayerBodyPart(new THREE.BoxGeometry(0.34, 0.5, 1.3), playerDarkMat, 0.62, -0.55, 0);
   playerBodyGroup.visible = false;
@@ -2477,30 +2542,18 @@
       head.add(finMesh);
     }
 
-    // Part 2: left shoulder pod
-    var podL = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.4, 0.5), armorMat);
-    podL.position.set(-0.62, 0.42, 0);
-    var podLightL = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.1, 0.52), accentMat);
-    podLightL.position.set(0, 0.22, 0);
-    podL.add(podLightL);
-    if (cls.name === 'Juggernaut') {
-      var podR = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.4, 0.5), armorMat);
-      podR.position.set(1.24, 0, 0);
-      podR.castShadow = true;
-      podL.add(podR);
-    }
-
-    // Part 3: right cannon arm, barrel matched to class weapon color, pointing +Z (forward)
-    var cannonArm = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.34, 0.55), darkMat);
-    cannonArm.position.set(0.62, 0.18, 0.08);
-    var isJuggernautCls = (cls.name === 'Juggernaut' || cls.name === 'Boss');
-    var barrel = new THREE.Mesh(new THREE.CylinderGeometry(isJuggernautCls ? 0.15 : 0.09, isJuggernautCls ? 0.18 : 0.11, isJuggernautCls ? 0.44 : 0.62, 10), cannonMat);
-    barrel.rotation.x = Math.PI / 2;
-    barrel.position.set(0, 0.02, isJuggernautCls ? 0.38 : 0.5);
-    cannonArm.add(barrel);
-    var muzzleGlow = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), accentMat);
-    muzzleGlow.position.set(0, 0.02, 0.82);
-    cannonArm.add(muzzleGlow);
+    // Parts 2/3: identical mirrored robot arms (shared builder with the player
+    // chassis); the right arm carries the class barrel under its forearm.
+    var isHeavyCls = (cls.name === 'Juggernaut' || cls.name === 'Boss');
+    var armL = buildRobotArm(-1, armorMat, darkMat, accentMat, { heavy: isHeavyCls });
+    armL.group.position.set(-0.56, 0.42, 0);
+    var armR = buildRobotArm(1, armorMat, darkMat, accentMat, {
+      heavy: isHeavyCls,
+      barrelR: isHeavyCls ? 0.14 : 0.085,
+      barrelLen: isHeavyCls ? 0.6 : 0.8,
+      cannonMat: cannonMat
+    });
+    armR.group.position.set(0.56, 0.42, 0);
 
     // Parts 4/5: hover tread bases (instead of legs)
     var treadL = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.34, 0.95), darkMat);
@@ -2529,8 +2582,8 @@
     var parts = [
       { mesh: chassis, restPos: chassis.position.clone(), vel: new THREE.Vector3(), ang: new THREE.Vector3() },
       { mesh: head, restPos: head.position.clone(), vel: new THREE.Vector3(), ang: new THREE.Vector3() },
-      { mesh: podL, restPos: podL.position.clone(), vel: new THREE.Vector3(), ang: new THREE.Vector3() },
-      { mesh: cannonArm, restPos: cannonArm.position.clone(), vel: new THREE.Vector3(), ang: new THREE.Vector3() },
+      { mesh: armL.group, restPos: armL.group.position.clone(), vel: new THREE.Vector3(), ang: new THREE.Vector3(), grappleMeshes: armL.meshes },
+      { mesh: armR.group, restPos: armR.group.position.clone(), vel: new THREE.Vector3(), ang: new THREE.Vector3(), grappleMeshes: armR.meshes },
       { mesh: treadL, restPos: treadL.position.clone(), vel: new THREE.Vector3(), ang: new THREE.Vector3() },
       { mesh: treadR, restPos: treadR.position.clone(), vel: new THREE.Vector3(), ang: new THREE.Vector3() }
     ];
@@ -2576,6 +2629,8 @@
       classScale: cls.scale,
       group: group,
       parts: parts,
+      armLTip: armL.tip,
+      armRTip: armR.tip,
       armorMat: armorMat,
       pos: spawnPos.clone(),
       vel: new THREE.Vector3(),
@@ -2619,12 +2674,20 @@
     for (var i = 0; i < parts.length; i++) {
       parts[i].mesh.userData.botRef = bot;
       parts[i].mesh.castShadow = true;
-      botPartMeshes.push(parts[i].mesh);
-      registerLambertMesh(parts[i].mesh, false);
       parts[i].mesh.receiveShadow = true;
       group.add(parts[i].mesh);
-      grappleTargets.push(parts[i].mesh);
-      botGrappleMeshes.push(parts[i].mesh);
+      // Arm parts are Groups (not raycastable): register their surface meshes
+      var partSurfaces = parts[i].grappleMeshes || [parts[i].mesh];
+      for (var psi = 0; psi < partSurfaces.length; psi++) {
+        var psm = partSurfaces[psi];
+        psm.userData.botRef = bot;
+        psm.castShadow = true;
+        psm.receiveShadow = true;
+        botPartMeshes.push(psm);
+        registerLambertMesh(psm, false);
+        grappleTargets.push(psm);
+        botGrappleMeshes.push(psm);
+      }
     }
 
     scene.add(group);
@@ -2714,7 +2777,11 @@
       if (bots[rbi4] === b) bots.splice(rbi4, 1);
     }
     var partMeshes = [];
-    for (var pmi = 0; pmi < b.parts.length; pmi++) partMeshes.push(b.parts[pmi].mesh);
+    for (var pmi = 0; pmi < b.parts.length; pmi++) {
+      partMeshes.push(b.parts[pmi].mesh);
+      var pSurfaces = b.parts[pmi].grappleMeshes || [];
+      for (var pmj2 = 0; pmj2 < pSurfaces.length; pmj2++) partMeshes.push(pSurfaces[pmj2]);
+    }
     function withoutBossMeshes(arr) {
       var out = [];
       for (var wmi = 0; wmi < arr.length; wmi++) {
@@ -3214,7 +3281,7 @@
     }
   }
 
-  function tryRequestPointerLock() {
+  function tryRequestPointerLock(isRetry) {
     var reqFn = canvas.requestPointerLock || canvas.webkitRequestPointerLock || null;
     if (!reqFn) {
       enterLockFallback('unavailable');
@@ -3226,18 +3293,46 @@
       var res = reqFn.call(canvas);
       if (res && typeof res.catch === 'function') {
         res.catch(function () {
-          if (!isPointerLocked) enterLockFallback('rejected');
+          if (isPointerLocked) return;
+          if (!isRetry && !document.hidden) {
+            // Chrome rejects relock for ~1.25s after an Esc/tab-exit; retry once
+            // after the cooldown instead of latching drag-look fallback forever.
+            lockRetryPending = true;
+            setTimeout(function () {
+              lockRetryPending = false;
+              if (!isPointerLocked && !document.hidden) tryRequestPointerLock(true);
+            }, 1400);
+          } else {
+            enterLockFallback('rejected');
+          }
         });
       }
     } catch (err) {
-      if (!isPointerLocked) enterLockFallback('threw');
+      if (!isPointerLocked && !lockRetryPending) enterLockFallback('threw');
     }
     // Watchdog: silently-failing requests (old Safari) fall back after ~600ms
     setTimeout(function () {
-      if (!isPointerLocked && lockRequestAt === issuedAt && performance.now() - lockRequestAt >= 550) {
+      if (!isPointerLocked && !lockRetryPending && lockRequestAt === issuedAt && performance.now() - lockRequestAt >= 550) {
         enterLockFallback('timeout');
       }
     }, 650);
+  }
+
+  // Focus regain recovery: drop stuck keys, and if we somehow ended up unlocked
+  // with the sim running (no lock, no fallback, no results card), force the pause
+  // overlay back so steering/pause state can never silently desync.
+  function recoverPointerState() {
+    clearKeys();
+    if (isPointerLocked || lockFallback || document.hidden) return;
+    if (overlayEl && overlayEl.classList.contains('hidden')) {
+      var resOpen = (runResultsEl && runResultsEl.classList && runResultsEl.classList.contains('show')) || (winResultsEl && winResultsEl.classList && winResultsEl.classList.contains('show'));
+      if (!resOpen) {
+        if (playBtn) playBtn.textContent = 'RESUME';
+        overlayEl.classList.remove('hidden');
+        paused = true;
+        releaseAllHooks();
+      }
+    }
   }
 
   document.addEventListener('pointerlockchange', function () {
@@ -3285,6 +3380,11 @@
   });
 
   document.addEventListener('pointerlockerror', function () {
+    // A stale error from a superseded request must not break a lock that is held
+    if (document.pointerLockElement === canvas) {
+      isPointerLocked = true;
+      return;
+    }
     isPointerLocked = false;
     // A failed request that was supposed to start play drops into drag-look fallback
     // instead of trapping the player on the menu (older Safari has no unprefixed API).
@@ -4087,6 +4187,18 @@
 
   document.addEventListener('keydown', function (e) {
     if (capturingAction) return;
+    // Esc while running unlocked (drag-look fallback) pauses back to the menu —
+    // without this, fallback mode has no pause at all once the lock is gone.
+    if ((e.code === 'Escape' || e.key === 'Escape') && !isPointerLocked && lockFallback && !paused && overlayEl && overlayEl.classList.contains('hidden')) {
+      e.preventDefault();
+      lockFallback = false;
+      paused = true;
+      releaseAllHooks();
+      clearKeys();
+      if (playBtn) playBtn.textContent = 'RESUME';
+      overlayEl.classList.remove('hidden');
+      return;
+    }
     // Esc in the pause menu (RESUME showing) un-pauses straight back into the game
     if ((e.code === 'Escape' || e.key === 'Escape') && paused && !lockFallback && overlayEl && !overlayEl.classList.contains('hidden') && playBtn && playBtn.textContent === 'RESUME') {
       e.preventDefault();
@@ -4423,7 +4535,17 @@
   } catch (eBtns) { /* touch buttons are cosmetic on desktop */ }
 
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden) { releaseAllHooks(); clearKeys(); hideScoreboard(); }
+    if (document.hidden) {
+      releaseAllHooks();
+      clearKeys();
+      hideScoreboard();
+    } else {
+      recoverPointerState();
+    }
+  });
+
+  window.addEventListener('focus', function () {
+    recoverPointerState();
   });
 
   window.addEventListener('blur', function () {
@@ -4744,8 +4866,15 @@
 
   function updateHookVisual(hook, sideSign) {
     if (!hook.active) return;
-    tmpVecA.set(sideSign * 0.38, -0.25, -0.4);
-    tmpVecA.applyMatrix4(camera.matrixWorld);
+    if (playerBodyGroup.visible) {
+      // Third-person (or death tumble): ropes leave from the actual palm tips
+      var handTip = sideSign < 0 ? playerHandLTip : playerHandRTip;
+      if (handTip) handTip.getWorldPosition(tmpVecA);
+      else { tmpVecA.set(sideSign * 0.38, -0.25, -0.4); tmpVecA.applyMatrix4(camera.matrixWorld); }
+    } else {
+      tmpVecA.set(sideSign * 0.38, -0.25, -0.4);
+      tmpVecA.applyMatrix4(camera.matrixWorld);
+    }
 
     tmpVecB.subVectors(hook.anchor, tmpVecA);
     var len = tmpVecB.length();
@@ -7195,7 +7324,8 @@
         }
         if (bot.ropeMesh) {
           bot.ropeMesh.visible = true;
-          tmpVecD.copy(bot.pos); tmpVecD.y += 0.6 * bot.classScale;
+          if (bot.armLTip) bot.armLTip.getWorldPosition(tmpVecD);
+          else { tmpVecD.copy(bot.pos); tmpVecD.y += 0.6 * bot.classScale; }
           setBeam(bot.ropeMesh, tmpVecD, bot.grappleAnchor);
         }
         if (bot.grappleTime <= 0 || gDist < 1.3) {
