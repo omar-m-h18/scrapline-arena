@@ -1060,6 +1060,12 @@ body.boss-cutscene #letterboxTop, body.boss-cutscene #letterboxBottom { height: 
 #bossBanner.show {
   opacity: 1;
   transform: translate(-50%, -50%) scale(1);
+  animation: bossBannerPulse 0.55s ease-in-out infinite alternate;
+}
+
+@keyframes bossBannerPulse {
+  from { transform: translate(-50%, -50%) scale(1); }
+  to { transform: translate(-50%, -50%) scale(1.045); }
 }
 
 .boss-banner-kicker {

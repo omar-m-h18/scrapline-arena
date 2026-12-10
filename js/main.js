@@ -1069,24 +1069,16 @@
   // First-person weapon viewmodel attached to camera (robot arm-cannon)
   var viewModelGroup = new THREE.Group();
   viewModelGroup.position.set(0.32, -0.26, -0.52);
-  var vmBody = new THREE.Mesh(
-    new THREE.BoxGeometry(0.11, 0.13, 0.42),
-    new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.5, roughness: 0.35 })
-  );
-  var vmBarrel = new THREE.Mesh(
-    new THREE.BoxGeometry(0.06, 0.06, 0.26),
-    new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.35 })
-  );
-  vmBarrel.position.set(0, 0.02, -0.22);
-  viewModelGroup.add(vmBody);
-  viewModelGroup.add(vmBarrel);
+  // Per-weapon viewmodels (miniature of the floor pickup icon for the equipped
+  // gun), populated once WEAPONS exists; equipWeapon toggles visibility.
+  var vmWeaponModels = {};
   // Forearm + gripping hand under the cannon, matching the robot arms
   var vmDarkMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.45, roughness: 0.4 });
   var vmForearm = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.1, 0.3), vmDarkMat);
   vmForearm.position.set(0.01, -0.1, 0.1);
   vmForearm.rotation.x = 0.38;
   viewModelGroup.add(vmForearm);
-  var vmPalm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.05, 0.13), vmBody.material);
+  var vmPalm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.05, 0.13), vmDarkMat);
   vmPalm.position.set(0.01, -0.045, -0.06);
   vmPalm.rotation.x = 0.2;
   viewModelGroup.add(vmPalm);
@@ -2035,13 +2027,6 @@
     lastHitSource = (sourceLabel || 'UNIT').toUpperCase();
     lastHitDirLabel = (lastHitSource === 'OWN RPG' && !damageDirHasWorld) ? 'SELF' : bearingToDirLabel(damageDirDeg);
     lastHitAtSim = simNow;
-    lastHitBadgeTimer = 2.2;
-    if (lastHitBadgeEl) {
-      setText(lastHitBadgeEl, 'HIT BY ' + lastHitSource + ' · ' + lastHitDirLabel);
-      lastHitBadgeEl.style.opacity = '0.95';
-      lastHitBadgeOpacity = '0.95';
-    }
-
     playerHealth -= dmg;
     lastDamageAt = simNow;
     vignetteAmt = Math.min(0.85, vignetteAmt + Math.min(0.45, dmg * 0.02 + 0.12));
@@ -2160,6 +2145,17 @@
   var reloadTimer = 0;
   var pistolReloadLeft = 0;
 
+  for (var vmwi = 0; vmwi < WEAPON_ORDER.length; vmwi++) {
+    var vwt = WEAPON_ORDER[vmwi];
+    var vwm = buildWeaponModel(vwt, WEAPONS[vwt].color);
+    vwm.scale.setScalar(0.3);
+    vwm.rotation.y = Math.PI;
+    vwm.position.set(0, 0, -0.04);
+    vwm.visible = false;
+    viewModelGroup.add(vwm);
+    vmWeaponModels[vwt] = vwm;
+  }
+
   function equipWeapon(type) {
     var w = WEAPONS[type] || WEAPONS.pistol;
     if (!WEAPONS[type]) type = 'pistol';
@@ -2173,8 +2169,9 @@
     weaponAmmo = (ammoStore[type] !== undefined ? ammoStore[type] : w.maxAmmo);
     if (type === 'pistol') reloadTimer = pistolReloadLeft;
     fireCooldown = 0;
-    vmBarrel.material.color.setHex(w.vmColor);
-    vmBarrel.material.emissive.setHex(w.color);
+    for (var vwk in vmWeaponModels) {
+      if (Object.prototype.hasOwnProperty.call(vmWeaponModels, vwk)) vmWeaponModels[vwk].visible = (vwk === type);
+    }
     updateHUD();
   }
 
@@ -2197,9 +2194,9 @@
     { type: 'arc', x: 0, y: 5.1, z: -13, color: 0x67e8f9 }
   ];
 
-  // Floor weapon icons: a miniature silhouette of each gun on a holo ring
-  // with a light beacon, so pickups read as actual weapons from across the pit.
-  function buildPickupIcon(type, colorHex) {
+  // Weapon silhouette builder: a miniature of each gun pointing +Z. Shared by
+  // the floor pickup icons and the first-person viewmodel (scaled/rotated there).
+  function buildWeaponModel(type, colorHex) {
     var grp = new THREE.Group();
     var bodyMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.55, roughness: 0.35 });
     var glowMat = new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 0.85, roughness: 0.3 });
@@ -2262,6 +2259,14 @@
       pBox(0.16, 0.16, 0.5, 0, 0.02, 0.6, glowMat);
       pBox(0.26, 0.55, 0.3, 0, -0.35, -0.25, null, 0.35);
     }
+    return grp;
+  }
+
+  // Floor weapon icons: the gun silhouette on a holo ring with a light beacon,
+  // so pickups read as actual weapons from across the pit.
+  function buildPickupIcon(type, colorHex) {
+    var grp = buildWeaponModel(type, colorHex);
+    var glowMat = new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 0.85, roughness: 0.3 });
     var ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.05, 8, 28), glowMat);
     ring.rotation.x = Math.PI / 2;
     ring.position.y = -0.62;
@@ -2704,20 +2709,32 @@
   function scheduleBoss() {
     bossNextAt = simNow + 30 + Math.random() * 30;
   }
+  function bossPointClear(x, z) {
+    for (var bpc = 0; bpc < colliders.length; bpc++) {
+      var bc = colliders[bpc];
+      if (x > bc.minX - 2.2 && x < bc.maxX + 2.2 && z > bc.minZ - 2.2 && z < bc.maxZ + 2.2) return false;
+    }
+    return true;
+  }
   function spawnBoss() {
     if (bossBot || gameMode !== 'arena') return;
-    var h = ARENA_HALF - 6;
-    var corners = [
-      new THREE.Vector3(h, 1.5, h), new THREE.Vector3(-h, 1.5, h),
-      new THREE.Vector3(h, 1.5, -h), new THREE.Vector3(-h, 1.5, -h),
-      new THREE.Vector3(0, 1.5, -h), new THREE.Vector3(0, 1.5, h)
-    ];
-    var best = corners[0];
+    // Open-ground drop points (never inside/behind pillars): two clear rings,
+    // pick the clear candidate farthest from the player.
+    var radii = [ARENA_HALF - 6, ARENA_HALF - 11];
+    var best = null;
     var bestD = -1;
-    for (var cbi2 = 0; cbi2 < corners.length; cbi2++) {
-      var cd = corners[cbi2].distanceTo(playerPos);
-      if (cd > bestD) { bestD = cd; best = corners[cbi2]; }
+    for (var rdi = 0; rdi < radii.length; rdi++) {
+      for (var adi = 0; adi < 8; adi++) {
+        var ang = adi * Math.PI / 4;
+        var cx = Math.sin(ang) * radii[rdi];
+        var cz = Math.cos(ang) * radii[rdi];
+        if (!bossPointClear(cx, cz)) continue;
+        var candV = new THREE.Vector3(cx, 1.5, cz);
+        var cd = candV.distanceTo(playerPos);
+        if (cd > bestD) { bestD = cd; best = candV; }
+      }
     }
+    if (!best) best = new THREE.Vector3(0, 1.5, -(ARENA_HALF - 6));
     bossBot = createBot(3, BOSS_CLASS, best);
     bots.push(bossBot);
     // Boss meshes must join the hitscan target snapshot or shots pass through it
@@ -2735,6 +2752,14 @@
   }
   var BOSS_CUTSCENE_LEN = 3.4;
   var bossCutsceneT = 0;
+  var bossShockT = 0;
+  var bossShockMesh = new THREE.Mesh(
+    new THREE.TorusGeometry(1, 0.09, 8, 44),
+    new THREE.MeshBasicMaterial({ color: 0xff3355, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  bossShockMesh.rotation.x = Math.PI / 2;
+  bossShockMesh.visible = false;
+  scene.add(bossShockMesh);
   function setBossCutsceneVisuals(on) {
     try {
       if (document.body && document.body.classList) document.body.classList.toggle('boss-cutscene', on);
@@ -2744,16 +2769,29 @@
   function finishBossCutscene() {
     bossCutsceneT = 0;
     setBossCutsceneVisuals(false);
+    camera.fov = settingsFov;
+    camera.updateProjectionMatrix();
     if (bossBot) {
       bossBot.pos.y = bossBot.cutToY;
       bossBot.vel.set(0, 0, 0);
       bossBot.group.position.copy(bossBot.pos);
       spawnExplosion(bossBot.pos, 0xff3355, 3);
+      spawnExplosion(bossBot.pos, 0xffaa33, 2);
+      bossShockMesh.position.set(bossBot.pos.x, bossBot.pos.y - bossBot.classScale + 0.35, bossBot.pos.z);
+      bossShockT = 0.7;
+      bossShockMesh.visible = true;
     }
-    addTrauma(0.45);
+    addTrauma(0.7);
     showToast('BOSS UNIT — DOWN IT FOR +40 SCRAP');
   }
   function updateBossCutscene(dt) {
+    if (bossShockT > 0) {
+      bossShockT -= dt;
+      var shockP = 1 - Math.max(0, bossShockT) / 0.7;
+      bossShockMesh.scale.setScalar(1 + shockP * 16);
+      bossShockMesh.material.opacity = 0.85 * (1 - shockP);
+      bossShockMesh.visible = bossShockT > 0;
+    }
     if (bossCutsceneT <= 0) return;
     bossCutsceneT -= dt;
     if (bossBot) {
@@ -2761,7 +2799,11 @@
       bossBot.pos.y = bossBot.cutFromY + (bossBot.cutToY - bossBot.cutFromY) * (p * p);
       bossBot.vel.set(0, 0, 0);
       bossBot.group.position.copy(bossBot.pos);
-      if (Math.random() < 0.35) spawnExplosion(bossBot.pos, 0xff7733, 0.7);
+      if (Math.random() < 0.55) {
+        tmpVecD.copy(bossBot.pos);
+        tmpVecD.y -= 1.7 * bossBot.classScale;
+        spawnExplosion(tmpVecD, 0xff7733, 0.8);
+      }
     }
     if (bossCutsceneT <= 0) finishBossCutscene();
   }
@@ -7073,12 +7115,36 @@
     var targetEyeOff = EYE_OFFSET - (isSliding ? 0.28 : 0);
     eyeOff += (targetEyeOff - eyeOff) * Math.min(1, 10 * dt);
     if (bossCutsceneT > 0 && bossBot) {
-      // Boss entrance: slow orbit around the descending boss, letterboxed
+      // Boss entrance: swooping orbit around the descending boss — radius
+      // closes in, angle sweeps, FOV punches mid-drop, boss rotates to face
+      // you for the landing. Letterboxed; camera pull is clamped against
+      // arena geometry so the boss is never hidden behind a pillar.
       var cutP = 1 - Math.max(0, bossCutsceneT) / BOSS_CUTSCENE_LEN;
-      var cutAng = Math.atan2(playerPos.x - bossBot.pos.x, playerPos.z - bossBot.pos.z) + (0.5 - cutP) * 0.9;
-      camera.position.set(bossBot.pos.x + Math.sin(cutAng) * 13, bossBot.pos.y + 3.4, bossBot.pos.z + Math.cos(cutAng) * 13);
-      tmpVecB.set(bossBot.pos.x, bossBot.pos.y + 1.6, bossBot.pos.z);
+      var cutEase = cutP * cutP * (3 - 2 * cutP);
+      var faceAng = Math.atan2(playerPos.x - bossBot.pos.x, playerPos.z - bossBot.pos.z);
+      var cutAng = faceAng + (0.5 - cutEase) * 2.4;
+      var cutR = 16 - 7 * cutEase;
+      tmpVecB.set(bossBot.pos.x, bossBot.pos.y + 1.7, bossBot.pos.z);
+      tmpVecA.set(bossBot.pos.x + Math.sin(cutAng) * cutR, bossBot.pos.y + 3.8 - 2.4 * cutEase, bossBot.pos.z + Math.cos(cutAng) * cutR);
+      tmpVecC.subVectors(tmpVecA, tmpVecB);
+      var cutLen = tmpVecC.length() || 1;
+      tmpVecC.divideScalar(cutLen);
+      raycaster.set(tmpVecB, tmpVecC);
+      raycaster.far = cutLen;
+      var cutHits = raycaster.intersectObjects(colliderMeshes, false);
+      var cutDist = cutLen;
+      if (cutHits.length) cutDist = Math.max(4.5, cutHits[0].distance - 0.6);
+      raycaster.far = Infinity;
+      camera.position.copy(tmpVecB).addScaledVector(tmpVecC, cutDist);
+      if (camera.position.y < 0.5) camera.position.y = 0.5;
       camera.lookAt(tmpVecB);
+      camera.rotateZ(Math.sin(now * 0.005) * 0.035);
+      bossBot.group.rotation.y = faceAng + (1 - cutEase) * 1.5;
+      var cutFov = settingsFov + Math.sin(cutP * Math.PI) * 10;
+      if (Math.abs(camera.fov - cutFov) > 0.05) {
+        camera.fov = cutFov;
+        camera.updateProjectionMatrix();
+      }
       viewModelGroup.visible = false;
     } else if (playerDead) {
       // Death cam: the view collapses to the floor with a roll as the chassis tumbles apart
@@ -7607,16 +7673,6 @@
         updateDamageDirectionVisual(damageDirDeg, Math.min(1, damageDirTimer / DAMAGE_DIR_DURATION));
       } else {
         updateDamageDirectionVisual(damageDirDeg, 0);
-      }
-    }
-    if (lastHitBadgeTimer > 0) {
-      lastHitBadgeTimer = Math.max(0, lastHitBadgeTimer - dt);
-      if (lastHitBadgeEl) {
-        var badgeOp = lastHitBadgeTimer > 0 ? Math.min(0.95, (lastHitBadgeTimer / 0.45) * 0.95).toFixed(2) : '0.00';
-        if (badgeOp !== lastHitBadgeOpacity) {
-          lastHitBadgeEl.style.opacity = badgeOp;
-          lastHitBadgeOpacity = badgeOp;
-        }
       }
     }
     if (vignetteAmt > 0) vignetteAmt = Math.max(0, vignetteAmt - dt * 0.55);
