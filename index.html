@@ -193,6 +193,7 @@
             <span class="slot-lock">LOCKED</span>
             <span class="slot-ammo">—</span>
           </div>
+          <div class="weapon-slot locked" data-weapon="arc"><span class="slot-key">6</span><span class="slot-name">Arc Lance</span><span class="slot-lock">LOCKED</span><span class="slot-ammo">—</span></div>
         </div>
 
         <div class="hud-group hud-right">
@@ -241,9 +242,13 @@
             <button id="modeArenaBtn" class="mode-card active">ARENA COMBAT<span>Dual grapples · rival units · first to 100 scrap</span></button>
             <button id="modeRunBtn" class="mode-card">GAUNTLET RUN<span>3 short factory courses · swing, slide &amp; perch · beat your best</span></button>
           </div>
-          <div class="play-bar"><button id="playBtn" class="btn" autofocus>Click to Play</button></div>
-          <button id="pauseRestartBtn" class="btn secondary">RESTART MATCH</button>
-          <span id="pauseRestartNote">Esc frees the cursor · Backspace twice restarts instantly</span>
+          <div id="arenaSelect" role="group" aria-label="Arena">
+            <button class="arena-row active" data-arena="classic"><span class="arena-num">01</span><span class="arena-name">CLASSIC YARD</span><span class="arena-idea">The original pit — everything where you left it.</span><span class="arena-size">48&times;48</span></button>
+            <button class="arena-row" data-arena="foundry"><span class="arena-num">02</span><span class="arena-name">FOUNDRY PIT</span><span class="arena-idea">Wider floor, hotter light, longer sightlines.</span><span class="arena-size">64&times;64</span></button>
+            <button class="arena-row" data-arena="spire"><span class="arena-num">03</span><span class="arena-name">SPIRE DECK</span><span class="arena-idea">Tall pillars, high perches, long swings.</span><span class="arena-size">72&times;72</span></button>
+            <button class="arena-row" data-arena="crater"><span class="arena-num">04</span><span class="arena-name">CRATER RING</span><span class="arena-idea">Ring pillars around a sunken core. Fight the rim.</span><span class="arena-size">60&times;60</span></button>
+            <button class="arena-row" data-arena="shatter"><span class="arena-num">05</span><span class="arena-name">SHATTER DECK</span><span class="arena-idea">Four quadrant decks, long beams, nowhere to hide.</span><span class="arena-size">80&times;80</span></button>
+          </div>
           <div id="courseSelect">
             <button class="course-row" data-course="0"><span class="course-num">01</span><span class="course-name">SWING SHIFT</span><span class="course-idea">Grapple the beams. Let go flying.</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
             <button class="course-row" data-course="1"><span class="course-num">02</span><span class="course-name">SLIDE LINE</span><span class="course-idea">Stay low, stay fast. Slide the gaps.</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
@@ -252,24 +257,37 @@
             <div id="runLegacyBest"></div>
             <label class="setting-check course-practice"><input type="checkbox" id="practiceToggle"> Practice mode — untimed, coach tips, calmer sentries</label>
           </div>
-          <button id="tutorialBtn" class="btn tutorial-entry-btn" aria-label="Start training mission">START TRAINING MISSION</button>
-          <p id="tutorialNote">9 steps · grapple, swing, shoot, slide, wall-kick · skip anytime</p>
-          <div id="arenaGoalBox"><strong>SCRAP RACE</strong> — First to 100 scrap wins. Destroy rival units (+10). If a unit scraps you, UNITS gain scrap instead. Grapple anything: walls, floors, even bots (RMB). You start with the Pistol only — glowing cubes on platforms are new guns.<br><span class="chip chip-sniper">SNIPER</span> dodge the red beam · <span class="chip chip-assault">ASSAULT</span> bursts · <span class="chip chip-juggernaut">JUGGERNAUT</span> huge shotgun, keep away.<br>Style bonuses: air kills and long shots pay extra.</div>
-          <div id="runGoalBox">GAUNTLET GOAL — Fly through the 4 pink rings in order. <span id="runGoalText">Only one sentry turret per course — its bolts scrub your speed, they can't hurt you. Shoot the orange cores (1 pistol hit) while you fly — all 3 cores + the sentry for S rank.</span> Grapples are free here. Standing still far from the next ring too long = free recall to last ring. R restarts instantly. Practice mode is untimed — learn the line first. Touch: drag stick to move — timer starts on first move or grapple.</div>
-          <ul class="controls-list">
+          <div class="play-bar"><button id="playBtn" class="btn" autofocus>Click to Play</button></div>
+          <div class="overlay-secondary-row">
+            <button id="pauseRestartBtn" class="btn secondary">RESTART MATCH</button>
+            <span id="pauseRestartNote">Esc frees the cursor · Backspace twice restarts instantly</span>
+          </div>
+          <div class="training-row">
+            <button id="tutorialBtn" class="btn tutorial-entry-btn" aria-label="Start training mission">START TRAINING MISSION</button>
+            <p id="tutorialNote">9 steps · grapple, swing, shoot, slide, wall-kick · skip anytime</p>
+          </div>
+          <details class="help-details missions-details">
+            <summary class="settings-heading help-summary">Missions</summary>
+            <div id="arenaGoalBox"><strong>SCRAP RACE</strong> — First to 100 scrap wins. Destroy rival units (+10). If a unit scraps you, UNITS gain scrap instead. Grapple anything: walls, floors, even bots (RMB). You start with the Pistol only — glowing cubes on platforms are new guns.<br><span class="chip chip-sniper">SNIPER</span> dodge the red beam · <span class="chip chip-assault">ASSAULT</span> bursts · <span class="chip chip-juggernaut">JUGGERNAUT</span> huge shotgun, keep away.<br>Style bonuses: air kills and long shots pay extra.</div>
+            <div id="runGoalBox">GAUNTLET GOAL — Fly through the 4 pink rings in order. <span id="runGoalText">Only one sentry turret per course — its bolts scrub your speed, they can't hurt you. Shoot the orange cores (1 pistol hit) while you fly — all 3 cores + the sentry for S rank.</span> Grapples are free here. Standing still far from the next ring too long = free recall to last ring. R restarts instantly. Practice mode is untimed — learn the line first. Touch: drag stick to move — timer starts on first move or grapple.</div>
+          </details>
+          <details class="help-details howto-details">
+            <summary class="settings-heading help-summary">How to play</summary>
+            <ul class="controls-list">
             <li><span class="control-name">Move</span><span class="control-keys"><kbd>WASD</kbd></span></li>
             <li><span class="control-name">Look</span><span class="control-keys"><kbd class="key-mouse">Mouse</kbd><span class="control-note">— click Play</span></span></li>
             <li><span class="control-name">Grapple</span><span class="control-keys"><span class="control-note">Hold</span><kbd class="key-left">LMB</kbd><span class="control-note">/</span><kbd class="key-right">RMB</kbd><span class="control-note">— or right mouse</span></span></li>
             <li><span class="control-name">Fire</span><span class="control-keys"><kbd>LMB</kbd><span class="control-note">when nothing in grapple range</span><span class="control-note">/</span><span class="control-note">hold</span><kbd>F</kbd></span></li>
             <li><span class="control-name">Jump</span><span class="control-keys"><kbd>Space</kbd></span></li>
-            <li><span class="control-name">Switch</span><span class="control-keys"><span class="control-note">Wheel or</span><kbd>1–5</kbd></span></li>
+            <li><span class="control-name">Switch</span><span class="control-keys"><span class="control-note">Wheel or</span><kbd>1–6</kbd></span></li>
             <li><span class="control-name">Release</span><span class="control-keys"><kbd>R</kbd><span class="control-note">/</span><kbd>Space</kbd><span class="control-note">boost-release</span></span></li>
             <li><span class="control-name">Scoreboard</span><span class="control-keys"><span class="control-note">Hold</span><kbd>Tab</kbd></span></li>
             <li class="run-only-row"><span class="control-name">Gauntlet</span><span class="control-keys"><kbd>R</kbd><span class="control-note">Restart run ·</span><kbd>C</kbd><span class="control-note">Slide ·</span><kbd>Space</kbd><span class="control-note">wall-kick ·</span><span class="control-note">Shoot orange cores (</span><kbd>F</kbd><span class="control-note">/ smart-LMB)</span></span></li>
           </ul>
-          <p class="controls-advanced">C slide · hold Space to bhop · Q last weapon · E/Shift hold-fire · M mute SFX</p>
-          <p class="controls-training">Training: follow the cyan arrow · Skip anytime in the training HUD</p>
-          <div id="touchHelp">Touch — left stick move · drag canvas to look · GRAPPLE smart-clicks · guns auto-equip on pickup · tap a gun slot to equip · SLIDE button: slide on longer runs · SWAP cycles guns · drag anywhere left to move</div>
+            <p class="controls-advanced">C slide · hold Space to bhop · Q last weapon · E/Shift hold-fire · M mute SFX</p>
+            <p class="controls-training">Training: follow the cyan arrow · Skip anytime in the training HUD</p>
+            <div id="touchHelp">Touch — left stick move · drag canvas to look · GRAPPLE smart-clicks · guns auto-equip on pickup · tap a gun slot to equip · SLIDE button: slide on longer runs · SWAP cycles guns · drag anywhere left to move</div>
+          </details>
           <div class="settings-group">
             <label class="setting-check"><input type="checkbox" id="easyControlsToggle" checked> Easy controls — smart click (fires when no grapple in range)</label>
             <label class="setting-check"><input type="checkbox" id="sfxToggle" checked> Sound effects — weapons, grapple &amp; damage (M to mute)</label>
