@@ -17,10 +17,11 @@
 
       <div id="damageVignette" aria-hidden="true"></div>
 
+      <div id="ui" class="hud-panel">
+        <p id="status">Unit standby — awaiting deployment</p>
+      </div>
+
       <div class="left-stack">
-        <div id="ui" class="hud-panel">
-          <p id="status">Unit standby — awaiting deployment</p>
-        </div>
         <div id="minimapPanel" class="hud-panel">
           <div class="panel-label">TACTICAL</div>
           <canvas id="minimap" width="140" height="140" aria-label="Tactical minimap"></canvas>
@@ -147,6 +148,20 @@
 
       <div id="controlHint" aria-live="polite">Hold LMB/RMB to grapple · LMB fires when no target in range</div>
 
+      <div id="letterboxTop"></div>
+      <div id="letterboxBottom"></div>
+      <div id="bossBanner" aria-hidden="true">
+        <div class="boss-banner-kicker">WARNING</div>
+        <div class="boss-banner-title">BOSS UNIT INCOMING</div>
+        <div class="boss-banner-sub">Heavy hull · heavy guns · down it for +40 scrap</div>
+      </div>
+
+      <div id="deathScreen" aria-hidden="true">
+        <div id="deathTitle">UNIT DOWNED</div>
+        <div id="deathSub">REDEPLOYING IN 3</div>
+        <div class="death-bar"><div id="deathFill"></div></div>
+      </div>
+
       <div id="hud">
         <div class="hud-group hud-left vitals-panel">
           <div class="vital-row">
@@ -247,31 +262,31 @@
           <p id="overlaySub" class="overlay-sub">Pilot a combat chassis. Grapple, boost and scrap rival units — first to 100 scrap wins.</p>
           <div class="mode-select" role="group" aria-label="Game mode">
             <button id="modeArenaBtn" class="mode-card active">ARENA COMBAT<span>Dual grapples · rival units · first to 100 scrap</span></button>
-            <button id="modeRunBtn" class="mode-card">GAUNTLET RUN<span>One room parkour · reach the exit · beat the clock</span></button>
+            <button id="modeRunBtn" class="mode-card">GAUNTLET RUN<span>One room parkour · reach the exit — or fly the long sky courses</span></button>
           </div>
           <div id="arenaSelect" role="group" aria-label="Arena">
-            <button class="arena-row active" data-arena="classic"><span class="arena-num">01</span><span class="arena-name">CLASSIC YARD</span><span class="arena-idea">The original pit — everything where you left it.</span><span class="arena-size">48&times;48</span></button>
-            <button class="arena-row" data-arena="foundry"><span class="arena-num">02</span><span class="arena-name">FOUNDRY PIT</span><span class="arena-idea">Wider floor, hotter light, longer sightlines.</span><span class="arena-size">64&times;64</span></button>
-            <button class="arena-row" data-arena="spire"><span class="arena-num">03</span><span class="arena-name">SPIRE DECK</span><span class="arena-idea">Tall pillars, high perches, long swings.</span><span class="arena-size">72&times;72</span></button>
-            <button class="arena-row" data-arena="crater"><span class="arena-num">04</span><span class="arena-name">CRATER RING</span><span class="arena-idea">Ring pillars around a sunken core. Fight the rim.</span><span class="arena-size">60&times;60</span></button>
-            <button class="arena-row" data-arena="shatter"><span class="arena-num">05</span><span class="arena-name">SHATTER DECK</span><span class="arena-idea">Four quadrant decks, long beams, nowhere to hide.</span><span class="arena-size">80&times;80</span></button>
+            <button class="arena-row active" data-arena="classic"><span class="arena-num">01</span><span class="arena-name">CLASSIC YARD</span><span class="arena-idea">The original pit — everything where you left it.</span><span class="arena-size">60&times;60</span></button>
+            <button class="arena-row" data-arena="foundry"><span class="arena-num">02</span><span class="arena-name">FOUNDRY PIT</span><span class="arena-idea">Wider floor, hotter light, longer sightlines.</span><span class="arena-size">80&times;80</span></button>
+            <button class="arena-row" data-arena="spire"><span class="arena-num">03</span><span class="arena-name">SPIRE DECK</span><span class="arena-idea">Island hops over the void. Fall = downed.</span><span class="arena-size">88&times;88</span></button>
+            <button class="arena-row" data-arena="crater"><span class="arena-num">04</span><span class="arena-name">CRATER RING</span><span class="arena-idea">Ring pillars around a sunken core. Fight the rim.</span><span class="arena-size">76&times;76</span></button>
+            <button class="arena-row" data-arena="shatter"><span class="arena-num">05</span><span class="arena-name">SHATTER DECK</span><span class="arena-idea">Four quadrant islands, long beams, void below.</span><span class="arena-size">96&times;96</span></button>
           </div>
           <div id="courseSelect">
             <div class="building-head"><strong>ROOM 01 — EXTRACTION TEST</strong><span>Pick a room — clear Room 01 to unlock Room 02</span></div>
             <button class="course-row" data-course="5"><span class="course-num">02</span><span class="course-name course-title">ROOM 02 · LONG SHOT</span><span class="course-idea">Pad · grapple · wallride — harder line, exit straight ahead</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
             <button class="course-row" data-course="4"><span class="course-num">01</span><span class="course-name course-title">ROOM 01 · EXTRACTION TEST</span><span class="course-idea">Sprint · pad · grapple · wallride — short</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
-            <button class="course-row" data-course="2"><span class="course-num">L2</span><span class="course-name course-title">GANTRY PERCH</span><span class="course-idea">Wallride the gantry · perch run</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
-            <button class="course-row" data-course="0"><span class="course-num">L1</span><span class="course-name course-title">ASSEMBLY FLOOR</span><span class="course-idea">Grapple the line · swing &amp; boost</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
-            <button class="course-row" data-course="1"><span class="course-num">B1</span><span class="course-name course-title">DECOMMISSION BAY</span><span class="course-idea">Slide the bay · learn speed</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
+            <button class="course-row" data-course="0"><span class="course-num">01</span><span class="course-name">SWING SHIFT</span><span class="course-idea">Grapple the beams. Let go flying.</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
+            <button class="course-row" data-course="1"><span class="course-num">02</span><span class="course-name">SLIDE LINE</span><span class="course-idea">Short perches, long hops. Slide the gaps.</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
+            <button class="course-row" data-course="2"><span class="course-num">03</span><span class="course-name">PERCH PROTOCOL</span><span class="course-idea">Kick off walls. Land the perches.</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
             <button class="course-row" data-course="3"><span class="course-num">B0</span><span class="course-name course-title">TRAINING BAY</span><span class="course-idea">Learn slide, pads, grapple &amp; wallride — one gate at a time</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
             <div id="runTotalStrip">MVP BASELINE — one room · R restarts instantly</div>
-            <div id="runLegacyBest"></div>
+                        <div id="runLegacyBest"></div>
             <label class="setting-check course-practice"><input type="checkbox" id="practiceToggle"> Practice mode — untimed, coach tips, calmer sentries</label>
           </div>
           <div class="play-bar"><button id="playBtn" class="btn" autofocus>Click to Play</button></div>
           <div class="overlay-secondary-row">
             <button id="pauseRestartBtn" class="btn secondary">RESTART MATCH</button>
-            <span id="pauseRestartNote">Esc frees the cursor · Backspace twice restarts instantly</span>
+            <span id="pauseRestartNote">Esc pauses · Esc again resumes · Backspace twice restarts instantly</span>
           </div>
           <div class="training-row">
             <button id="tutorialBtn" class="btn tutorial-entry-btn" aria-label="Start training mission">START TRAINING MISSION</button>
@@ -279,14 +294,17 @@
           </div>
           <details class="help-details missions-details">
             <summary class="settings-heading help-summary">Missions</summary>
-            <div id="arenaGoalBox"><strong>SCRAP RACE</strong> — First to 100 scrap wins. Destroy rival units (+10). If a unit scraps you, UNITS gain scrap instead. Grapple anything: walls, floors, even bots (RMB). You start with the Pistol only — glowing cubes on platforms are new guns.<br><span class="chip chip-sniper">SNIPER</span> dodge the red beam · <span class="chip chip-assault">ASSAULT</span> bursts · <span class="chip chip-juggernaut">JUGGERNAUT</span> huge shotgun, keep away.<br>Style bonuses: air kills and long shots pay extra.</div>
-            <div id="runGoalBox">GOAL — Reach the glowing EXIT door. <span id="runGoalText">Sprint, ride the pad, grapple the gap, wallride the east wall. No enemies, no damage — just speed. R restarts instantly.</span> Room 02: same clear lane north — harder jumps.</div>
+            <div id="arenaGoalBox"><strong>SCRAP RACE</strong> — First to 100 scrap wins. Destroy rival units (+10). If a unit scraps you, UNITS gain scrap instead. Grapple anything: walls, floors, even bots (RMB). You start with the Pistol only — glowing cubes on platforms are new guns.<br><span class="chip chip-sniper">SNIPER</span> dodge the red beam · <span class="chip chip-assault">ASSAULT</span> bursts · <span class="chip chip-juggernaut">JUGGERNAUT</span> huge shotgun, keep away.<br>Every 30-60s a <strong>BOSS</strong> unit drops in — 420 hull and heavy guns. Down it for +40 scrap<br>Style bonuses: air kills and long shots pay extra.</div>
+            <div id="runGoalBox">GOAL — Reach the glowing EXIT door. <span id="runGoalText">Sprint, ride the pad, grapple the gap, wallride the east wall. No enemies, no damage — just speed. R restarts instantly.</span> Room 02: same clear lane north — harder jumps. Long sky courses: Touching the factory floor downs your unit — you redeploy at the last ring you passed (+3s). One sentry turret per course scrubs your speed; shoot the 3 orange cores while you fly for S rank.</div>
+
           </details>
           <details class="help-details howto-details">
             <summary class="settings-heading help-summary">How to play</summary>
             <ul class="controls-list">
             <li><span class="control-name">Move</span><span class="control-keys"><kbd>WASD</kbd></span></li>
             <li><span class="control-name">Look</span><span class="control-keys"><kbd class="key-mouse">Mouse</kbd><span class="control-note">— click Play</span></span></li>
+            <li><span class="control-name">Camera view</span><span class="control-keys"><kbd>V</kbd><span class="control-note">first / third person</span></span></li>
+            <li><span class="control-name">Resume</span><span class="control-keys"><kbd>Esc</kbd><span class="control-note">in the pause menu, Esc resumes</span></span></li>
             <li><span class="control-name">Grapple</span><span class="control-keys"><span class="control-note">Hold</span><kbd class="key-left">LMB</kbd><span class="control-note">/</span><kbd class="key-right">RMB</kbd><span class="control-note">— or right mouse</span></span></li>
             <li><span class="control-name">Fire</span><span class="control-keys"><kbd>LMB</kbd><span class="control-note">when nothing in grapple range</span><span class="control-note">/</span><span class="control-note">hold</span><kbd>F</kbd></span></li>
             <li><span class="control-name">Jump</span><span class="control-keys"><kbd>Space</kbd></span></li>
@@ -325,6 +343,7 @@
               <label class="setting-check">HUD size <input type="range" id="hudScaleRange" min="85" max="140" step="5" value="100"><span id="hudScaleVal">100%</span></label>
               <label class="setting-check"><input type="checkbox" id="reducedMotionToggle"> Reduce motion (calmer camera &amp; effects)</label>
               <label class="setting-check"><input type="checkbox" id="shakeToggle" checked> Screen shake</label>
+              <label class="setting-check"><input type="checkbox" id="thirdPersonToggle"> Third-person camera — see your chassis (V toggles)</label>
             </details>
             <details id="keysDetails">
               <summary class="settings-heading">Keyboard — click a binding, press a key (Esc cancels)</summary>

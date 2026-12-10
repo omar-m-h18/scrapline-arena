@@ -57,6 +57,12 @@
   if (!arenaRootEl) arenaRootEl = document.getElementById('ui');
   var easyControlsToggleEl = document.getElementById('easyControlsToggle');
   var controlHintEl = document.getElementById('controlHint');
+  var deathScreenEl = document.getElementById('deathScreen');
+  var deathTitleEl = document.getElementById('deathTitle');
+  var deathSubEl = document.getElementById('deathSub');
+  var deathFillEl = document.getElementById('deathFill');
+  var bossBannerEl = document.getElementById('bossBanner');
+  var thirdPersonToggleEl = document.getElementById('thirdPersonToggle');
   var touchControlsEl = document.getElementById('touchControls');
   var touchStickEl = document.getElementById('touchStick');
   var touchStickKnobEl = document.getElementById('touchStickKnob');
@@ -243,7 +249,7 @@
 
   var scene = new THREE.Scene();
   scene.background = new THREE.Color(0x14182e);
-  scene.fog = new THREE.Fog(0x14182e, 42, 110);
+  scene.fog = new THREE.Fog(0x14182e, 55, 165);
 
   var camera = new THREE.PerspectiveCamera(78, 1, 0.1, 220);
   camera.rotation.order = 'YXZ';
@@ -267,12 +273,12 @@
   dirLight.position.set(18, 32, 14);
   dirLight.castShadow = true;
   dirLight.shadow.mapSize.set(1024, 1024);
-  dirLight.shadow.camera.left = -44;
-  dirLight.shadow.camera.right = 44;
-  dirLight.shadow.camera.top = 44;
-  dirLight.shadow.camera.bottom = -44;
+  dirLight.shadow.camera.left = -56;
+  dirLight.shadow.camera.right = 56;
+  dirLight.shadow.camera.top = 56;
+  dirLight.shadow.camera.bottom = -56;
   dirLight.shadow.camera.near = 2;
-  dirLight.shadow.camera.far = 90;
+  dirLight.shadow.camera.far = 130;
   dirLight.shadow.bias = -0.0005;
   if (dirLight.shadow.camera.updateProjectionMatrix) dirLight.shadow.camera.updateProjectionMatrix();
   scene.add(dirLight);
@@ -283,6 +289,7 @@
 
   // Constants
   var ARENA_HALF = 24;
+  var currentVariantIslands = false;
   var spawnZ = ARENA_HALF - 8;
   var WALL_HEIGHT = 14;
   var GRAVITY = -24;
@@ -331,10 +338,10 @@
   // --- Adaptive quality tiers (low-end performance) ---
   var QUALITY_STORAGE_KEY = 'scraplineQuality.v1';
   var QUALITY_TIERS = {
-    high: { pixelRatioCap: 1.5, shadows: true, shadowSize: 1024, botPartsCastShadow: true, fogFar: 110, far: 220, crosshairRate: 0.08, minimapRate: 0.10, label: 'High' },
-    balanced: { pixelRatioCap: 1.25, shadows: true, shadowSize: 512, botPartsCastShadow: false, fogFar: 90, far: 180, crosshairRate: 0.12, minimapRate: 0.14, label: 'Balanced' },
-    low: { pixelRatioCap: 1.0, shadows: false, shadowSize: 0, botPartsCastShadow: false, fogFar: 70, far: 140, crosshairRate: 0.16, minimapRate: 0.20, label: 'Low' },
-    low075: { pixelRatioCap: 0.75, shadows: false, shadowSize: 0, botPartsCastShadow: false, fogFar: 70, far: 140, crosshairRate: 0.20, minimapRate: 0.25, label: 'Low emergency' }
+    high: { pixelRatioCap: 1.5, shadows: true, shadowSize: 1024, botPartsCastShadow: true, fogFar: 165, far: 260, crosshairRate: 0.08, minimapRate: 0.10, label: 'High' },
+    balanced: { pixelRatioCap: 1.25, shadows: true, shadowSize: 512, botPartsCastShadow: false, fogFar: 140, far: 220, crosshairRate: 0.12, minimapRate: 0.14, label: 'Balanced' },
+    low: { pixelRatioCap: 1.0, shadows: false, shadowSize: 0, botPartsCastShadow: false, fogFar: 115, far: 180, crosshairRate: 0.16, minimapRate: 0.20, label: 'Low' },
+    low075: { pixelRatioCap: 0.75, shadows: false, shadowSize: 0, botPartsCastShadow: false, fogFar: 115, far: 180, crosshairRate: 0.20, minimapRate: 0.25, label: 'Low emergency' }
   };
   var QUALITY_LADDER = ['high', 'balanced', 'low', 'low075'];
   var currentTier = 'high';
@@ -386,6 +393,7 @@
   var renderedFrameCount = 0;
   var lockFallback = false;
   var lockRequestAt = 0;
+  var lockRetryPending = false;
   var probeFrameCount = 0;
   var probeDts = [];
   var probeDone = false;
@@ -414,8 +422,9 @@
   var ARENA_VARIANT_DEFS = {
     classic: {
       id: 'classic',
-      half: 24,
-      hookRange: 45,
+      half: 30,
+      baseHalf: 24,
+      hookRange: 55,
       floorColor: 0x1e2542,
       palette: { background: 0x14182e, fog: 0x14182e, hemiSky: 0xaecbff, hemiGround: 0x262b44, dir: 0xffffff, fill: 0x66aaff, wall: 0x263159, trim: 0x38bdf8, gridCenter: 0x3b82f6, gridLine: 0x2a355d },
       blocks: [
@@ -458,8 +467,9 @@
     },
     foundry: {
       id: 'foundry',
-      half: 32,
-      hookRange: 50,
+      half: 40,
+      baseHalf: 32,
+      hookRange: 62,
       floorColor: 0x2a180e,
       palette: { background: 0x1e120c, fog: 0x1e120c, hemiSky: 0xffc9a3, hemiGround: 0x3a2010, dir: 0xffd9b0, fill: 0xff8c42, wall: 0x4a2b18, trim: 0xff8c42, gridCenter: 0xd97706, gridLine: 0x4a2b18 },
       blocks: [
@@ -502,8 +512,10 @@
     },
     spire: {
       id: 'spire',
-      half: 36,
-      hookRange: 54,
+      half: 44,
+      baseHalf: 36,
+      islands: true,
+      hookRange: 66,
       floorColor: 0x1b1533,
       palette: { background: 0x120e24, fog: 0x120e24, hemiSky: 0xc4b5fd, hemiGround: 0x1e1b3a, dir: 0xe9d5ff, fill: 0x8b5cf6, wall: 0x2e2456, trim: 0xa78bfa, gridCenter: 0x8b5cf6, gridLine: 0x2e2456 },
       blocks: [
@@ -546,8 +558,9 @@
     },
     crater: {
       id: 'crater',
-      half: 30,
-      hookRange: 48,
+      half: 38,
+      baseHalf: 30,
+      hookRange: 58,
       floorColor: 0x16241c,
       palette: { background: 0x0b1410, fog: 0x0b1410, hemiSky: 0x8fd8c0, hemiGround: 0x1a2b22, dir: 0xe8fff4, fill: 0x34d399, wall: 0x1f3329, trim: 0x34d399, gridCenter: 0x10b981, gridLine: 0x1f3329 },
       blocks: [
@@ -586,8 +599,10 @@
     },
     shatter: {
       id: 'shatter',
-      half: 40,
-      hookRange: 58,
+      half: 48,
+      baseHalf: 40,
+      islands: true,
+      hookRange: 70,
       floorColor: 0x241019,
       palette: { background: 0x170a12, fog: 0x170a12, hemiSky: 0xffc4d6, hemiGround: 0x2b1220, dir: 0xffe4ec, fill: 0xfb7185, wall: 0x3a1626, trim: 0xfb7185, gridCenter: 0xf43f5e, gridLine: 0x3a1626 },
       blocks: [
@@ -704,21 +719,23 @@
     scene.add(group);
     var collector = { colliders: [], losMeshes: [], grappleMeshes: [] };
 
-    // Floor & grid
-    var floorMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(half * 2, half * 2),
-      new THREE.MeshStandardMaterial({ color: def.floorColor, roughness: 0.8, metalness: 0.08 })
-    );
-    floorMesh.rotation.x = -Math.PI / 2;
-    floorMesh.receiveShadow = true;
-    registerLambertMesh(floorMesh, false);
-    group.add(floorMesh);
-    collector.grappleMeshes.push(floorMesh);
-    collector.losMeshes.push(floorMesh);
+    // Floor & grid (island maps skip both: platforms float over the void)
+    if (!def.islands) {
+      var floorMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(half * 2, half * 2),
+        new THREE.MeshStandardMaterial({ color: def.floorColor, roughness: 0.8, metalness: 0.08 })
+      );
+      floorMesh.rotation.x = -Math.PI / 2;
+      floorMesh.receiveShadow = true;
+      registerLambertMesh(floorMesh, false);
+      group.add(floorMesh);
+      collector.grappleMeshes.push(floorMesh);
+      collector.losMeshes.push(floorMesh);
 
-    var grid = new THREE.GridHelper(half * 2, half, pal.gridCenter, pal.gridLine);
-    grid.position.y = 0.02;
-    group.add(grid);
+      var grid = new THREE.GridHelper(half * 2, half, pal.gridCenter, pal.gridLine);
+      grid.position.y = 0.02;
+      group.add(grid);
+    }
 
     // Perimeter walls with trim along the top edge
     addBoxBlock(0, WALL_HEIGHT * 0.5, -half - 1, half * 2 + 4, WALL_HEIGHT, 2, pal.wall, true, pal.trim, group, collector);
@@ -733,15 +750,33 @@
     collector.colliders.push({ minX: -half - 2, maxX: -half, minY: WALL_HEIGHT, maxY: 34, minZ: -half, maxZ: half, mesh: null });
     collector.colliders.push({ minX: half, maxX: half + 2, minY: WALL_HEIGHT, maxY: 34, minZ: -half, maxZ: half, mesh: null });
 
+    // Larger maps (2026-12): the authored layouts were tuned for baseHalf, so
+    // scale footprints + positions by half/baseHalf. Distances grow with the
+    // map while heights stay authored, so routes between decks need grapples.
+    var scaleXZ = def.baseHalf ? (half / def.baseHalf) : 1;
     for (var bbi = 0; bbi < def.blocks.length; bbi++) {
       var bb = def.blocks[bbi];
-      addBoxBlock(bb[0], bb[1], bb[2], bb[3], bb[4], bb[5], bb[6], true, bb[7], group, collector);
+      var bw = bb[3] > 20 ? bb[3] * scaleXZ : bb[3];
+      var bd = bb[5] > 20 ? bb[5] * scaleXZ : bb[5];
+      addBoxBlock(bb[0] * scaleXZ, bb[1], bb[2] * scaleXZ, bw, bb[4], bd, bb[6], true, bb[7], group, collector);
+    }
+
+    // Island maps: the authored blocks float as islands over the void; add
+    // landable slabs under the player spawn, jump pads and bot spawns.
+    if (def.islands) {
+      addBoxBlock(0, -0.5, half - 8, 7, 1, 7, pal.wall, true, pal.trim, group, collector);
+      for (var isi = 0; isi < def.padPositions.length; isi++) {
+        addBoxBlock(def.padPositions[isi][0] * scaleXZ, -0.5, def.padPositions[isi][1] * scaleXZ, 5, 1, 5, pal.wall, true, pal.trim, group, collector);
+      }
+      for (var isj = 0; isj < def.botSpawns.length; isj++) {
+        addBoxBlock(def.botSpawns[isj][0] * scaleXZ, 0, def.botSpawns[isj][2] * scaleXZ, 5, 1, 5, pal.wall, true, pal.trim, group, collector);
+      }
     }
 
     var rings = [];
     for (var rgi = 0; rgi < def.rings.length; rgi++) {
       var rg = def.rings[rgi];
-      createVariantHoloRing(group, rings, rg[0], rg[1], rg[2], rg[3], rg[4]);
+      createVariantHoloRing(group, rings, rg[0] * scaleXZ, rg[1], rg[2] * scaleXZ, rg[3], rg[4]);
     }
 
     // Classic-only slide-lane floor strips along z=13.5 (decals, no colliders;
@@ -753,7 +788,7 @@
       for (var ssi = 0; ssi < slideStripCenters.length; ssi++) {
         var stripMesh = new THREE.Mesh(slideStripGeom, slideStripMat);
         stripMesh.rotation.x = -Math.PI / 2;
-        stripMesh.position.set(slideStripCenters[ssi], 0.03, 13.5);
+        stripMesh.position.set(slideStripCenters[ssi] * scaleXZ, 0.03, 13.5 * scaleXZ);
         group.add(stripMesh);
       }
     }
@@ -761,6 +796,8 @@
     ARENA_VARIANTS[def.id] = {
       id: def.id,
       half: half,
+      scaleXZ: scaleXZ,
+      islands: !!def.islands,
       hookRange: def.hookRange,
       palette: pal,
       group: group,
@@ -822,6 +859,7 @@
     }
     activeArenaVariantId = variant.id;
     ARENA_HALF = variant.half;
+    currentVariantIslands = !!variant.islands;
     spawnZ = ARENA_HALF - 8;
     arenaHookRange = variant.hookRange;
     for (var vid in ARENA_VARIANTS) {
@@ -837,34 +875,36 @@
     }
     holoRings = variant.rings;
     applyArenaPalette();
+    var vScale = variant.scaleXZ || 1;
     if (pickups && variant.pickupPositions) {
       for (var pui = 0; pui < variant.pickupPositions.length && pui < pickups.length; pui++) {
         var pp = variant.pickupPositions[pui];
         if (!pickups[pui] || !pp) continue;
-        pickups[pui].pos.set(pp[0], pp[1], pp[2]);
+        pickups[pui].pos.set(pp[0] * vScale, pp[1], pp[2] * vScale);
         pickups[pui].baseY = pp[1];
-        if (pickups[pui].mesh) pickups[pui].mesh.position.set(pp[0], pp[1], pp[2]);
+        if (pickups[pui].mesh) pickups[pui].mesh.position.set(pp[0] * vScale, pp[1], pp[2] * vScale);
       }
     }
     if (jumpPads && variant.padPositions) {
       for (var jui = 0; jui < variant.padPositions.length && jui < jumpPads.length; jui++) {
         var jpPos = variant.padPositions[jui];
         if (!jumpPads[jui] || !jpPos) continue;
-        jumpPads[jui].x = jpPos[0];
-        jumpPads[jui].z = jpPos[1];
-        if (jumpPads[jui].group) jumpPads[jui].group.position.set(jpPos[0], 0.12, jpPos[1]);
+        jumpPads[jui].x = jpPos[0] * vScale;
+        jumpPads[jui].z = jpPos[1] * vScale;
+        if (jumpPads[jui].group) jumpPads[jui].group.position.set(jpPos[0] * vScale, 0.12, jpPos[1] * vScale);
       }
     }
     if (BOT_SPAWNS && variant.botSpawns) {
       for (var bsi3 = 0; bsi3 < variant.botSpawns.length && bsi3 < BOT_SPAWNS.length; bsi3++) {
         var bsp = variant.botSpawns[bsi3];
-        if (BOT_SPAWNS[bsi3] && bsp) BOT_SPAWNS[bsi3].set(bsp[0], bsp[1], bsp[2]);
+        if (BOT_SPAWNS[bsi3] && bsp) BOT_SPAWNS[bsi3].set(bsp[0] * vScale, bsp[1], bsp[2] * vScale);
       }
     }
     if (BOT_GRAPPLE_ANCHORS && BOT_GRAPPLE_ANCHORS_CLASSIC) {
       var anchorScale = variant.half / 24;
       for (var bga2 = 0; bga2 < BOT_GRAPPLE_ANCHORS.length && bga2 < BOT_GRAPPLE_ANCHORS_CLASSIC.length; bga2++) {
-        BOT_GRAPPLE_ANCHORS[bga2].copy(BOT_GRAPPLE_ANCHORS_CLASSIC[bga2]).multiplyScalar(anchorScale);
+        var ancC = BOT_GRAPPLE_ANCHORS_CLASSIC[bga2];
+        BOT_GRAPPLE_ANCHORS[bga2].set(ancC.x * anchorScale, ancC.y, ancC.z * anchorScale);
       }
     }
     floorMesh = variant.losMeshes[0] || floorMesh;
@@ -882,48 +922,95 @@
 
   // Gauntlet Run v3: three data-driven courses (rings built here; cores/sentries below)
   var RUN_RING_COLOR = 0xff2fd6;
+  // Long sky courses (2026-12): 10 rings each, spaced 14-28m apart at
+  // perch-to-perch heights no jump can walk. Every ring has a respawn perch
+  // (respawn = [x, feetY, z], auto-built below); touching the factory floor
+  // downs the unit and redeploys at the last passed ring (+3s).
   var RUN_COURSES = [
     {
-      name: 'L1 · ASSEMBLY FLOOR', spawn: new THREE.Vector3(0, 1.05, 16), yaw: -1.03, pitch: 0.20,
-      goal: 'Ride the cyan pad, grapple the pink beams, release with SPACE to fly. Shoot orange cores on your line, down the sentry.',
-      introGoal: 'Swing the line: grapple, release with SPACE, fly the pink rings.',
-      grades: { S: 13, A: 20, B: 30 }, // x1.3 calmer grapple retune (was 10/15/23)
-      rings: [
-        { label: 'PAD LAUNCH', pos: new THREE.Vector3(10, 6, 10), padTrigger: true },
-        { label: 'BEAM SWING', pos: new THREE.Vector3(0, 11, 0) },
-        { label: 'NW PAD', pos: new THREE.Vector3(-10, 8, -10) },
-        { label: 'CORE GATE', pos: new THREE.Vector3(-16, 3.5, -16) }
+      name: 'SWING SHIFT', spawn: new THREE.Vector3(0, 5.95, 23), yaw: 0, pitch: 0.12,
+      spawnFeet: [0, 5, 23],
+      goal: 'Ride the pad off the start deck, grapple the beams and towers, release with SPACE to fly ring to ring. Touch the floor and you redeploy at the last ring (+3s).',
+      grades: { S: 30, A: 45, B: 70 },
+      blocks: [
+        [0, 4.5, 21, 7, 1, 6, 0x334155, 0xff2fd6],
+        [-10, 16, 8, 16, 0.8, 1.2, 0x475569, 0xff2fd6],
+        [10, 15, -12, 1.2, 0.8, 16, 0x475569, 0xff2fd6],
+        [0, 18, -16, 18, 0.8, 1.2, 0x475569, 0xff2fd6],
+        [-19, 14, 6, 1.2, 0.8, 14, 0x475569, 0xff2fd6],
+        [14, 12, 14, 16, 0.8, 1.2, 0x475569, 0xff2fd6]
       ],
-      corePositions: [[5, 9.5, 5], [-5, 10, -5], [0, 3.8, 5]],
-      sentryPos: [-3, 6.5, -3]
+      padDefs: [{ x: 0, z: 19.5, y: 5 }, { x: 15, z: -16, y: 8.5 }, { x: -18, z: 16, y: 12.5 }],
+      rings: [
+        { label: 'PAD LAUNCH', pos: new THREE.Vector3(0, 12, 16), respawn: [0, 5, 19], padTrigger: true },
+        { label: 'BEAM SWING', pos: new THREE.Vector3(-15, 15, 6), respawn: [-13, 9.5, 9] },
+        { label: 'TOWER TOP', pos: new THREE.Vector3(-20, 20, -14), respawn: [-20, 18.05, -17] },
+        { label: 'NORTH BEAM', pos: new THREE.Vector3(0, 17, -21), respawn: [0, 10.2, -22.5] },
+        { label: 'EAST DIVE', pos: new THREE.Vector3(17, 13, -13), respawn: [15, 8.5, -16] },
+        { label: 'RIM RUN', pos: new THREE.Vector3(21, 11, 6), respawn: [20, 9, 8] },
+        { label: 'SOUTH SWING', pos: new THREE.Vector3(6, 16, 19), respawn: [4, 10, 21] },
+        { label: 'WEST PERCH', pos: new THREE.Vector3(-16, 18, 18), respawn: [-18, 12.5, 16] },
+        { label: 'FIN SWING', pos: new THREE.Vector3(-23, 13, -2), respawn: [-21, 8, 1] },
+        { label: 'CORE GATE', pos: new THREE.Vector3(0, 21, -2), respawn: [0, 15.5, -4] }
+      ],
+      corePositions: [[-20, 17, -10], [18, 9, -2], [-19, 11, 2]],
+      sentryPos: [20, 18.4, -20]
     },
     {
-      name: 'B1 · DECOMMISSION BAY', spawn: new THREE.Vector3(-19, 1.05, 12.5), yaw: -1.62, pitch: 0.05,
-      goal: 'Hold C to slide fast lanes, hop the gaps, ride the pad. Body-height cores — shoot while you slide.',
-      introGoal: 'Slide the bay lanes, ride the pad, shoot cores as you speed past.',
-      grades: { S: 11, A: 17, B: 26 }, // x1.3 calmer grapple retune (was 8.5/13/20)
-      rings: [
-        { label: 'SLIDE START', pos: new THREE.Vector3(-8, 2, 13) },
-        { label: 'LOW LINE', pos: new THREE.Vector3(3, 2, 13.5) },
-        { label: 'PAD LAUNCH', pos: new THREE.Vector3(10, 6.5, 10), padTrigger: true },
-        { label: 'EAST GATE', pos: new THREE.Vector3(12, 5.5, 0) }
+      name: 'SLIDE LINE', spawn: new THREE.Vector3(-23, 5.95, 8), yaw: -1.5708, pitch: 0.05,
+      spawnFeet: [-23, 5, 8],
+      goal: 'Low perches and slide lanes, long hops between them. Hold C to slide, ride the pads, grapple the beams. Touch the floor and you redeploy at the last ring (+3s).',
+      grades: { S: 28, A: 42, B: 65 },
+      blocks: [
+        [-23, 4.5, 8, 6, 1, 7, 0x334155, 0xff2fd6],
+        [-2, 4, 13, 10, 0.8, 2.6, 0x475569, 0xff2fd6],
+        [4, 7, -15, 10, 0.8, 2.6, 0x475569, 0xff2fd6],
+        [-14, 10, -2, 1.2, 0.8, 14, 0x475569, 0xff2fd6],
+        [16, 12, 4, 1.2, 0.8, 16, 0x475569, 0xff2fd6]
       ],
-      corePositions: [[-2, 2.2, 13.8], [6, 3.5, 11.5], [15, 8, 5]],
-      sentryPos: [8, 0, 16]
+      padDefs: [{ x: -21, z: 8, y: 5 }, { x: 14, z: 8, y: 8 }, { x: -19, z: -4, y: 7.5 }],
+      rings: [
+        { label: 'PAD LAUNCH', pos: new THREE.Vector3(-13, 10, 8), respawn: [-20, 5.2, 8], padTrigger: true },
+        { label: 'LOW LINE', pos: new THREE.Vector3(-4, 7, 12), respawn: [-6, 4.5, 13] },
+        { label: 'SOUTH HOP', pos: new THREE.Vector3(8, 8, 18), respawn: [10, 5, 19] },
+        { label: 'PAD LAUNCH II', pos: new THREE.Vector3(16, 13, 10), respawn: [14, 8, 8], padTrigger: true },
+        { label: 'EAST GATE', pos: new THREE.Vector3(19, 9, -4), respawn: [17, 5.5, -6] },
+        { label: 'NORTH SLIDE', pos: new THREE.Vector3(8, 12, -14), respawn: [6, 7.5, -15] },
+        { label: 'WEST RETURN', pos: new THREE.Vector3(-8, 14, -16), respawn: [-10, 9, -14] },
+        { label: 'HIGH RAIL', pos: new THREE.Vector3(-18, 12, -6), respawn: [-19, 7.5, -4] },
+        { label: 'CENTER CLIMB', pos: new THREE.Vector3(-6, 17, 2), respawn: [-8, 11.5, 3] },
+        { label: 'FINISH SPIRE', pos: new THREE.Vector3(4, 20, -6), respawn: [2, 15, -8] }
+      ],
+      corePositions: [[-2, 6.5, 11], [12, 8, -2], [-12, 13, -12]],
+      sentryPos: [3, 6.9, 3]
     },
     {
-      name: 'L2 · GANTRY PERCH', spawn: new THREE.Vector3(20, 1.05, 14), yaw: 0, pitch: 0.15,
-      goal: 'Ride the east wall, SPACE to kick off it, grapple the pillar, land the perch. Shoot orange cores on your line.',
-      introGoal: 'Ride the east wall, kick off pillars, land the perch.',
-      grades: { S: 16, A: 22, B: 34 }, // x1.3 calmer grapple retune (was 12/17/26)
-      rings: [
-        { label: 'EAST WALLRIDE', pos: new THREE.Vector3(20, 5, 4) },
-        { label: 'FIN KICK', pos: new THREE.Vector3(17, 8, -8) },
-        { label: 'PILLAR LEAP', pos: new THREE.Vector3(8, 10.5, -16) },
-        { label: 'NORTH PERCH', pos: new THREE.Vector3(0, 10.5, -18) }
+      name: 'PERCH PROTOCOL', spawn: new THREE.Vector3(23, 5.95, 16), yaw: 1.5708, pitch: 0.18,
+      spawnFeet: [23, 5, 16],
+      goal: 'Climb the perimeter: perch to perch around all four towers, kick off the fin, finish high over center. Touch the floor and you redeploy at the last ring (+3s).',
+      grades: { S: 34, A: 52, B: 80 },
+      blocks: [
+        [23, 4.5, 16, 6, 1, 6, 0x334155, 0xff2fd6],
+        [0, 16.5, 23, 18, 0.8, 1.2, 0x475569, 0xff2fd6],
+        [0, 17.5, -23, 18, 0.8, 1.2, 0x475569, 0xff2fd6],
+        [-23, 14, 0, 1.2, 0.8, 16, 0x475569, 0xff2fd6],
+        [23, 13, -10, 1.2, 0.8, 14, 0x475569, 0xff2fd6]
       ],
-      corePositions: [[18, 7, -4], [11, 9.5, -14], [16, 12, -16]],
-      sentryPos: [16, 18, -16]
+      padDefs: [{ x: 21, z: 16, y: 5 }, { x: -20, z: -16, y: 14.5 }],
+      rings: [
+        { label: 'EAST PERCH', pos: new THREE.Vector3(20, 15, 18), respawn: [21, 10.5, 16] },
+        { label: 'SOUTH RAIL', pos: new THREE.Vector3(4, 18, 23), respawn: [2, 13, 22] },
+        { label: 'SW TOWER', pos: new THREE.Vector3(-20, 19, 19), respawn: [-20, 13.5, 18] },
+        { label: 'WEST FIN', pos: new THREE.Vector3(-23, 13, 2), respawn: [-21, 8.5, 0] },
+        { label: 'NW TOWER', pos: new THREE.Vector3(-20, 20, -18), respawn: [-20, 14.5, -16] },
+        { label: 'NORTH RAIL', pos: new THREE.Vector3(-4, 17, -23), respawn: [-6, 12, -22] },
+        { label: 'NE TOWER', pos: new THREE.Vector3(20, 20, -19), respawn: [20, 14.5, -17] },
+        { label: 'FIN KICK', pos: new THREE.Vector3(23, 12, -3), respawn: [21, 8, -5] },
+        { label: 'DIAG BEAM', pos: new THREE.Vector3(11, 16, 11), respawn: [9, 11, 9] },
+        { label: 'FINISH', pos: new THREE.Vector3(0, 22, 0), respawn: [0, 16.5, -2] }
+      ],
+      corePositions: [[0, 15, 20], [-16, 11, 2], [16, 14, -14]],
+      sentryPos: [20, 18.4, -20]
     },
     {
       name: 'B0 · TRAINING BAY', spawn: new THREE.Vector3(16, 1.05, 16), yaw: 0.3, pitch: 0.05,
@@ -1059,6 +1146,42 @@
       );
       exitColMesh.position.set(courseDef.rings[0].pos.x, courseDef.rings[0].pos.y + 2, courseDef.rings[0].pos.z);
       courseDef.group.add(exitColMesh);
+    }
+    // Course-only geometry: start decks, grapple beams, one respawn perch per
+    // ring. Merged into the live collider/grapple sets by setupRun.
+    var courseCollector = { colliders: [], losMeshes: [], grappleMeshes: [] };
+    var cbi;
+    for (cbi = 0; courseDef.blocks && cbi < courseDef.blocks.length; cbi++) {
+      var cb = courseDef.blocks[cbi];
+      addBoxBlock(cb[0], cb[1], cb[2], cb[3], cb[4], cb[5], cb[6], true, cb[7], courseDef.group, courseCollector);
+    }
+    for (cbi = 0; cbi < courseDef.rings.length; cbi++) {
+      var crs = courseDef.rings[cbi].respawn;
+      if (!crs) continue;
+      addBoxBlock(crs[0], crs[1] - 0.4, crs[2], 3.4, 0.8, 3.4, 0x3b2d57, true, RUN_RING_COLOR, courseDef.group, courseCollector);
+    }
+    courseDef.extraColliders = courseCollector.colliders;
+    courseDef.extraLosMeshes = courseCollector.losMeshes;
+    courseDef.extraGrappleMeshes = courseCollector.grappleMeshes;
+    courseDef.pads = [];
+    for (cbi = 0; courseDef.padDefs && cbi < courseDef.padDefs.length; cbi++) {
+      var cpd = courseDef.padDefs[cbi];
+      var cPadGroup = new THREE.Group();
+      cPadGroup.position.set(cpd.x, cpd.y + 0.12, cpd.z);
+      var cPadBase = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.7, 1.9, 0.24, 16),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 })
+      );
+      cPadBase.castShadow = true;
+      cPadBase.receiveShadow = true;
+      cPadGroup.add(cPadBase);
+      var cPadGlow = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.3, 1.3, 0.28, 16),
+        new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x06b6d4, emissiveIntensity: 0.9 })
+      );
+      cPadGroup.add(cPadGlow);
+      courseDef.group.add(cPadGroup);
+      courseDef.pads.push({ x: cpd.x, z: cpd.z, y: cpd.y, radius: 1.75, boostY: 22, cooldown: 0, glowMesh: cPadGlow, group: cPadGroup });
     }
   }
 
@@ -1295,20 +1418,151 @@
   // First-person weapon viewmodel attached to camera (robot arm-cannon)
   var viewModelGroup = new THREE.Group();
   viewModelGroup.position.set(0.32, -0.26, -0.52);
-  var vmBody = new THREE.Mesh(
-    new THREE.BoxGeometry(0.11, 0.13, 0.42),
-    new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.5, roughness: 0.35 })
-  );
-  var vmBarrel = new THREE.Mesh(
-    new THREE.BoxGeometry(0.06, 0.06, 0.26),
-    new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.35 })
-  );
-  vmBarrel.position.set(0, 0.02, -0.22);
-  viewModelGroup.add(vmBody);
-  viewModelGroup.add(vmBarrel);
+  // Per-weapon viewmodels (miniature of the floor pickup icon for the equipped
+  // gun), populated once WEAPONS exists; equipWeapon toggles visibility.
+  var vmWeaponModels = {};
+  // Forearm + gripping hand under the cannon, matching the robot arms
+  var vmDarkMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.45, roughness: 0.4 });
+  var vmForearm = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.1, 0.3), vmDarkMat);
+  vmForearm.position.set(0.01, -0.1, 0.1);
+  vmForearm.rotation.x = 0.38;
+  viewModelGroup.add(vmForearm);
+  var vmPalm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 0.13), vmDarkMat);
+  vmPalm.position.set(0.01, -0.05, -0.05);
+  viewModelGroup.add(vmPalm);
+  for (var vmFi = -1; vmFi <= 1; vmFi += 2) {
+    var vmProng = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.04, 0.09), vmDarkMat);
+    vmProng.position.set(0.01 + vmFi * 0.04, -0.02, -0.13);
+    viewModelGroup.add(vmProng);
+  }
   camera.add(viewModelGroup);
 
   var vmRecoil = 0;
+
+  // Shared robot arm: identical mirrored construction for bots and the player
+  // chassis (shoulder ball, upper arm, elbow, forearm with glow stripe, palm
+  // with three curled fingers). The right arm can carry a weapon barrel under
+  // the forearm. `tip` marks the palm front (hook origin); `meshes` are the
+  // raycastable surfaces (forearm + palm).
+  function buildRobotArm(side, armorMat, darkMat, glowMat, opts) {
+    opts = opts || {};
+    var grp = new THREE.Group();
+    var meshes = [];
+    function ab(geom, mat, x, y, z, rx, ry, rz) {
+      var m = new THREE.Mesh(geom, mat);
+      m.position.set(x, y, z);
+      if (rx) m.rotation.x = rx;
+      if (ry) m.rotation.y = ry;
+      if (rz) m.rotation.z = rz;
+      m.castShadow = true;
+      grp.add(m);
+      return m;
+    }
+    // All-cubic construction to match the blocky chassis: cube joints, boxy
+    // segments, and a big cube hand with blocky gripper prongs.
+    ab(new THREE.BoxGeometry(0.3, 0.3, 0.3), darkMat, 0, 0, 0);
+    if (opts.heavy) ab(new THREE.BoxGeometry(0.36, 0.22, 0.52), armorMat, side * 0.03, 0.17, -0.02);
+    ab(new THREE.BoxGeometry(0.22, 0.5, 0.22), armorMat, side * 0.07, -0.27, 0, 0, 0, side * 0.14);
+    ab(new THREE.BoxGeometry(0.24, 0.24, 0.24), darkMat, side * 0.11, -0.5, 0.02);
+    var forearm = ab(new THREE.BoxGeometry(0.22, 0.44, 0.26), darkMat, side * 0.13, -0.72, 0.08, -0.18, 0, 0);
+    ab(new THREE.BoxGeometry(0.24, 0.08, 0.28), glowMat, side * 0.13, -0.58, 0.06, -0.18, 0, 0);
+    var palm = ab(new THREE.BoxGeometry(0.34, 0.34, 0.34), armorMat, side * 0.13, -1.0, 0.18);
+    ab(new THREE.BoxGeometry(0.1, 0.13, 0.3), darkMat, side * 0.13 - 0.11, -1.0, 0.48);
+    ab(new THREE.BoxGeometry(0.1, 0.13, 0.3), darkMat, side * 0.13 + 0.11, -1.0, 0.48);
+    ab(new THREE.BoxGeometry(0.12, 0.12, 0.22), darkMat, side * 0.13 - side * 0.22, -0.92, 0.3);
+    ab(new THREE.BoxGeometry(0.36, 0.08, 0.1), glowMat, side * 0.13, -0.82, 0.34);
+    meshes.push(forearm);
+    meshes.push(palm);
+    var muzzleObj = null;
+    if (opts.barrelR) {
+      var bLen = opts.barrelLen || 0.75;
+      var barrelM = ab(new THREE.BoxGeometry(opts.barrelR * 2.1, opts.barrelR * 2.1, bLen), opts.cannonMat || darkMat, side * 0.13, -0.8, 0.18 + bLen / 2);
+      meshes.push(barrelM);
+      ab(new THREE.BoxGeometry(opts.barrelR * 1.9, opts.barrelR * 1.9, 0.12), glowMat, side * 0.13, -0.8, 0.18 + bLen + 0.04);
+      muzzleObj = new THREE.Object3D();
+      muzzleObj.position.set(side * 0.13, -0.8, 0.24 + bLen);
+      grp.add(muzzleObj);
+    }
+    var tip = new THREE.Object3D();
+    tip.position.set(side * 0.13, -1.0, 0.6);
+    grp.add(tip);
+    return { group: grp, tip: tip, muzzle: muzzleObj || tip, meshes: meshes };
+  }
+
+  // Player chassis (third-person camera + death tumble). Mirrors the bot
+  // silhouette; hidden in first person unless the unit is down.
+  var playerBodyGroup = new THREE.Group();
+  var playerBodyParts = [];
+  function addPlayerBodyPart(geom, mat, x, y, z) {
+    var m = new THREE.Mesh(geom, mat);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    playerBodyGroup.add(m);
+    playerBodyParts.push({
+      mesh: m, restPos: new THREE.Vector3(x, y, z),
+      vel: new THREE.Vector3(), angVel: new THREE.Vector3()
+    });
+    return m;
+  }
+  var playerArmorMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, metalness: 0.45, roughness: 0.4 });
+  var playerDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.4, roughness: 0.55 });
+  var playerGlowMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x0284c7, emissiveIntensity: 0.9, roughness: 0.3 });
+  addPlayerBodyPart(new THREE.BoxGeometry(1.1, 0.75, 1.5), playerArmorMat, 0, 0.1, 0);
+  var playerHead = addPlayerBodyPart(new THREE.BoxGeometry(0.62, 0.5, 0.62), playerDarkMat, 0, 0.78, 0.1);
+  var playerVisor = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.06), playerGlowMat);
+  playerVisor.position.set(0, 0.05, 0.34);
+  playerHead.add(playerVisor);
+  var playerArmL = buildRobotArm(-1, playerArmorMat, playerDarkMat, playerGlowMat, {});
+  playerArmL.group.position.set(-0.62, 0.38, 0);
+  playerBodyGroup.add(playerArmL.group);
+  playerBodyParts.push({ mesh: playerArmL.group, restPos: playerArmL.group.position.clone(), vel: new THREE.Vector3(), angVel: new THREE.Vector3() });
+  var playerArmR = buildRobotArm(1, playerArmorMat, playerDarkMat, playerGlowMat, { barrelR: 0.11, barrelLen: 0.85, cannonMat: playerDarkMat });
+  playerArmR.group.position.set(0.62, 0.38, 0);
+  playerBodyGroup.add(playerArmR.group);
+  playerBodyParts.push({ mesh: playerArmR.group, restPos: playerArmR.group.position.clone(), vel: new THREE.Vector3(), angVel: new THREE.Vector3() });
+  var playerHandLTip = playerArmL.tip;
+  var playerHandRTip = playerArmR.tip;
+  var playerArmRMuzzle = playerArmR.muzzle;
+  addPlayerBodyPart(new THREE.BoxGeometry(0.34, 0.5, 1.3), playerDarkMat, -0.62, -0.55, 0);
+  addPlayerBodyPart(new THREE.BoxGeometry(0.34, 0.5, 1.3), playerDarkMat, 0.62, -0.55, 0);
+  playerBodyGroup.visible = false;
+  scene.add(playerBodyGroup);
+
+  function resetPlayerBodyParts() {
+    for (var pbp = 0; pbp < playerBodyParts.length; pbp++) {
+      var ppp = playerBodyParts[pbp];
+      ppp.mesh.position.copy(ppp.restPos);
+      ppp.mesh.rotation.set(0, 0, 0);
+      ppp.vel.set(0, 0, 0);
+      ppp.angVel.set(0, 0, 0);
+    }
+  }
+  function triggerPlayerBodyDeath() {
+    for (var pdb = 0; pdb < playerBodyParts.length; pdb++) {
+      var pdp = playerBodyParts[pdb];
+      var outX = pdp.restPos.x * 2.2 + (Math.random() - 0.5) * 3;
+      var outZ = pdp.restPos.z * 2.2 + (Math.random() - 0.5) * 3;
+      pdp.vel.set(outX, 4.5 + Math.random() * 4.5, outZ);
+      pdp.angVel.set((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14);
+    }
+  }
+  function updatePlayerBodyDeathPhysics(dt) {
+    for (var pub = 0; pub < playerBodyParts.length; pub++) {
+      var pup = playerBodyParts[pub];
+      pup.vel.y -= 24 * dt;
+      pup.mesh.position.addScaledVector(pup.vel, dt);
+      pup.mesh.rotation.x += pup.angVel.x * dt;
+      pup.mesh.rotation.y += pup.angVel.y * dt;
+      pup.mesh.rotation.z += pup.angVel.z * dt;
+      if (pup.mesh.position.y < -0.8) {
+        pup.mesh.position.y = -0.8;
+        pup.vel.y = Math.abs(pup.vel.y) > 1.2 ? -pup.vel.y * 0.35 : 0;
+        pup.vel.x *= 0.6;
+        pup.vel.z *= 0.6;
+        pup.angVel.multiplyScalar(0.55);
+      }
+    }
+  }
 
   // Player state (a robot unit: hull + grapple charge)
   var playerPos = new THREE.Vector3(0, PLAYER_HALF_H + 0.05, spawnZ);
@@ -1388,6 +1642,31 @@
   var matchKills = 0;
   var matchDeaths = 0;
   var matchStartSimNow = 0;
+  // Death sequence: arena downs redeploy after 3s; gauntlet floor deaths after 1.6s
+  var playerDead = false;
+  var deathTimer = 0;
+  var deathAnimT = 0;
+  var deathCause = '';
+  var pendingRunRespawn = false;
+  var ARENA_DEATH_COOLDOWN = 3.0;
+  var RUN_DEATH_COOLDOWN = 1.6;
+  function showDeathScreen(title, sub) {
+    if (deathTitleEl) setText(deathTitleEl, title);
+    if (deathSubEl) setText(deathSubEl, sub);
+    if (deathScreenEl && deathScreenEl.classList) deathScreenEl.classList.add('show');
+  }
+  function hideDeathScreen() {
+    if (deathScreenEl && deathScreenEl.classList) deathScreenEl.classList.remove('show');
+  }
+  function runRespawnPoint() {
+    var course = currentCourse();
+    if (currentCP > 0 && course.rings[currentCP - 1] && course.rings[currentCP - 1].respawn) {
+      var rp = course.rings[currentCP - 1].respawn;
+      return new THREE.Vector3(rp[0], rp[1] + PLAYER_HALF_H + 0.05, rp[2]);
+    }
+    if (course.spawnFeet) return new THREE.Vector3(course.spawnFeet[0], course.spawnFeet[1] + PLAYER_HALF_H + 0.05, course.spawnFeet[2]);
+    return course.spawn.clone();
+  }
   var SCRAP_TARGET = 100;
   var SCRAP_KILL = 10;
   var SCRAP_DOWN = 15;
@@ -1486,7 +1765,7 @@
   var CP_RADIUS = 4.2;
   var CP_FINISH_RADIUS = 5.0;
   var currentCourseIdx = 0;
-  var STAGE_ORDER = [4, 5];
+  var STAGE_ORDER = [4, 5, 3, 0, 1, 2];
   var stagesData = { cleared: [] };
   try {
     var rawStages = window.localStorage ? window.localStorage.getItem('scraplineStages.v1') : null;
@@ -1531,7 +1810,7 @@
     var sepPos = nm.indexOf(' ·');
     return sepPos > 0 ? nm.substring(0, sepPos) : nm;
   }
-  var GAUNTLET_V3_KEY = 'scraplineGauntletV3.v1';
+  var GAUNTLET_V3_KEY = 'scraplineGauntletV4.v1';
   var v3Data = { courses: [{ best: null, grade: null, cores: 0, sentry: false, splits: [] }, { best: null, grade: null, cores: 0, sentry: false, splits: [] }, { best: null, grade: null, cores: 0, sentry: false, splits: [] }] };
   try {
     var rawV3 = window.localStorage ? window.localStorage.getItem(GAUNTLET_V3_KEY) : null;
@@ -1597,6 +1876,13 @@
   var bhopHintRunShown = false;
   var lastRTapAt = 0;
   var settingsFov = 78;
+  var thirdPerson = false;
+  function setThirdPerson(v, announce) {
+    thirdPerson = !!v;
+    if (thirdPersonToggleEl) thirdPersonToggleEl.checked = thirdPerson;
+    persistSettings();
+    if (announce) showToast(thirdPerson ? 'THIRD-PERSON CAMERA ON (V)' : 'FIRST-PERSON CAMERA ON (V)');
+  }
   var spaceHeld = false;
   var isSliding = false;
   var slideHintShown = false;
@@ -1643,6 +1929,7 @@
   }
 
   function attacksAllowed() {
+    if (playerDead || bossCutsceneT > 0) return false;
     if (tutorialBlockAttacks) return false;
     return playerHasActed || (simNow - spawnAtSim) >= 6;
   }
@@ -1658,10 +1945,10 @@
 
   function lockedWeaponHint(wt) {
     var msgs = {
-      pulse: 'Pulse locked — grab the yellow cube ahead (low crate)',
-      shotgun: 'Shotgun locked — grab the orange cube (west platform)',
-      railgun: 'Railgun locked — grab the cyan cube (center platform)',
-      rpg: 'RPG locked — grab the red cube (east platform)'
+      pulse: 'Pulse locked — grab the yellow pulse icon ahead (low crate)',
+      shotgun: 'Shotgun locked — grab the orange shotgun icon (west platform)',
+      railgun: 'Railgun locked — grab the cyan railgun icon (center platform)',
+      rpg: 'RPG locked — grab the red RPG icon (east platform)'
     };
     return msgs[wt] || (WEAPONS[wt] ? WEAPONS[wt].name + ' locked' : 'Weapon locked');
   }
@@ -2107,7 +2394,65 @@
     }
   }
 
+  function respawnPlayer() {
+    playerDead = false;
+    deathTimer = 0;
+    deathAnimT = 0;
+    hideDeathScreen();
+    playerHealth = 100;
+    playerBattery = 100;
+    vignetteAmt = 0;
+    damageDirTimer = 0;
+    if (damageDirectionEl) {
+      damageDirectionEl.style.opacity = '0.00';
+      lastDamageDirOpacity = '0.00';
+    }
+    if (gameMode === 'run' && pendingRunRespawn) {
+      playerPos.copy(runRespawnPoint());
+      var courseNow = currentCourse();
+      var nextRing = courseNow.rings[currentCP];
+      if (nextRing) {
+        var rdx = nextRing.pos.x - playerPos.x;
+        var rdz = nextRing.pos.z - playerPos.z;
+        var rdy = nextRing.pos.y - playerPos.y;
+        var rlen = Math.sqrt(rdx * rdx + rdz * rdz) || 1;
+        yaw = Math.atan2(-rdx, -rdz);
+        pitch = Math.max(-0.4, Math.min(0.9, Math.atan2(rdy, rlen)));
+        velocity.set(rdx / rlen * 6, 3.5, rdz / rlen * 6);
+      } else {
+        velocity.set(0, 0, 0);
+      }
+    } else {
+      playerPos.set(0, PLAYER_HALF_H + 0.05, spawnZ);
+      yaw = 0;
+      pitch = 0;
+      velocity.set(0, 0, 0);
+    }
+    pendingRunRespawn = false;
+    camera.rotation.z = 0;
+    resetPlayerBodyParts();
+    spawnAtSim = simNow;
+    shotsSinceRespawn = 0;
+    burstSuppressUntil = simNow + 1.5;
+    playerHasActed = false;
+    if (gameMode === 'arena') showToast('REDEPLOYED — hull restored, move off spawn');
+    updateHUD();
+    updateMatchHUD();
+  }
+
+  function updateDeath(dt) {
+    if (!playerDead) return;
+    deathAnimT += dt;
+    deathTimer -= dt;
+    updatePlayerBodyDeathPhysics(dt);
+    var cool = (gameMode === 'run' && pendingRunRespawn) ? RUN_DEATH_COOLDOWN : ARENA_DEATH_COOLDOWN;
+    if (deathSubEl) setText(deathSubEl, 'REDEPLOYING IN ' + Math.max(0, Math.ceil(deathTimer)));
+    if (deathFillEl) deathFillEl.style.width = Math.max(0, Math.min(100, deathTimer / cool * 100)) + '%';
+    if (deathTimer <= 0) respawnPlayer();
+  }
+
   function damagePlayer(dmg, sourceLabel, sourcePos) {
+    if (playerDead) return;
     addTrauma(0.3);
     playDamageSfx(dmg);
     // Compute attacker bearing BEFORE any death respawn resets playerPos/yaw
@@ -2140,36 +2485,26 @@
     lastHitSource = (sourceLabel || 'UNIT').toUpperCase();
     lastHitDirLabel = (lastHitSource === 'OWN RPG' && !damageDirHasWorld) ? 'SELF' : bearingToDirLabel(damageDirDeg);
     lastHitAtSim = simNow;
-    lastHitBadgeTimer = 2.2;
-    if (lastHitBadgeEl) {
-      setText(lastHitBadgeEl, 'HIT BY ' + lastHitSource + ' · ' + lastHitDirLabel);
-      lastHitBadgeEl.style.opacity = '0.95';
-      lastHitBadgeOpacity = '0.95';
-    }
-
     playerHealth -= dmg;
     lastDamageAt = simNow;
     vignetteAmt = Math.min(0.85, vignetteAmt + Math.min(0.45, dmg * 0.02 + 0.12));
     if (playerHealth <= 0) {
       var killerBot = findBotBySourceLabel(sourceLabel);
       if (killerBot) killerBot.scrappedYou = (killerBot.scrappedYou || 0) + 1;
-      playerHealth = 100;
-      playerBattery = 100;
-      vignetteAmt = 0;
-      damageDirTimer = 0;
-      if (damageDirectionEl) {
-        damageDirectionEl.style.opacity = '0.00';
-        lastDamageDirOpacity = '0.00';
-      }
-      playerPos.set(0, PLAYER_HALF_H + 0.05, 16);
-      velocity.set(0, 0, 0);
-      yaw = 0;
-      pitch = 0;
+      playerHealth = 0;
+      deathCause = (sourceLabel || 'UNIT').toUpperCase();
+      playerDead = true;
+      pendingRunRespawn = false;
+      deathTimer = ARENA_DEATH_COOLDOWN;
+      deathAnimT = 0;
       releaseAllHooks();
-      spawnAtSim = simNow;
-      shotsSinceRespawn = 0;
-      burstSuppressUntil = simNow + 1.5;
-      playerHasActed = false;
+      velocity.set(0, 0, 0);
+      clearKeys();
+      addTrauma(0.6);
+      vignetteAmt = 0.85;
+      spawnExplosion(playerPos, 0xff6644, 2.0);
+      spawnExplosion(playerPos, 0xffcc66, 1.2);
+      triggerPlayerBodyDeath();
       matchDeaths += 1;
       if (gameMode === 'arena' && !tutorialActive) unitsScrap += matchProfile.down;
       for (var rbi2 = 0; rbi2 < bots.length; rbi2++) {
@@ -2181,8 +2516,8 @@
           bots[rbi].sniperCooldown = Math.max(bots[rbi].sniperCooldown, 2.5);
         }
       }
-      showToast('DOWNED BY ' + (sourceLabel || 'UNIT').toUpperCase() + ' — hull restored · move off spawn!', { death: true });
-      setStatus('Unit rebooted - hull restored!');
+      showDeathScreen('UNIT DOWNED', 'DOWNED BY ' + deathCause + ' — REDEPLOYING IN ' + Math.ceil(deathTimer));
+      showToast('DOWNED BY ' + deathCause + ' — REDEPLOY IN ' + Math.ceil(deathTimer) + 's', { death: true });
       updateMatchHUD();
       checkScrapWin();
     }
@@ -2195,7 +2530,7 @@
       name: 'Pistol',
       maxAmmo: 12,
       cooldown: 0.22,
-      reloadTime: 1.0,
+      reloadTime: 2.2,
       damage: 30,
       knockback: 8,
       color: 0xfacc15,
@@ -2268,6 +2603,17 @@
   var reloadTimer = 0;
   var pistolReloadLeft = 0;
 
+  for (var vmwi = 0; vmwi < WEAPON_ORDER.length; vmwi++) {
+    var vwt = WEAPON_ORDER[vmwi];
+    var vwm = buildWeaponModel(vwt, WEAPONS[vwt].color);
+    vwm.scale.setScalar(0.3);
+    vwm.rotation.y = Math.PI;
+    vwm.position.set(0, 0, -0.04);
+    vwm.visible = false;
+    viewModelGroup.add(vwm);
+    vmWeaponModels[vwt] = vwm;
+  }
+
   function equipWeapon(type) {
     var w = WEAPONS[type] || WEAPONS.pistol;
     if (!WEAPONS[type]) type = 'pistol';
@@ -2281,8 +2627,9 @@
     weaponAmmo = (ammoStore[type] !== undefined ? ammoStore[type] : w.maxAmmo);
     if (type === 'pistol') reloadTimer = pistolReloadLeft;
     fireCooldown = 0;
-    vmBarrel.material.color.setHex(w.vmColor);
-    vmBarrel.material.emissive.setHex(w.color);
+    for (var vwk in vmWeaponModels) {
+      if (Object.prototype.hasOwnProperty.call(vmWeaponModels, vwk)) vmWeaponModels[vwk].visible = (vwk === type);
+    }
     updateHUD();
   }
 
@@ -2305,17 +2652,95 @@
     { type: 'arc', x: 0, y: 5.1, z: -13, color: 0x67e8f9 }
   ];
 
+  // Weapon silhouette builder: a miniature of each gun pointing +Z. Shared by
+  // the floor pickup icons and the first-person viewmodel (scaled/rotated there).
+  function buildWeaponModel(type, colorHex) {
+    var grp = new THREE.Group();
+    var bodyMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.55, roughness: 0.35 });
+    var glowMat = new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 0.85, roughness: 0.3 });
+    function pBox(w, h, d, x, y, z, mat, rotX) {
+      var bm = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat || bodyMat);
+      bm.position.set(x, y, z);
+      if (rotX) bm.rotation.x = rotX;
+      bm.castShadow = true;
+      grp.add(bm);
+      return bm;
+    }
+    function pTube(r, len, x, y, z, mat) {
+      var tm = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 12), mat || bodyMat);
+      tm.rotation.x = Math.PI / 2;
+      tm.position.set(x, y, z);
+      tm.castShadow = true;
+      grp.add(tm);
+      return tm;
+    }
+    if (type === 'shotgun') {
+      pBox(0.42, 0.4, 1.3, 0, 0, 0);
+      pTube(0.14, 0.8, 0, 0.08, 0.85);
+      pBox(0.3, 0.22, 0.45, 0, -0.28, 0.55, glowMat);
+      pBox(0.36, 0.34, 0.4, 0, -0.02, -0.8);
+    } else if (type === 'railgun') {
+      pBox(0.3, 0.32, 1.4, 0, 0, 0);
+      pBox(0.08, 0.08, 1.25, -0.17, 0, 0.45, glowMat);
+      pBox(0.08, 0.08, 1.25, 0.17, 0, 0.45, glowMat);
+      pBox(0.34, 0.34, 0.16, 0, 0, 1.05, glowMat);
+      pBox(0.07, 0.4, 0.3, 0, -0.3, -0.2, null, 0.3);
+    } else if (type === 'rpg') {
+      pTube(0.23, 1.55, 0, 0, 0, glowMat);
+      var rpgCone = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.25, 0.55, 12), bodyMat);
+      rpgCone.rotation.x = -Math.PI / 2;
+      rpgCone.position.set(0, 0, 1.0);
+      rpgCone.castShadow = true;
+      grp.add(rpgCone);
+      pBox(0.12, 0.45, 0.16, 0, -0.35, 0.25, null, 0.25);
+      pBox(0.12, 0.4, 0.16, 0, -0.32, -0.4, null, -0.2);
+      pBox(0.08, 0.3, 0.08, 0, 0.35, -0.1);
+    } else if (type === 'arc') {
+      pBox(0.38, 0.42, 0.95, 0, 0, -0.1);
+      var prongL = pBox(0.08, 0.08, 0.75, -0.2, 0, 0.7, glowMat);
+      prongL.rotation.y = 0.13;
+      var prongR = pBox(0.08, 0.08, 0.75, 0.2, 0, 0.7, glowMat);
+      prongR.rotation.y = -0.13;
+      var arcOrb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), glowMat);
+      arcOrb.position.set(0, 0, 0.75);
+      grp.add(arcOrb);
+      pBox(0.44, 0.12, 0.2, 0, 0, 0.1, glowMat);
+    } else if (type === 'pulse') {
+      pBox(0.38, 0.36, 1.2, 0, 0, 0);
+      pBox(0.46, 0.44, 0.14, 0, 0, -0.25, glowMat);
+      pBox(0.46, 0.44, 0.14, 0, 0, 0.12, glowMat);
+      pBox(0.46, 0.44, 0.14, 0, 0, 0.49, glowMat);
+      pTube(0.07, 0.5, 0, 0, 0.8);
+      pBox(0.24, 0.5, 0.28, 0, -0.35, -0.3, null, 0.35);
+    } else {
+      pBox(0.34, 0.3, 0.9, 0, 0, 0);
+      pBox(0.16, 0.16, 0.5, 0, 0.02, 0.6, glowMat);
+      pBox(0.26, 0.55, 0.3, 0, -0.35, -0.25, null, 0.35);
+    }
+    return grp;
+  }
+
+  // Floor weapon icons: the gun silhouette on a holo ring with a light beacon,
+  // so pickups read as actual weapons from across the pit.
+  function buildPickupIcon(type, colorHex) {
+    var grp = buildWeaponModel(type, colorHex);
+    var glowMat = new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 0.85, roughness: 0.3 });
+    var ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.05, 8, 28), glowMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = -0.62;
+    grp.add(ring);
+    var beacon = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.07, 0.07, 3.2, 8),
+      new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    beacon.position.y = 1.5;
+    grp.add(beacon);
+    return grp;
+  }
+
   for (var pki = 0; pki < PICKUP_DEFS.length; pki++) {
     var pd = PICKUP_DEFS[pki];
-    var pMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.9, 0.9, 0.9),
-      new THREE.MeshStandardMaterial({
-        color: pd.color,
-        emissive: pd.color,
-        emissiveIntensity: 0.55,
-        roughness: 0.3
-      })
-    );
+    var pMesh = buildPickupIcon(pd.type, pd.color);
     pMesh.position.set(pd.x, pd.y, pd.z);
     scene.add(pMesh);
     pickups.push({
@@ -2492,6 +2917,11 @@
     { name: 'Assault', hp: 120, speedMul: 1.0, range: 12, css: '#facc15', color: 0xfacc15, weapon: 'pulse', boltSpeed: 23, boltDamage: 4, burst: 3, burstInterval: 0.15, burstPause: 1.7, spread: 0.05, lead: 0.60, strafe: 4.6, scale: 1.05, grappleMin: 5, grappleMax: 9 }
   ];
 
+  // Boss unit: drops in every 30-60s in Arena Combat. ~3.6x Juggernaut hull,
+  // heavier shotgun bursts. Downing it pays +40 scrap.
+  var BOSS_CLASS = { name: 'Boss', hp: 420, speedMul: 0.58, range: 16, css: '#ff3355', color: 0xff3355, weapon: 'shotgun', boltSpeed: 26, boltDamage: 6, pellets: 4, burst: 3, burstInterval: 0.12, burstPause: 1.9, spread: 0.09, lead: 0.70, strafe: 2.2, scale: 1.85, grappleMin: 8, grappleMax: 14 };
+  var BOSS_SCRAP = 40;
+
   var difficultyPref = 'normal';
   try {
     var rawDiffPref = window.localStorage ? window.localStorage.getItem('scraplineDifficulty.v1') : null;
@@ -2549,10 +2979,10 @@
   hullFgGeom.translate(0.5, 0, 0);
   var hullBgMat = new THREE.MeshBasicMaterial({ color: 0x111827, depthTest: false, transparent: true, opacity: 0.75 });
 
-  function createBot(spawnIdx) {
-    var cls = computeBotStats(BOT_CLASSES[spawnIdx % BOT_CLASSES.length], difficultyPref);
+  function createBot(spawnIdx, clsOverride, spawnOverride) {
+    var cls = computeBotStats(clsOverride || BOT_CLASSES[spawnIdx % BOT_CLASSES.length], difficultyPref);
     var group = new THREE.Group();
-    var spawnPos = BOT_SPAWNS[spawnIdx % BOT_SPAWNS.length];
+    var spawnPos = spawnOverride || BOT_SPAWNS[spawnIdx % BOT_SPAWNS.length];
     group.position.copy(spawnPos);
     group.scale.setScalar(cls.scale);
 
@@ -2598,30 +3028,18 @@
       head.add(finMesh);
     }
 
-    // Part 2: left shoulder pod
-    var podL = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.4, 0.5), armorMat);
-    podL.position.set(-0.62, 0.42, 0);
-    var podLightL = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.1, 0.52), accentMat);
-    podLightL.position.set(0, 0.22, 0);
-    podL.add(podLightL);
-    if (cls.name === 'Juggernaut') {
-      var podR = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.4, 0.5), armorMat);
-      podR.position.set(1.24, 0, 0);
-      podR.castShadow = true;
-      podL.add(podR);
-    }
-
-    // Part 3: right cannon arm, barrel matched to class weapon color, pointing +Z (forward)
-    var cannonArm = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.34, 0.55), darkMat);
-    cannonArm.position.set(0.62, 0.18, 0.08);
-    var isJuggernautCls = (cls.name === 'Juggernaut');
-    var barrel = new THREE.Mesh(new THREE.CylinderGeometry(isJuggernautCls ? 0.15 : 0.09, isJuggernautCls ? 0.18 : 0.11, isJuggernautCls ? 0.44 : 0.62, 10), cannonMat);
-    barrel.rotation.x = Math.PI / 2;
-    barrel.position.set(0, 0.02, isJuggernautCls ? 0.38 : 0.5);
-    cannonArm.add(barrel);
-    var muzzleGlow = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), accentMat);
-    muzzleGlow.position.set(0, 0.02, 0.82);
-    cannonArm.add(muzzleGlow);
+    // Parts 2/3: identical mirrored robot arms (shared builder with the player
+    // chassis); the right arm carries the class barrel under its forearm.
+    var isHeavyCls = (cls.name === 'Juggernaut' || cls.name === 'Boss');
+    var armL = buildRobotArm(-1, armorMat, darkMat, accentMat, { heavy: isHeavyCls });
+    armL.group.position.set(-0.56, 0.42, 0);
+    var armR = buildRobotArm(1, armorMat, darkMat, accentMat, {
+      heavy: isHeavyCls,
+      barrelR: isHeavyCls ? 0.14 : 0.085,
+      barrelLen: isHeavyCls ? 0.6 : 0.8,
+      cannonMat: cannonMat
+    });
+    armR.group.position.set(0.56, 0.42, 0);
 
     // Parts 4/5: hover tread bases (instead of legs)
     var treadL = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.34, 0.95), darkMat);
@@ -2636,11 +3054,22 @@
     treadGlowR.position.set(0, -0.2, 0);
     treadR.add(treadGlowR);
 
+    if (cls.name === 'Boss') {
+      var bossHornL = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.55, 0.09), accentMat);
+      bossHornL.position.set(-0.34, 0.42, 0);
+      bossHornL.rotation.z = 0.5;
+      head.add(bossHornL);
+      var bossHornR = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.55, 0.09), accentMat);
+      bossHornR.position.set(0.34, 0.42, 0);
+      bossHornR.rotation.z = -0.5;
+      head.add(bossHornR);
+    }
+
     var parts = [
       { mesh: chassis, restPos: chassis.position.clone(), vel: new THREE.Vector3(), ang: new THREE.Vector3() },
       { mesh: head, restPos: head.position.clone(), vel: new THREE.Vector3(), ang: new THREE.Vector3() },
-      { mesh: podL, restPos: podL.position.clone(), vel: new THREE.Vector3(), ang: new THREE.Vector3() },
-      { mesh: cannonArm, restPos: cannonArm.position.clone(), vel: new THREE.Vector3(), ang: new THREE.Vector3() },
+      { mesh: armL.group, restPos: armL.group.position.clone(), vel: new THREE.Vector3(), ang: new THREE.Vector3(), grappleMeshes: armL.meshes },
+      { mesh: armR.group, restPos: armR.group.position.clone(), vel: new THREE.Vector3(), ang: new THREE.Vector3(), grappleMeshes: armR.meshes },
       { mesh: treadL, restPos: treadL.position.clone(), vel: new THREE.Vector3(), ang: new THREE.Vector3() },
       { mesh: treadR, restPos: treadR.position.clone(), vel: new THREE.Vector3(), ang: new THREE.Vector3() }
     ];
@@ -2675,6 +3104,9 @@
 
     var bot = {
       id: spawnIdx,
+      isBoss: !!clsOverride,
+      bossSpawn: spawnOverride ? spawnOverride.clone() : null,
+      pendingBossRemoval: false,
       cls: cls,
       className: cls.name,
       classColor: cls.color,
@@ -2683,6 +3115,8 @@
       classScale: cls.scale,
       group: group,
       parts: parts,
+      armLTip: armL.tip,
+      armRTip: armR.tip,
       armorMat: armorMat,
       pos: spawnPos.clone(),
       vel: new THREE.Vector3(),
@@ -2726,12 +3160,20 @@
     for (var i = 0; i < parts.length; i++) {
       parts[i].mesh.userData.botRef = bot;
       parts[i].mesh.castShadow = true;
-      botPartMeshes.push(parts[i].mesh);
-      registerLambertMesh(parts[i].mesh, false);
       parts[i].mesh.receiveShadow = true;
       group.add(parts[i].mesh);
-      grappleTargets.push(parts[i].mesh);
-      botGrappleMeshes.push(parts[i].mesh);
+      // Arm parts are Groups (not raycastable): register their surface meshes
+      var partSurfaces = parts[i].grappleMeshes || [parts[i].mesh];
+      for (var psi = 0; psi < partSurfaces.length; psi++) {
+        var psm = partSurfaces[psi];
+        psm.userData.botRef = bot;
+        psm.castShadow = true;
+        psm.receiveShadow = true;
+        botPartMeshes.push(psm);
+        registerLambertMesh(psm, false);
+        grappleTargets.push(psm);
+        botGrappleMeshes.push(psm);
+      }
     }
 
     scene.add(group);
@@ -2740,6 +3182,152 @@
 
   for (var bi = 0; bi < 3; bi++) {
     bots.push(createBot(bi));
+  }
+
+  // Boss lifecycle: one boss at a time in Arena Combat, every 30-60s.
+  var bossBot = null;
+  var bossNextAt = 30 + Math.random() * 30;
+  function scheduleBoss() {
+    bossNextAt = simNow + 30 + Math.random() * 30;
+  }
+  function bossPointClear(x, z) {
+    for (var bpc = 0; bpc < colliders.length; bpc++) {
+      var bc = colliders[bpc];
+      if (x > bc.minX - 2.2 && x < bc.maxX + 2.2 && z > bc.minZ - 2.2 && z < bc.maxZ + 2.2) return false;
+    }
+    return true;
+  }
+  function spawnBoss() {
+    if (bossBot || gameMode !== 'arena') return;
+    // Open-ground drop points (never inside/behind pillars): two clear rings,
+    // pick the clear candidate farthest from the player.
+    var radii = [ARENA_HALF - 6, ARENA_HALF - 11];
+    var best = null;
+    var bestD = -1;
+    for (var rdi = 0; rdi < radii.length; rdi++) {
+      for (var adi = 0; adi < 8; adi++) {
+        var ang = adi * Math.PI / 4;
+        var cx = Math.sin(ang) * radii[rdi];
+        var cz = Math.cos(ang) * radii[rdi];
+        if (!bossPointClear(cx, cz)) continue;
+        var candV = new THREE.Vector3(cx, 1.5, cz);
+        var cd = candV.distanceTo(playerPos);
+        if (cd > bestD) { bestD = cd; best = candV; }
+      }
+    }
+    if (!best) best = new THREE.Vector3(0, 1.5, -(ARENA_HALF - 6));
+    bossBot = createBot(3, BOSS_CLASS, best);
+    bots.push(bossBot);
+    // Boss meshes must join the hitscan target snapshot or shots pass through it
+    refreshWeaponTargets();
+    // Entrance cutscene: the boss drops from the sky while the camera orbits it
+    bossBot.cutToY = best.y;
+    bossBot.cutFromY = best.y + 17;
+    bossBot.pos.y = bossBot.cutFromY;
+    bossBot.vel.set(0, 0, 0);
+    bossBot.group.position.copy(bossBot.pos);
+    bossCutsceneT = BOSS_CUTSCENE_LEN;
+    setBossCutsceneVisuals(true);
+    spawnExplosion(best, 0xff3355, 2.5);
+    addKillfeed('BOSS INCOMING');
+  }
+  var BOSS_CUTSCENE_LEN = 3.4;
+  var bossCutsceneT = 0;
+  var bossShockT = 0;
+  var bossShockMesh = new THREE.Mesh(
+    new THREE.TorusGeometry(1, 0.09, 8, 44),
+    new THREE.MeshBasicMaterial({ color: 0xff3355, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  bossShockMesh.rotation.x = Math.PI / 2;
+  bossShockMesh.visible = false;
+  scene.add(bossShockMesh);
+  function setBossCutsceneVisuals(on) {
+    try {
+      if (document.body && document.body.classList) document.body.classList.toggle('boss-cutscene', on);
+    } catch (eBossCut) { /* cosmetic */ }
+    if (bossBannerEl && bossBannerEl.classList) bossBannerEl.classList.toggle('show', on);
+  }
+  function finishBossCutscene() {
+    bossCutsceneT = 0;
+    setBossCutsceneVisuals(false);
+    camera.fov = settingsFov;
+    camera.updateProjectionMatrix();
+    if (bossBot) {
+      bossBot.pos.y = bossBot.cutToY;
+      bossBot.vel.set(0, 0, 0);
+      bossBot.group.position.copy(bossBot.pos);
+      spawnExplosion(bossBot.pos, 0xff3355, 3);
+      spawnExplosion(bossBot.pos, 0xffaa33, 2);
+      bossShockMesh.position.set(bossBot.pos.x, bossBot.pos.y - bossBot.classScale + 0.35, bossBot.pos.z);
+      bossShockT = 0.7;
+      bossShockMesh.visible = true;
+    }
+    addTrauma(0.7);
+    showToast('BOSS UNIT — DOWN IT FOR +40 SCRAP');
+  }
+  function updateBossCutscene(dt) {
+    if (bossShockT > 0) {
+      bossShockT -= dt;
+      var shockP = 1 - Math.max(0, bossShockT) / 0.7;
+      bossShockMesh.scale.setScalar(1 + shockP * 16);
+      bossShockMesh.material.opacity = 0.85 * (1 - shockP);
+      bossShockMesh.visible = bossShockT > 0;
+    }
+    if (bossCutsceneT <= 0) return;
+    bossCutsceneT -= dt;
+    if (bossBot) {
+      var p = 1 - Math.max(0, bossCutsceneT) / BOSS_CUTSCENE_LEN;
+      bossBot.pos.y = bossBot.cutFromY + (bossBot.cutToY - bossBot.cutFromY) * (p * p);
+      bossBot.vel.set(0, 0, 0);
+      bossBot.group.position.copy(bossBot.pos);
+      if (Math.random() < 0.55) {
+        tmpVecD.copy(bossBot.pos);
+        tmpVecD.y -= 1.7 * bossBot.classScale;
+        spawnExplosion(tmpVecD, 0xff7733, 0.8);
+      }
+    }
+    if (bossCutsceneT <= 0) finishBossCutscene();
+  }
+  function removeBossBot() {
+    if (!bossBot) return;
+    var b = bossBot;
+    bossBot = null;
+    if (bossCutsceneT > 0) {
+      bossCutsceneT = 0;
+      setBossCutsceneVisuals(false);
+    }
+    for (var rbi4 = bots.length - 1; rbi4 >= 0; rbi4--) {
+      if (bots[rbi4] === b) bots.splice(rbi4, 1);
+    }
+    var partMeshes = [];
+    for (var pmi = 0; pmi < b.parts.length; pmi++) {
+      partMeshes.push(b.parts[pmi].mesh);
+      var pSurfaces = b.parts[pmi].grappleMeshes || [];
+      for (var pmj2 = 0; pmj2 < pSurfaces.length; pmj2++) partMeshes.push(pSurfaces[pmj2]);
+    }
+    function withoutBossMeshes(arr) {
+      var out = [];
+      for (var wmi = 0; wmi < arr.length; wmi++) {
+        var keep = true;
+        for (var pmj = 0; pmj < partMeshes.length; pmj++) {
+          if (arr[wmi] === partMeshes[pmj]) { keep = false; break; }
+        }
+        if (keep) out.push(arr[wmi]);
+      }
+      return out;
+    }
+    botPartMeshes = withoutBossMeshes(botPartMeshes);
+    grappleTargets = withoutBossMeshes(grappleTargets);
+    botGrappleMeshes = withoutBossMeshes(botGrappleMeshes);
+    for (var hki = 0; hki < hooks.length; hki++) {
+      if (hooks[hki].attachedBot === b) releaseHook(hki);
+    }
+    if (b.group) scene.remove(b.group);
+    if (b.ropeMesh) scene.remove(b.ropeMesh);
+    if (b.teleMesh) scene.remove(b.teleMesh);
+    if (b.hullHolder) scene.remove(b.hullHolder);
+    refreshWeaponTargets();
+    scheduleBoss();
   }
 
   // Reusable sniper target ring shown at the telegraph aim point during charge
@@ -3057,10 +3645,10 @@
   }
 
   function resetBot(bot) {
-    var sp = BOT_SPAWNS[bot.id % BOT_SPAWNS.length];
+    var sp = (bot.isBoss && bot.bossSpawn) ? bot.bossSpawn : BOT_SPAWNS[bot.id % BOT_SPAWNS.length];
     bot.pos.copy(sp);
     bot.vel.set(0, 0, 0);
-    bot.cls = computeBotStats(BOT_CLASSES[bot.id % BOT_CLASSES.length], difficultyPref);
+    bot.cls = computeBotStats(bot.isBoss ? BOSS_CLASS : BOT_CLASSES[bot.id % BOT_CLASSES.length], difficultyPref);
     bot.maxHp = bot.cls.hp;
     bot.hp = bot.maxHp;
     bot.alive = true;
@@ -3114,7 +3702,7 @@
     score += 1;
     matchKills += 1;
     bumpArenaBest();
-    var scrapGain = (bot.className === 'Juggernaut') ? 15 : SCRAP_KILL;
+    var scrapGain = bot.isBoss ? BOSS_SCRAP : ((bot.className === 'Juggernaut') ? 15 : SCRAP_KILL);
     if (lastKillAirStyle || (lastKillWeapon === 'railgun' && lastKillDist > 22)) {
       scrapGain += SCRAP_BONUS;
     }
@@ -3222,7 +3810,7 @@
     }
   }
 
-  function tryRequestPointerLock() {
+  function tryRequestPointerLock(isRetry) {
     var reqFn = canvas.requestPointerLock || canvas.webkitRequestPointerLock || null;
     if (!reqFn) {
       enterLockFallback('unavailable');
@@ -3234,18 +3822,46 @@
       var res = reqFn.call(canvas);
       if (res && typeof res.catch === 'function') {
         res.catch(function () {
-          if (!isPointerLocked) enterLockFallback('rejected');
+          if (isPointerLocked) return;
+          if (!isRetry && !document.hidden) {
+            // Chrome rejects relock for ~1.25s after an Esc/tab-exit; retry once
+            // after the cooldown instead of latching drag-look fallback forever.
+            lockRetryPending = true;
+            setTimeout(function () {
+              lockRetryPending = false;
+              if (!isPointerLocked && !document.hidden) tryRequestPointerLock(true);
+            }, 1400);
+          } else {
+            enterLockFallback('rejected');
+          }
         });
       }
     } catch (err) {
-      if (!isPointerLocked) enterLockFallback('threw');
+      if (!isPointerLocked && !lockRetryPending) enterLockFallback('threw');
     }
     // Watchdog: silently-failing requests (old Safari) fall back after ~600ms
     setTimeout(function () {
-      if (!isPointerLocked && lockRequestAt === issuedAt && performance.now() - lockRequestAt >= 550) {
+      if (!isPointerLocked && !lockRetryPending && lockRequestAt === issuedAt && performance.now() - lockRequestAt >= 550) {
         enterLockFallback('timeout');
       }
     }, 650);
+  }
+
+  // Focus regain recovery: drop stuck keys, and if we somehow ended up unlocked
+  // with the sim running (no lock, no fallback, no results card), force the pause
+  // overlay back so steering/pause state can never silently desync.
+  function recoverPointerState() {
+    clearKeys();
+    if (isPointerLocked || lockFallback || document.hidden) return;
+    if (overlayEl && overlayEl.classList.contains('hidden')) {
+      var resOpen = (runResultsEl && runResultsEl.classList && runResultsEl.classList.contains('show')) || (winResultsEl && winResultsEl.classList && winResultsEl.classList.contains('show'));
+      if (!resOpen) {
+        if (playBtn) playBtn.textContent = 'RESUME';
+        overlayEl.classList.remove('hidden');
+        paused = true;
+        releaseAllHooks();
+      }
+    }
   }
 
   document.addEventListener('pointerlockchange', function () {
@@ -3293,6 +3909,11 @@
   });
 
   document.addEventListener('pointerlockerror', function () {
+    // A stale error from a superseded request must not break a lock that is held
+    if (document.pointerLockElement === canvas) {
+      isPointerLocked = true;
+      return;
+    }
     isPointerLocked = false;
     // A failed request that was supposed to start play drops into drag-look fallback
     // instead of trapping the player on the menu (older Safari has no unprefixed API).
@@ -3312,6 +3933,16 @@
   }
 
   function resetGame() {
+    if (bossBot) removeBossBot();
+    bossCutsceneT = 0;
+    setBossCutsceneVisuals(false);
+    bossNextAt = simNow + 30 + Math.random() * 30;
+    playerDead = false;
+    deathTimer = 0;
+    deathAnimT = 0;
+    pendingRunRespawn = false;
+    hideDeathScreen();
+    resetPlayerBodyParts();
     hideScoreboard();
     clearDamageIndicators();
     lastHitSource = '';
@@ -3403,7 +4034,8 @@
         fovKick: fovKickReduce,
         hudScale: hudScaleRangeEl ? parseFloat(hudScaleRangeEl.value) : null,
         reducedMotion: reducedMotion,
-        shake: shakeEnabled
+        shake: shakeEnabled,
+        thirdPerson: thirdPerson
       }));
     } catch (eSetSave) { /* cosmetic */ }
   }
@@ -3439,6 +4071,10 @@
       if (shakeToggleEl) shakeToggleEl.checked = shakeEnabled;
     } else if (shakeToggleEl) {
       shakeEnabled = !!shakeToggleEl.checked;
+    }
+    if (typeof parsedSet.thirdPerson === 'boolean') {
+      thirdPerson = parsedSet.thirdPerson;
+      if (thirdPersonToggleEl) thirdPersonToggleEl.checked = thirdPerson;
     }
   }
 
@@ -3514,6 +4150,11 @@
       shakeEnabled = !!shakeToggleEl.checked;
       if (!shakeEnabled) shakeTrauma = 0;
       persistSettings();
+    });
+  }
+  if (thirdPersonToggleEl) {
+    thirdPersonToggleEl.addEventListener('change', function () {
+      setThirdPerson(!!thirdPersonToggleEl.checked, false);
     });
   }
   if (sensRangeEl) sensRangeEl.addEventListener('input', applySettingsFromDOM);
@@ -3667,6 +4308,8 @@
   var SEG_SAMPLES = [0.25, 0.5, 0.75, 1];
   var rocketNextTmp = new THREE.Vector3();
   var muzzleTmp = new THREE.Vector3();
+  var shotDirTmp = new THREE.Vector3();
+  var shotAimTmp = new THREE.Vector3();
   var lookDirTmp = new THREE.Vector3();
   var pelletDirTmp = new THREE.Vector3();
   var endPtTmp = new THREE.Vector3();
@@ -3707,6 +4350,7 @@
   }
 
   function shootHook(hookIndex, clientX, clientY, preHit) {
+    if (playerDead || bossCutsceneT > 0) return;
     if (gameMode !== 'run' && playerBattery < HOOK_COST) {
       setStatus('CHARGE LOW');
       return;
@@ -3731,7 +4375,6 @@
     var dist = playerPos.distanceTo(hit.point);
     var hookRangeNow = currentHookRange();
     if (dist > hookRangeNow) {
-      setStatus('Target too far (' + Math.round(dist) + 'm > ' + hookRangeNow + 'm)');
       return;
     }
 
@@ -3771,6 +4414,7 @@
 
   // Easy mode: grapple a world surface in range, otherwise fire. Legacy: always hook.
   function smartClick(hookIndex, useTouch) {
+    if (playerDead || bossCutsceneT > 0) return;
     if (isEasyControls()) {
       var ch = centreHit();
       lastCentreHit = ch;
@@ -3914,6 +4558,7 @@
   }
 
   function doJumpOrBoost() {
+    if (playerDead || bossCutsceneT > 0) return;
     if (hooks[0].active || hooks[1].active) {
       tutBoostFired = true;
       if (tutorialActive && tutorialStepIdx === 7) tutBoostCount += 1;
@@ -4030,12 +4675,18 @@
 
   // Weapon firing
   function getMuzzleWorldPos() {
+    // Third person: shots leave from the actual barrel tip of the right arm
+    if (thirdPerson && playerBodyGroup.visible && playerArmRMuzzle) {
+      playerArmRMuzzle.getWorldPosition(muzzleTmp);
+      return muzzleTmp;
+    }
     muzzleTmp.set(0.28, -0.2, -0.75);
     muzzleTmp.applyMatrix4(camera.matrixWorld);
     return muzzleTmp;
   }
 
   function fireWeapon() {
+    if (playerDead || bossCutsceneT > 0) return;
     markPlayerActed();
     if (gameMode === 'run') startRunTimer();
     if (fireCooldown > 0 || reloadTimer > 0) return;
@@ -4066,6 +4717,19 @@
     var muzzle = getMuzzleWorldPos();
     var lookDir = lookDirTmp;
     camera.getWorldDirection(lookDir);
+    // Shot origin/direction: in third person the camera sits behind the player,
+    // so fire from the barrel tip converged on the crosshair aim point.
+    var shotOrigin = muzzle;
+    var baseDir = lookDir;
+    if (thirdPerson && playerBodyGroup.visible) {
+      shotAimTmp.copy(camera.position).addScaledVector(lookDir, 90);
+      raycaster.set(camera.position, lookDir);
+      var aimHits = raycaster.intersectObjects((weaponTargets && weaponTargets.length) ? weaponTargets : grappleTargets, false);
+      if (aimHits.length) shotAimTmp.copy(aimHits[0].point);
+      baseDir = shotDirTmp.subVectors(shotAimTmp, muzzle);
+      if (baseDir.lengthSq() < 0.0001) baseDir = lookDir;
+      else baseDir.normalize();
+    }
     var muzzleFlashScale = 0.5;
     if (currentWeapon === 'shotgun') muzzleFlashScale = 1.1;
     else if (currentWeapon === 'railgun') muzzleFlashScale = 1.3;
@@ -4076,11 +4740,11 @@
     if (currentWeapon === 'rpg') {
       var rMesh = poolAcquire(rocketPool, rocketFactory);
       if (rMesh) {
-        rMesh.position.copy(camera.position).addScaledVector(lookDir, 0.9);
+        rMesh.position.copy(shotOrigin).addScaledVector(baseDir, 0.9);
         rockets.push({
           mesh: rMesh,
           pos: rMesh.position.clone(),
-          vel: lookDir.clone().multiplyScalar(38),
+          vel: baseDir.clone().multiplyScalar(38),
           life: 3.5,
           smokeTimer: 0
         });
@@ -4090,17 +4754,17 @@
       var spread = w.spread || 0;
       for (var p = 0; p < pellets; p++) {
         var dir = pelletDirTmp;
-        dir.copy(lookDir);
+        dir.copy(baseDir);
         if (spread > 0) {
           dir.x += (Math.random() - 0.5) * spread;
           dir.y += (Math.random() - 0.5) * spread;
           dir.z += (Math.random() - 0.5) * spread;
           dir.normalize();
         }
-        raycaster.set(camera.position, dir);
+        raycaster.set(shotOrigin, dir);
         var hits = raycaster.intersectObjects((weaponTargets && weaponTargets.length) ? weaponTargets : grappleTargets, false);
         var endPt = endPtTmp;
-        endPt.copy(camera.position).addScaledVector(dir, 90);
+        endPt.copy(shotOrigin).addScaledVector(dir, 90);
         var pelletHitAny = false;
         var pelletHitBot = null;
         for (var hi = 0; hi < hits.length; hi++) {
@@ -4108,7 +4772,7 @@
           if (obj.userData && obj.userData.botRef) {
             if (!obj.userData.botRef.alive) continue;
             lastKillWeapon = currentWeapon;
-            lastKillDist = camera.position.distanceTo(hits[hi].point);
+            lastKillDist = shotOrigin.distanceTo(hits[hi].point);
             damageBot(obj.userData.botRef, w.damage, dir, w.knockback);
             endPt.copy(hits[hi].point);
             pelletHitAny = true;
@@ -4148,7 +4812,7 @@
                 if (pierceT <= 0) continue;
                 var piercePerp2 = prx * prx + pry * pry + prz * prz - pierceT * pierceT;
                 if (piercePerp2 > 1.69) continue;
-                if (camera.position.distanceTo(pierceBot.pos) > 90) continue;
+                if (shotOrigin.distanceTo(pierceBot.pos) > 90) continue;
                 if (pierceT < pierceBestT) { pierceBestT = pierceT; pierceBest = pierceBot; }
               }
               if (pierceBest && hasLOS(endPt, pierceBest.pos)) {
@@ -4188,10 +4852,10 @@
         );
       }
       if (currentWeapon === 'shotgun') {
-        velocity.addScaledVector(lookDir, (gameMode === 'run') ? -5.5 : -3.2);
+        velocity.addScaledVector(baseDir, (gameMode === 'run') ? -5.5 : -3.2);
       }
       if (currentWeapon === 'railgun' && gameMode === 'run') {
-        velocity.addScaledVector(lookDir, -4);
+        velocity.addScaledVector(baseDir, -4);
       }
     }
 
@@ -4210,6 +4874,24 @@
 
   document.addEventListener('keydown', function (e) {
     if (capturingAction) return;
+    // Esc while running unlocked (drag-look fallback) pauses back to the menu —
+    // without this, fallback mode has no pause at all once the lock is gone.
+    if ((e.code === 'Escape' || e.key === 'Escape') && !isPointerLocked && lockFallback && !paused && overlayEl && overlayEl.classList.contains('hidden')) {
+      e.preventDefault();
+      lockFallback = false;
+      paused = true;
+      releaseAllHooks();
+      clearKeys();
+      if (playBtn) playBtn.textContent = 'RESUME';
+      overlayEl.classList.remove('hidden');
+      return;
+    }
+    // Esc in the pause menu (RESUME showing) un-pauses straight back into the game
+    if ((e.code === 'Escape' || e.key === 'Escape') && paused && !lockFallback && overlayEl && !overlayEl.classList.contains('hidden') && playBtn && playBtn.textContent === 'RESUME') {
+      e.preventDefault();
+      tryRequestPointerLock();
+      return;
+    }
     if (e.code === 'Tab' || e.key === 'Tab') {
       if (!paused) {
         e.preventDefault();
@@ -4276,6 +4958,8 @@
       if (!e.repeat) smartClick(0, false);
     } else if (actDown === 'grappleR') {
       if (!e.repeat) shootHook(1);
+    } else if (k === 'v' && !e.repeat) {
+      setThirdPerson(!thirdPerson, true);
     } else if (actDown === 'prevWeapon') {
       if (prevWeapon && ownedWeapons[prevWeapon] && prevWeapon !== currentWeapon) {
         if (!WEAPONS[prevWeapon].infinite && ammoStore[prevWeapon] <= 0) {
@@ -4538,7 +5222,17 @@
   } catch (eBtns) { /* touch buttons are cosmetic on desktop */ }
 
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden) { releaseAllHooks(); clearKeys(); hideScoreboard(); }
+    if (document.hidden) {
+      releaseAllHooks();
+      clearKeys();
+      hideScoreboard();
+    } else {
+      recoverPointerState();
+    }
+  });
+
+  window.addEventListener('focus', function () {
+    recoverPointerState();
   });
 
   window.addEventListener('blur', function () {
@@ -4862,8 +5556,15 @@
 
   function updateHookVisual(hook, sideSign) {
     if (!hook.active) return;
-    tmpVecA.set(sideSign * 0.38, -0.25, -0.4);
-    tmpVecA.applyMatrix4(camera.matrixWorld);
+    if (playerBodyGroup.visible) {
+      // Third-person (or death tumble): ropes leave from the actual palm tips
+      var handTip = sideSign < 0 ? playerHandLTip : playerHandRTip;
+      if (handTip) handTip.getWorldPosition(tmpVecA);
+      else { tmpVecA.set(sideSign * 0.38, -0.25, -0.4); tmpVecA.applyMatrix4(camera.matrixWorld); }
+    } else {
+      tmpVecA.set(sideSign * 0.38, -0.25, -0.4);
+      tmpVecA.applyMatrix4(camera.matrixWorld);
+    }
 
     tmpVecB.subVectors(hook.anchor, tmpVecA);
     var len = tmpVecB.length();
@@ -4887,6 +5588,15 @@
       ctx.strokeStyle = '#38bdf8';
       ctx.lineWidth = 2;
       ctx.strokeRect(2, 2, size - 4, size - 4);
+      if (currentVariantIslands && ARENA_VARIANTS[activeArenaVariantId]) {
+        ctx.fillStyle = '#1e293b';
+        var islCols = ARENA_VARIANTS[activeArenaVariantId].colliders;
+        for (var isci = 0; isci < islCols.length; isci++) {
+          var isc = islCols[isci];
+          if (!isc.mesh || (isc.maxY - isc.minY) > 4) continue;
+          ctx.fillRect(mapV(isc.minX), mapV(isc.minZ), Math.max(1, mapV(isc.maxX) - mapV(isc.minX)), Math.max(1, mapV(isc.maxZ) - mapV(isc.minZ)));
+        }
+      }
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 10px monospace';
       ctx.textAlign = 'center';
@@ -5683,7 +6393,7 @@
     { id: 'boost', title: 'SWING BOOST', text: 'While hooked, press SPACE to boost off. Swing then boost!', pos: new THREE.Vector3(0, 12, 0) },
     { id: 'dual', title: 'DUAL HOOK', text: 'Hold RMB too — both hooks at once!', pos: new THREE.Vector3(-16, 5, 0) },
     { id: 'shoot', title: 'SHOOT', text: 'Hit a rival unit with your gun (F or smart LMB). Bots can hurt you now — regen saves you.', pos: null },
-    { id: 'pickup', title: 'PICKUP', text: 'Grab a glowing weapon cube. The yellow PULSE crate is dead ahead of spawn.', pos: new THREE.Vector3(0, 2, 11) },
+    { id: 'pickup', title: 'PICKUP', text: 'Grab a floating weapon icon. The yellow PULSE gun is dead ahead of spawn.', pos: new THREE.Vector3(0, 2, 11) },
     { id: 'slide', title: 'SLIDE', text: 'Run fast, then hold C to slide and keep your speed.', pos: new THREE.Vector3(-6, 1.5, 13) },
     { id: 'wallkick', title: 'WALL-KICK', text: 'Ride a wall: jump at a wall at speed to wallride, then SPACE to jump off!', pos: new THREE.Vector3(22, 4, 0) },
     { id: 'contracts', title: 'CONTRACTS', text: 'Training complete! SCRAP RACE: first to 100 scrap wins the match — destroy rival units (+10).', pos: null }
@@ -6190,6 +6900,7 @@
     setStatus('Gauntlet running - go!');
   }
 
+  var activeCoursePads = [];
   function setupRun(courseIdx) {
     var hadExplicitCourse = (typeof courseIdx === 'number' && !!RUN_COURSES[courseIdx]);
     if (hadExplicitCourse) currentCourseIdx = courseIdx;
@@ -6204,6 +6915,16 @@
       currentCourseIdx = progFloor2 >= 0 ? progFloor2 : STAGE_ORDER[STAGE_ORDER.length - 1];
     }
     var course = currentCourse();
+    // Classic geometry, fresh collider sets, then this course's decks/beams/perches/pads
+    applyArenaVariant('classic', { forRun: true });
+    for (var acpi = jumpPads.length - 1; acpi >= 0; acpi--) {
+      if (activeCoursePads.indexOf(jumpPads[acpi]) >= 0) jumpPads.splice(acpi, 1);
+    }
+    activeCoursePads = course.pads ? course.pads.slice() : [];
+    jumpPads = jumpPads.concat(activeCoursePads);
+    colliders = colliders.concat(course.extraColliders || []);
+    colliderMeshes = colliderMeshes.concat(course.extraLosMeshes || []);
+    grappleTargets = grappleTargets.concat(course.extraGrappleMeshes || []);
     gameMode = 'run';
     runStarted = false;
     runFinished = false;
@@ -6232,6 +6953,12 @@
     pistolReloadLeft = 0;
     fireCooldown = 0;
     reloadTimer = 0;
+    playerDead = false;
+    deathTimer = 0;
+    deathAnimT = 0;
+    pendingRunRespawn = false;
+    hideDeathScreen();
+    resetPlayerBodyParts();
     hideScoreboard();
     clearDamageIndicators();
     lastHitSource = '';
@@ -6493,7 +7220,7 @@
     } catch (eBodyRun) { /* cosmetic */ }
     if (gameMode === 'run') {
       setText(overlayKickerEl, 'Gauntlet Run // Time Trial — no enemies');
-      setText(overlaySubEl, 'Time-trial course over the factory floor. Follow the pink rings, shoot orange cores, beat your best time.');
+      setText(overlaySubEl, 'Time-trial sky course: 10 rings, grapple or parkour every gap. Touch the factory floor and you redeploy at the last ring (+3s).');
     } else {
       if (overlayArenaKicker) setText(overlayKickerEl, overlayArenaKicker);
       if (overlayArenaSub) setText(overlaySubEl, overlayArenaSub);
@@ -6512,6 +7239,10 @@
       for (var rci3 = 0; rci3 < RUN_COURSES.length; rci3++) {
         RUN_COURSES[rci3].group.visible = false;
       }
+      for (var acpi2 = jumpPads.length - 1; acpi2 >= 0; acpi2--) {
+        if (activeCoursePads.indexOf(jumpPads[acpi2]) >= 0) jumpPads.splice(acpi2, 1);
+      }
+      activeCoursePads = [];
       applyArenaVariant(selectedArenaVariantId);
       refreshWeaponTargets();
       camera.fov = settingsFov;
@@ -6705,6 +7436,27 @@
     }
   }
 
+  function runFloorDeath() {
+    playerDead = true;
+    pendingRunRespawn = true;
+    deathTimer = RUN_DEATH_COOLDOWN;
+    deathAnimT = 0;
+    deathCause = 'FLOOR IMPACT';
+    velocity.set(0, 0, 0);
+    releaseAllHooks();
+    clearKeys();
+    addTrauma(0.5);
+    vignetteAmt = 0.85;
+    spawnExplosion(playerPos, 0xff5533, 1.8);
+    triggerPlayerBodyDeath();
+    rebootCount += 1;
+    stuckTimerRun = 0;
+    rebootWarned = false;
+    if (!practiceMode) runPenalty += 3;
+    showDeathScreen('UNIT DOWNED', practiceMode ? 'FLOOR IMPACT — REDEPLOYING AT LAST RING' : 'FLOOR IMPACT — REDEPLOY AT LAST RING (+3s)');
+    showToast('FLOOR IMPACT — UNIT DOWN', { death: true });
+  }
+
   function updateRunMode(dt, now) {
     if (gameMode !== 'run') return;
     var course = currentCourse();
@@ -6744,7 +7496,7 @@
         }
       }
     }
-    if (course.sentry && course.sentry.alive && runStarted && !runFinished) {
+    if (course.sentry && course.sentry.alive && runStarted && !runFinished && !playerDead) {
       updateSentryCycle(course.sentry, dt, now);
     }
     // Touch slide button / stick held off-center starts the timer (sustained ~0.25s)
@@ -6768,9 +7520,15 @@
       camera.updateProjectionMatrix();
     }
     if (runFinished) return;
+    // The factory floor is lethal on the gauntlet: grounded at floor height
+    // downs the unit; it redeploys at the last passed ring (+3s, untimed in practice).
+    if (!playerDead && grounded && (playerPos.y - PLAYER_HALF_H) < 0.6) {
+      runFloorDeath();
+      return;
+    }
     if (currentCP < rings.length) {
       var passR = (currentCP === rings.length - 1) ? CP_FINISH_RADIUS : CP_RADIUS;
-      if (playerPos.distanceTo(rings[currentCP].pos) < passR) {
+      if (!playerDead && playerPos.distanceTo(rings[currentCP].pos) < passR) {
         var cpGateNow = rings[currentCP];
         if (!cpGateNow.require || gateRequirementMet(cpGateNow)) {
           passCheckpoint();
@@ -6793,7 +7551,7 @@
       }
     }
     // Stuck recall (free, no penalty): warn at 1.2s, teleport at 3.5s toward next ring
-    if (runStarted && currentCP < rings.length) {
+    if (runStarted && !playerDead && currentCP < rings.length) {
       var nextCp = rings[currentCP];
       var hSpeed2 = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
       var cpDx = nextCp.pos.x - playerPos.x;
@@ -6806,8 +7564,7 @@
           showToast('RECALL IN 2s — keep moving');
         }
         if (stuckTimerRun >= 3.5) {
-          playerPos.copy(lastPassedCenter);
-          playerPos.y += 1;
+          playerPos.copy(runRespawnPoint());
           var rbDx = nextCp.pos.x - playerPos.x;
           var rbDz = nextCp.pos.z - playerPos.z;
           var rbLen = Math.sqrt(rbDx * rbDx + rbDz * rbDz) || 1;
@@ -7130,6 +7887,9 @@
     }
 
     simNow += dt;
+    updateDeath(dt);
+    if (gameMode === 'arena' && !bossBot && !tutorialActive && !playerDead && simNow >= bossNextAt) spawnBoss();
+    updateBossCutscene(dt);
     if (shakeTrauma > 0) shakeTrauma = Math.max(0, shakeTrauma - dt * 1.2);
     pollGamepad(dt);
     fpsHudTimer += dt;
@@ -7205,6 +7965,7 @@
       moveZ += -fwdZ * pollGamepad._my + rightZ * pollGamepad._mx;
     }
 
+    if (playerDead || bossCutsceneT > 0) { moveX = 0; moveZ = 0; }
     var moveLen = Math.sqrt(moveX * moveX + moveZ * moveZ);
     if (moveLen > 0) {
       moveX /= moveLen;
@@ -7350,7 +8111,12 @@
     preResVelZ = velocity.z;
     grounded = resolveEntityAABB(playerPos, velocity, PLAYER_HALF_W, PLAYER_HALF_H, PLAYER_HALF_D, true);
     clampToArena(playerPos, velocity);
-    if (Math.abs(playerPos.x) > ARENA_HALF + 2 || Math.abs(playerPos.z) > ARENA_HALF + 2) {
+    // Island maps: the void kills — falling below the islands (or flinging
+    // out of bounds) downs the unit like any other death.
+    if (currentVariantIslands && !playerDead && gameMode === 'arena' && (playerPos.y < -8 || Math.abs(playerPos.x) > ARENA_HALF + 2 || Math.abs(playerPos.z) > ARENA_HALF + 2)) {
+      damagePlayer(10000, 'VOID', null);
+    }
+    if (!playerDead && (Math.abs(playerPos.x) > ARENA_HALF + 2 || Math.abs(playerPos.z) > ARENA_HALF + 2)) {
       if (gameMode === 'run') {
         var rescueCourse = currentCourse();
         playerPos.copy(rescueCourse.spawn);
@@ -7370,7 +8136,7 @@
     if (grounded && !prevGroundedFrame) landGraceUntil = simNow + 0.12;
     if (grounded) lastGroundedAt = simNow;
     // Run: buffered jump consumed on landing
-    if (gameMode === 'run' && !anyHooked && grounded && simNow <= jumpBufferUntil) {
+    if (!playerDead && gameMode === 'run' && !anyHooked && grounded && simNow <= jumpBufferUntil) {
       velocity.y = 11.5;
       grounded = false;
       jumpBufferUntil = -9999;
@@ -7380,7 +8146,7 @@
       bhopChainUntil = simNow + 1.2;
     }
     // Bhop: holding Space re-jumps on landing (keydown path handles the initial jump/boost)
-    if ((spaceHeld || jumpHeldPad) && grounded && !anyHooked) {
+    if (!playerDead && (spaceHeld || jumpHeldPad) && grounded && !anyHooked) {
       if (gameMode === 'run' && !bhopHintRunShown) {
         bhopHintRunShown = true;
         showToast('Bhop! Holding Space re-jumps on landing');
@@ -7407,7 +8173,9 @@
       if (jp.cooldown > 0) jp.cooldown -= dt;
       var jdx = playerPos.x - jp.x;
       var jdz = playerPos.z - jp.z;
-      if (jp.cooldown <= 0 && jdx * jdx + jdz * jdz <= jp.radius * jp.radius && playerPos.y - PLAYER_HALF_H < 0.9) {
+      var jpFeetY = playerPos.y - PLAYER_HALF_H;
+      var jpNearY = (typeof jp.y === 'number') ? Math.abs(jpFeetY - jp.y) < 1.3 : jpFeetY < 0.9;
+      if (!playerDead && jp.cooldown <= 0 && jdx * jdx + jdz * jdz <= jp.radius * jp.radius && jpNearY) {
         velocity.y = (gameMode === 'run' ? jp.boostY : 19);
         grounded = false;
         jp.cooldown = 0.35;
@@ -7448,7 +8216,7 @@
         equipWeapon(pk.type);
         tutPickupDone = true;
         pk.mesh.visible = false;
-        pk.respawnTimer = 10;
+        pk.respawnTimer = 25;
         setStatus('Picked up ' + WEAPONS[pk.type].name + '!');
         incrementStat('pickups', 1);
       }
@@ -7457,10 +8225,80 @@
     // Update camera & viewmodel (eye height dips while sliding)
     var targetEyeOff = EYE_OFFSET - (isSliding ? 0.28 : 0);
     eyeOff += (targetEyeOff - eyeOff) * Math.min(1, 10 * dt);
-    camera.position.set(playerPos.x, playerPos.y + eyeOff, playerPos.z);
-    camera.rotation.y = yaw;
-    camera.rotation.x = pitch;
-    camera.rotation.z = rideRoll;
+    if (bossCutsceneT > 0 && bossBot) {
+      // Boss entrance: swooping orbit around the descending boss — radius
+      // closes in, angle sweeps, FOV punches mid-drop, boss rotates to face
+      // you for the landing. Letterboxed; camera pull is clamped against
+      // arena geometry so the boss is never hidden behind a pillar.
+      var cutP = 1 - Math.max(0, bossCutsceneT) / BOSS_CUTSCENE_LEN;
+      var cutEase = cutP * cutP * (3 - 2 * cutP);
+      var faceAng = Math.atan2(playerPos.x - bossBot.pos.x, playerPos.z - bossBot.pos.z);
+      var cutAng = faceAng + (0.5 - cutEase) * 2.4;
+      var cutR = 16 - 7 * cutEase;
+      tmpVecB.set(bossBot.pos.x, bossBot.pos.y + 1.7, bossBot.pos.z);
+      tmpVecA.set(bossBot.pos.x + Math.sin(cutAng) * cutR, bossBot.pos.y + 3.8 - 2.4 * cutEase, bossBot.pos.z + Math.cos(cutAng) * cutR);
+      tmpVecC.subVectors(tmpVecA, tmpVecB);
+      var cutLen = tmpVecC.length() || 1;
+      tmpVecC.divideScalar(cutLen);
+      raycaster.set(tmpVecB, tmpVecC);
+      raycaster.far = cutLen;
+      var cutHits = raycaster.intersectObjects(colliderMeshes, false);
+      var cutDist = cutLen;
+      if (cutHits.length) cutDist = Math.max(4.5, cutHits[0].distance - 0.6);
+      raycaster.far = Infinity;
+      camera.position.copy(tmpVecB).addScaledVector(tmpVecC, cutDist);
+      if (camera.position.y < 0.5) camera.position.y = 0.5;
+      camera.lookAt(tmpVecB);
+      camera.rotateZ(Math.sin(now * 0.005) * 0.035);
+      bossBot.group.rotation.y = faceAng + (1 - cutEase) * 1.5;
+      var cutFov = settingsFov + Math.sin(cutP * Math.PI) * 10;
+      if (Math.abs(camera.fov - cutFov) > 0.05) {
+        camera.fov = cutFov;
+        camera.updateProjectionMatrix();
+      }
+      viewModelGroup.visible = false;
+    } else if (playerDead) {
+      // Death cam: the view collapses to the floor with a roll as the chassis tumbles apart
+      var dieT = Math.min(1, deathAnimT * 1.7);
+      var dieEase = dieT * dieT * (3 - 2 * dieT);
+      var floorEyeY = (playerPos.y - PLAYER_HALF_H) + 0.45;
+      var eyeYNow = playerPos.y + eyeOff;
+      camera.position.set(playerPos.x, eyeYNow + (floorEyeY - eyeYNow) * dieEase, playerPos.z);
+      camera.rotation.y = yaw;
+      camera.rotation.x = pitch + dieEase * 0.5;
+      camera.rotation.z = -dieEase * 0.85;
+    } else if (thirdPerson) {
+      tmpVecA.set(playerPos.x, playerPos.y + eyeOff, playerPos.z);
+      tmpVecB.set(-Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), -Math.cos(pitch) * Math.cos(yaw));
+      tmpVecC.copy(tmpVecA).addScaledVector(tmpVecB, -6.2);
+      tmpVecC.y += 1.7;
+      tmpVecB.copy(tmpVecC).sub(tmpVecA);
+      var camLen = tmpVecB.length() || 1;
+      tmpVecB.divideScalar(camLen);
+      raycaster.set(tmpVecA, tmpVecB);
+      raycaster.far = camLen;
+      var camHits = raycaster.intersectObjects(colliderMeshes, false);
+      var camDist = camLen;
+      if (camHits.length) camDist = Math.max(0.9, camHits[0].distance - 0.5);
+      raycaster.far = Infinity;
+      camera.position.copy(tmpVecA).addScaledVector(tmpVecB, camDist);
+      if (camera.position.y < 0.45) camera.position.y = 0.45;
+      camera.rotation.y = yaw;
+      camera.rotation.x = pitch;
+      camera.rotation.z = 0;
+      viewModelGroup.visible = false;
+    } else {
+      camera.position.set(playerPos.x, playerPos.y + eyeOff, playerPos.z);
+      camera.rotation.y = yaw;
+      camera.rotation.x = pitch;
+      camera.rotation.z = rideRoll;
+      viewModelGroup.visible = true;
+    }
+    playerBodyGroup.visible = thirdPerson || playerDead;
+    if (playerBodyGroup.visible) {
+      playerBodyGroup.position.copy(playerPos);
+      playerBodyGroup.rotation.y = yaw + Math.PI;
+    }
     if (shakeTrauma > 0 && shakeEnabled && !reducedMotion) {
       var traumaSq = shakeTrauma * shakeTrauma;
       camera.rotation.y += Math.sin(now * 0.047) * 0.045 * traumaSq;
@@ -7542,8 +8380,12 @@
           }
         }
         if (bot.ragdollTimer <= 0) {
-          resetBot(bot);
-          spawnExplosion(bot.pos, 0x22d3ee, 2);
+          if (bot.isBoss) {
+            bot.pendingBossRemoval = true;
+          } else {
+            resetBot(bot);
+            spawnExplosion(bot.pos, 0x22d3ee, 2);
+          }
         }
         continue;
       }
@@ -7658,7 +8500,8 @@
         }
         if (bot.ropeMesh) {
           bot.ropeMesh.visible = true;
-          tmpVecD.copy(bot.pos); tmpVecD.y += 0.6 * bot.classScale;
+          if (bot.armLTip) bot.armLTip.getWorldPosition(tmpVecD);
+          else { tmpVecD.copy(bot.pos); tmpVecD.y += 0.6 * bot.classScale; }
           setBeam(bot.ropeMesh, tmpVecD, bot.grappleAnchor);
         }
         if (bot.grappleTime <= 0 || gDist < 1.3) {
@@ -7711,7 +8554,8 @@
         var bpad = jumpPads[bpp];
         var bdx = bot.pos.x - bpad.x;
         var bdz = bot.pos.z - bpad.z;
-        if (bpad.cooldown <= 0 && bdx * bdx + bdz * bdz <= bpad.radius * bpad.radius && bot.pos.y - 1.0 < 0.9) {
+        var bpadNearY = (typeof bpad.y === 'number') ? Math.abs((bot.pos.y - 1.0) - bpad.y) < 1.3 : (bot.pos.y - 1.0) < 0.9;
+        if (bpad.cooldown <= 0 && bdx * bdx + bdz * bdz <= bpad.radius * bpad.radius && bpadNearY) {
           bot.vel.y = (gameMode === 'run' ? bpad.boostY : 19);
           bot.grounded = false;
           bpad.cooldown = 0.35;
@@ -7721,8 +8565,14 @@
       bot.pos.addScaledVector(bot.vel, dt);
       bot.grounded = resolveEntityAABB(bot.pos, bot.vel, 0.5, 1.0, 0.5);
       clampToArena(bot.pos, bot.vel);
-      if (Math.abs(bot.pos.x) > ARENA_HALF + 2 || Math.abs(bot.pos.z) > ARENA_HALF + 2) {
-        bot.pos.copy(BOT_SPAWNS[bot.id % BOT_SPAWNS.length]);
+      // Island maps: falling into the void destroys the unit (no scrap credit)
+      if (currentVariantIslands && bot.alive && bot.pos.y < -8) {
+        spawnExplosion(bot.pos, bot.cls.color, 1.6);
+        resetBot(bot);
+        continue;
+      }
+      if (!currentVariantIslands && (Math.abs(bot.pos.x) > ARENA_HALF + 2 || Math.abs(bot.pos.z) > ARENA_HALF + 2)) {
+        bot.pos.copy((bot.isBoss && bot.bossSpawn) ? bot.bossSpawn : BOT_SPAWNS[bot.id % BOT_SPAWNS.length]);
         bot.vel.set(0, 0, 0);
       }
       bot.group.position.copy(bot.pos);
@@ -7816,6 +8666,11 @@
           }
         }
       }
+    }
+
+    if (bossBot && bossBot.pendingBossRemoval) {
+      spawnExplosion(bossBot.pos, 0xff3355, 3);
+      removeBossBot();
     }
 
     // Update enemy bolts: swept segment vs player + sampled colliders (no tunneling)
@@ -7936,16 +8791,6 @@
         updateDamageDirectionVisual(damageDirDeg, Math.min(1, damageDirTimer / DAMAGE_DIR_DURATION));
       } else {
         updateDamageDirectionVisual(damageDirDeg, 0);
-      }
-    }
-    if (lastHitBadgeTimer > 0) {
-      lastHitBadgeTimer = Math.max(0, lastHitBadgeTimer - dt);
-      if (lastHitBadgeEl) {
-        var badgeOp = lastHitBadgeTimer > 0 ? Math.min(0.95, (lastHitBadgeTimer / 0.45) * 0.95).toFixed(2) : '0.00';
-        if (badgeOp !== lastHitBadgeOpacity) {
-          lastHitBadgeEl.style.opacity = badgeOp;
-          lastHitBadgeOpacity = badgeOp;
-        }
       }
     }
     if (vignetteAmt > 0) vignetteAmt = Math.max(0, vignetteAmt - dt * 0.55);
