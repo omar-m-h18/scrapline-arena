@@ -1486,7 +1486,8 @@ body.reduced-motion .arena-row {
   display: block;
   margin-top: 0.4rem;
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: 0.75em;
+  line-height: 1.5;
   letter-spacing: 0.03em;
   color: var(--text-muted);
 }
@@ -1494,6 +1495,13 @@ body.reduced-motion .arena-row {
 #qualityStatus:empty { display: none; }
 
 #qualityStatus + .setting-check { margin-top: 0.55rem; }
+
+#resetLearningBtn {
+  min-height: 44px;
+  margin-top: 0.55rem;
+}
+
+#resetLearningBtn + .setting-check { margin-top: 0.55rem; }
 
 .settings-note {
   margin: 0.4rem 0 0;

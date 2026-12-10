@@ -36,6 +36,7 @@
   var qualityToggleEl = document.getElementById('qualityToggle');
   var qualitySelectEl = document.getElementById('qualitySelect');
   var qualityStatusEl = document.getElementById('qualityStatus');
+  var resetLearningBtnEl = document.getElementById('resetLearningBtn');
   var difficultySelectEl = document.getElementById('difficultySelect');
   var fovKickToggleEl = document.getElementById('fovKickToggle');
   var hudScaleRangeEl = document.getElementById('hudScaleRange');
@@ -331,9 +332,9 @@
   var QUALITY_STORAGE_KEY = 'scraplineQuality.v1';
   var QUALITY_TIERS = {
     high: { pixelRatioCap: 1.5, shadows: true, shadowSize: 1024, botPartsCastShadow: true, fogFar: 110, far: 220, crosshairRate: 0.08, minimapRate: 0.10, label: 'High' },
-    balanced: { pixelRatioCap: 1.25, shadows: true, shadowSize: 512, botPartsCastShadow: false, fogFar: 90, far: 180, crosshairRate: 0.08, minimapRate: 0.10, label: 'Balanced' },
-    low: { pixelRatioCap: 1.0, shadows: false, shadowSize: 0, botPartsCastShadow: false, fogFar: 70, far: 140, crosshairRate: 0.08, minimapRate: 0.10, label: 'Low' },
-    low075: { pixelRatioCap: 0.75, shadows: false, shadowSize: 0, botPartsCastShadow: false, fogFar: 70, far: 140, crosshairRate: 0.08, minimapRate: 0.10, label: 'Low emergency' }
+    balanced: { pixelRatioCap: 1.25, shadows: true, shadowSize: 512, botPartsCastShadow: false, fogFar: 90, far: 180, crosshairRate: 0.12, minimapRate: 0.14, label: 'Balanced' },
+    low: { pixelRatioCap: 1.0, shadows: false, shadowSize: 0, botPartsCastShadow: false, fogFar: 70, far: 140, crosshairRate: 0.16, minimapRate: 0.20, label: 'Low' },
+    low075: { pixelRatioCap: 0.75, shadows: false, shadowSize: 0, botPartsCastShadow: false, fogFar: 70, far: 140, crosshairRate: 0.20, minimapRate: 0.25, label: 'Low emergency' }
   };
   var QUALITY_LADDER = ['high', 'balanced', 'low', 'low075'];
   var currentTier = 'high';
@@ -347,9 +348,11 @@
   var trimBasicCache = {};
   var govEmaMs = 16.7;
   var fpsHudTimer = 0;
-  var pingTimer = 0;
-  var pingBackoff = false;
+  var pingTimerId = null;
   var pingInFlight = false;
+  var pingSamples = [];
+  var resetLearningInFlight = false;
+  var heapBaseBytes = 0;
   var restartKeyArmedAt = 0;
   var restartKeyTimer = null;
   var govAccum = 0;
@@ -358,7 +361,28 @@
   var govLastNow = 0;
   var govPlayTime = 0;
   var govManualLowVotes = 0;
+  var sessionTierFloorIdx = 0;
+  var govWindowFrames = [];
+  var baselineSamples = [];
+  var sessionBaselineFps = 0;
+  var lastDriftCheckAt = 0;
+  var driftLowVotes = 0;
+  var lastGoodRecorded = false;
+  var fastLaneLowFrames = 0;
+  var longtaskCount = 0;
+  try {
+    if (window.PerformanceObserver) {
+      var ltObserver = new window.PerformanceObserver(function (ltList) {
+        try { longtaskCount += ltList.getEntries().length; } catch (eLtEntries) {}
+      });
+      ltObserver.observe({ entryTypes: ['longtask'] });
+    }
+  } catch (eLtObs) { /* longtask signal unsupported */ }
   var probeRenderedCount = 0;
+  var probeTier = null;
+  var directorData = { detectedTier: null, lastGoodTier: null, lastResolvedTier: null, lastSessionMedianFps: null, manualMode: null };
+  var qualityStatusReason = '';
+  var batteryCapActive = false;
   var renderedFrameCount = 0;
   var lockFallback = false;
   var lockRequestAt = 0;
@@ -2387,6 +2411,33 @@
     pool.free.push(mesh);
   }
 
+  function tracerFactory() {
+    return new THREE.Mesh(unitCylGeom, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.9, depthWrite: false }));
+  }
+  function explosionFactory() {
+    return new THREE.Mesh(explosionGeom, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.75, depthWrite: false }));
+  }
+  function boltFactory() {
+    return new THREE.Mesh(boltGeom, new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  }
+  function rocketFactory() {
+    return new THREE.Mesh(rocketGeom, new THREE.MeshBasicMaterial({ color: 0xff4444 }));
+  }
+  var boltRecordPool = [];
+  function acquireBoltRecord() {
+    if (boltRecordPool.length) return boltRecordPool.pop();
+    return { mesh: null, pos: new THREE.Vector3(), prevPos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0, damage: 0, sourceClass: '', sourceBot: null, sentryRef: null, originX: undefined, originZ: undefined };
+  }
+  function releaseBoltRecord(rec) {
+    if (!rec) return;
+    rec.mesh = null;
+    rec.sourceBot = null;
+    rec.sentryRef = null;
+    rec.originX = undefined;
+    rec.originZ = undefined;
+    boltRecordPool.push(rec);
+  }
+
   function releaseFxEntry(fx) {
     poolRelease(fx.kind === 'tracer' ? tracerPool : explosionPool, fx.mesh);
   }
@@ -2395,7 +2446,7 @@
     var i;
     for (i = 0; i < rockets.length; i++) poolRelease(rocketPool, rockets[i].mesh);
     rockets.length = 0;
-    for (i = 0; i < enemyBolts.length; i++) poolRelease(boltPool, enemyBolts[i].mesh);
+    for (i = 0; i < enemyBolts.length; i++) { poolRelease(boltPool, enemyBolts[i].mesh); releaseBoltRecord(enemyBolts[i]); }
     enemyBolts.length = 0;
     for (i = 0; i < fxList.length; i++) releaseFxEntry(fxList[i]);
     fxList.length = 0;
@@ -2403,9 +2454,7 @@
 
   function spawnTracer(start, end, colorHex, radius, life) {
     if (start.distanceTo(end) < 0.05) return;
-    var mesh = poolAcquire(tracerPool, function () {
-      return new THREE.Mesh(unitCylGeom, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.9 }));
-    });
+    var mesh = poolAcquire(tracerPool, tracerFactory);
     if (!mesh) return;
     mesh.material.color.setHex(colorHex);
     mesh.material.opacity = 0.9;
@@ -2414,9 +2463,7 @@
   }
 
   function spawnExplosion(pos, colorHex, maxRadius) {
-    var mesh = poolAcquire(explosionPool, function () {
-      return new THREE.Mesh(explosionGeom, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.75 }));
-    });
+    var mesh = poolAcquire(explosionPool, explosionFactory);
     if (!mesh) return;
     mesh.material.color.setHex(colorHex);
     mesh.material.opacity = 0.75;
@@ -2957,24 +3004,25 @@
     var sentryBoltSpeed = practiceMode ? 9.6 : 16;
     sentryTmpB.copy(playerPos).addScaledVector(velocity, dist / sentryBoltSpeed * 0.45);
     var dir = sentryTmpB.sub(sentryTmpA).normalize();
-    var boltMesh = poolAcquire(boltPool, function () {
-      return new THREE.Mesh(boltGeom, new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    });
+    var boltMesh = poolAcquire(boltPool, boltFactory);
     if (!boltMesh) return;
     boltMesh.material.color.setHex(0xff3355);
     boltMesh.position.copy(sentryTmpA);
     boltMesh.scale.set(1, 1, 2.2);
     boltMesh.quaternion.setFromUnitVectors(boltZAxisTmp, dir);
-    enemyBolts.push({
-      mesh: boltMesh,
-      pos: sentryTmpA.clone(),
-      prevPos: sentryTmpA.clone(),
-      vel: dir.clone().multiplyScalar(practiceMode ? 9.6 : 16),
-      life: 2.5,
-      damage: 0,
-      sourceClass: 'SENTRY',
-      sentryRef: sentry
-    });
+    var sentryBoltRec = acquireBoltRecord();
+    sentryBoltRec.mesh = boltMesh;
+    sentryBoltRec.pos.copy(sentryTmpA);
+    sentryBoltRec.prevPos.copy(sentryTmpA);
+    sentryBoltRec.vel.copy(dir).multiplyScalar(practiceMode ? 9.6 : 16);
+    sentryBoltRec.life = 2.5;
+    sentryBoltRec.damage = 0;
+    sentryBoltRec.sourceClass = 'SENTRY';
+    sentryBoltRec.sourceBot = null;
+    sentryBoltRec.sentryRef = sentry;
+    sentryBoltRec.originX = undefined;
+    sentryBoltRec.originZ = undefined;
+    enemyBolts.push(sentryBoltRec);
   }
 
   function updateSentryCycle(sentry, dt, now) {
@@ -3616,6 +3664,8 @@
   var tmpVecD = new THREE.Vector3();
   var tmpAnchor = new THREE.Vector3();
   var tmpMid = new THREE.Vector3();
+  var SEG_SAMPLES = [0.25, 0.5, 0.75, 1];
+  var rocketNextTmp = new THREE.Vector3();
   var muzzleTmp = new THREE.Vector3();
   var lookDirTmp = new THREE.Vector3();
   var pelletDirTmp = new THREE.Vector3();
@@ -4021,12 +4071,10 @@
     else if (currentWeapon === 'railgun') muzzleFlashScale = 1.3;
     else if (currentWeapon === 'arc') muzzleFlashScale = 1.1;
     else if (currentWeapon === 'rpg') muzzleFlashScale = 1.2;
-    spawnExplosion(muzzle, w.color, muzzleFlashScale);
+    if (currentWeapon !== 'pulse') spawnExplosion(muzzle, w.color, muzzleFlashScale);
 
     if (currentWeapon === 'rpg') {
-      var rMesh = poolAcquire(rocketPool, function () {
-        return new THREE.Mesh(rocketGeom, new THREE.MeshBasicMaterial({ color: 0xff4444 }));
-      });
+      var rMesh = poolAcquire(rocketPool, rocketFactory);
       if (rMesh) {
         rMesh.position.copy(camera.position).addScaledVector(lookDir, 0.9);
         rockets.push({
@@ -4612,7 +4660,7 @@
 
   function explodeRocket(pos) {
     var w = WEAPONS.rpg;
-    spawnExplosion(pos, 0xff5522, w.splashRadius);
+    spawnExplosion(pos, 0xff5522, Math.min(w.splashRadius, 4.2));
     lastKillWeapon = 'rpg';
 
     // Damage & knockback bots
@@ -4991,8 +5039,8 @@
     var leadTime = dist / cls.boltSpeed * (cls.lead || 0.75);
     botAimTmp.copy(playerPos).addScaledVector(velocity, leadTime);
     botAimTmp.y += 0.15;
-    // LOS recheck before EACH bolt: abort the burst into its pause on blockage
-    if (!hasLOS(muzzle, botAimTmp)) {
+    // LOS recheck before EACH bolt via 150ms cache: abort the burst into its pause on blockage
+    if (!botHasLOS(bot, botAimTmp, muzzle)) {
       bot.burstLeft = 0;
       bot.burstPause = cls.burstPause * (0.85 + Math.random() * 0.4);
       return false;
@@ -5007,26 +5055,25 @@
       dir.y += (Math.random() - 0.5) * spreadAmt;
       dir.z += (Math.random() - 0.5) * spreadAmt * 2;
       dir.normalize();
-      var boltMesh = poolAcquire(boltPool, function () {
-        return new THREE.Mesh(boltGeom, new THREE.MeshBasicMaterial({ color: 0xffffff }));
-      });
+      var boltMesh = poolAcquire(boltPool, boltFactory);
       if (!boltMesh) continue;
       boltMesh.material.color.setHex(cls.color);
       boltMesh.position.copy(muzzle);
       boltMesh.scale.set(1, 1, 2.2);
       boltMesh.quaternion.setFromUnitVectors(boltZAxisTmp, dir);
-      enemyBolts.push({
-        mesh: boltMesh,
-        pos: boltMesh.position.clone(),
-        prevPos: boltMesh.position.clone(),
-        vel: dir.clone().multiplyScalar(cls.boltSpeed),
-        life: 2.5,
-        damage: cls.boltDamage,
-        sourceClass: cls.name.toUpperCase(),
-        sourceBot: bot,
-        originX: muzzle.x,
-        originZ: muzzle.z
-      });
+      var boltRec = acquireBoltRecord();
+      boltRec.mesh = boltMesh;
+      boltRec.pos.copy(muzzle);
+      boltRec.prevPos.copy(muzzle);
+      boltRec.vel.copy(dir).multiplyScalar(cls.boltSpeed);
+      boltRec.life = 2.5;
+      boltRec.damage = cls.boltDamage;
+      boltRec.sourceClass = cls.name.toUpperCase();
+      boltRec.sourceBot = bot;
+      boltRec.sentryRef = null;
+      boltRec.originX = muzzle.x;
+      boltRec.originZ = muzzle.z;
+      enemyBolts.push(boltRec);
     }
     return true;
   }
@@ -5083,6 +5130,7 @@
     try {
       if (window.localStorage) {
         window.localStorage.setItem(QUALITY_STORAGE_KEY, JSON.stringify({ mode: qualityMode, resolved: currentTier, detected: detectedTier }));
+        saveDirector();
       }
     } catch (ePersistQ) { /* cosmetic */ }
   }
@@ -5094,12 +5142,22 @@
     govLastNow = 0;
     govPlayTime = 0;
     govManualLowVotes = 0;
+    govWindowFrames = [];
+    baselineSamples = [];
+    sessionBaselineFps = 0;
+    driftLowVotes = 0;
+    fastLaneLowFrames = 0;
+    longtaskCount = 0;
     try { lastGovStepAt = performance.now(); } catch (eGovNow) { lastGovStepAt = 0; }
   }
 
   function qualityAutoCapIndex() {
     var capIdx = QUALITY_LADDER.indexOf(detectedTier);
     if (capIdx < 0) capIdx = 0;
+    if (probeTier) {
+      var probeIdxCap = QUALITY_LADDER.indexOf(probeTier);
+      if (probeIdxCap > capIdx) capIdx = probeIdxCap;
+    }
     if (qualityToggleEl && !qualityToggleEl.checked) {
       capIdx = Math.max(capIdx, QUALITY_LADDER.indexOf('balanced'));
     }
@@ -5124,38 +5182,92 @@
     }
   }
 
-  function pollPing(dt) {
-    if (!hudPingEl) return;
-    pingTimer += dt;
-    var interval = pingBackoff ? 10 : 2;
-    if (pingTimer < interval || pingInFlight || document.hidden) return;
-    pingTimer = 0;
+  // Ping v2: initiated from setInterval OUTSIDE animate() (no sim-dt distortion, no
+  // pause staleness). Queue-free measurement via Performance Resource Timing: the
+  // poll URL carries ?ping=<ts>; after fetch resolves we read the latest matching
+  // resource entry and use responseEnd - startTime (network time only, so main-
+  // thread jank cannot inflate it). JS timing is only a fallback when no entry
+  // exists (e.g. file://). Median-of-3 smoothing; 1500ms AbortController timeout
+  // shows '-'/dash and the next interval tick simply retries. Graphics decisions never
+  // read ping; only cadence/display use it.
+  function pollPing() {
+    if (!hudPingEl || pingInFlight || document.hidden) return;
     pingInFlight = true;
-    var pingT0 = performance.now();
+    var pingT0 = 0;
+    try { pingT0 = performance.now(); } catch (ePingNow) { pingT0 = 0; }
+    var pingStamp = '';
+    try { pingStamp = String(Date.now()); } catch (ePingStamp) { pingStamp = String(Math.round(pingT0)); }
     var pingUrl = '';
-    try { pingUrl = window.location.href.split('#')[0]; } catch (ePingUrl) { pingUrl = ''; }
-    function pingFail() {
+    try { pingUrl = window.location.href.split('#')[0] + (window.location.href.indexOf('?') >= 0 ? '&' : '?') + 'ping=' + pingStamp; } catch (ePingUrl) { pingUrl = ''; }
+    var pingSettled = false;
+    var pingTimeoutId = null;
+    var pingAbort = null;
+    try {
+      if (window.AbortController) pingAbort = new window.AbortController();
+    } catch (ePingAbortNew) { pingAbort = null; }
+    function pingDone(msPing) {
+      if (pingSettled) return;
+      pingSettled = true;
       pingInFlight = false;
-      pingBackoff = true;
-      if (hudPingEl) {
+      if (pingTimeoutId) {
+        try { clearTimeout(pingTimeoutId); } catch (ePingClr) {}
+        pingTimeoutId = null;
+      }
+      if (!hudPingEl) return;
+      if (msPing === null || typeof msPing !== 'number' || !isFinite(msPing) || msPing < 0) {
+        pingSamples = [];
         setText(hudPingEl, '—');
         setPerfClass(hudPingEl, null);
+        return;
       }
+      pingSamples.push(msPing);
+      if (pingSamples.length > 3) pingSamples = pingSamples.slice(pingSamples.length - 3);
+      var pingSorted = pingSamples.slice().sort(function (pa, pb) { return pa - pb; });
+      var pingDisplay;
+      if (pingSorted.length === 1) pingDisplay = pingSorted[0];
+      else if (pingSorted.length === 2) pingDisplay = Math.round((pingSorted[0] + pingSorted[1]) / 2);
+      else pingDisplay = pingSorted[1];
+      setText(hudPingEl, String(pingDisplay));
+      setPerfClass(hudPingEl, pingDisplay >= 120 ? 'perf-bad' : (pingDisplay >= 60 ? 'perf-mid' : 'perf-good'));
     }
+    if (pingAbort) {
+      try {
+        pingTimeoutId = setTimeout(function () {
+          try { pingAbort.abort(); } catch (ePingAbortDo) {}
+          pingDone(null);
+        }, 1500);
+      } catch (ePingAbortTimer) {}
+    }
+    var pingOpts = { method: 'HEAD', cache: 'no-store' };
+    if (pingAbort) pingOpts.signal = pingAbort.signal;
     try {
-      fetch(pingUrl, { method: 'HEAD', cache: 'no-store' }).then(function () {
-        pingInFlight = false;
-        pingBackoff = false;
+      fetch(pingUrl, pingOpts).then(function () {
+        if (pingSettled) return;
         var msPing = Math.round(performance.now() - pingT0);
-        if (hudPingEl) {
-          setText(hudPingEl, String(msPing));
-          setPerfClass(hudPingEl, msPing >= 120 ? 'perf-bad' : (msPing >= 60 ? 'perf-mid' : 'perf-good'));
-        }
-      }).catch(pingFail);
+        try {
+          var pingEntries = performance.getEntriesByType('resource');
+          if (pingEntries && pingEntries.length) {
+            for (var pei = pingEntries.length - 1; pei >= 0; pei--) {
+              var pingEntry = pingEntries[pei];
+              if (pingEntry && typeof pingEntry.name === 'string' && pingEntry.name.indexOf('ping=') !== -1) {
+                if (typeof pingEntry.responseEnd === 'number' && typeof pingEntry.startTime === 'number') {
+                  msPing = Math.round(pingEntry.responseEnd - pingEntry.startTime);
+                }
+                break;
+              }
+            }
+            if (pingEntries.length > 50) {
+              try { performance.clearResourceTimings(); } catch (ePingClearRT) {}
+            }
+          }
+        } catch (ePingRT) { /* fallback to JS timing above */ }
+        pingDone(msPing);
+      }).catch(function () { pingDone(null); });
     } catch (ePingFetch) {
-      pingFail();
+      pingDone(null);
     }
   }
+  try { pingTimerId = setInterval(pollPing, 2000); } catch (ePingInterval) { pingTimerId = null; }
 
   function disarmArmButton(btn) {
     if (!btn) return;
@@ -5298,6 +5410,7 @@
     var statusTxt = def.label + ' · ' + scale.toFixed(2) + 'x';
     if (def.shadows && !shadowsOn) statusTxt += ' · shadows off';
     if (rendererAntialiasCreated && (tierName === 'low' || tierName === 'low075')) statusTxt += ' · restart for full Low';
+    if (qualityStatusReason) statusTxt += ' · ' + qualityStatusReason;
     setText(qualityStatusEl, statusTxt);
     if (hudQualityEl) {
       var prTxt = scale.toFixed(2).replace(/0+$/, '').replace(/\.$/, '.0') + '×';
@@ -5325,7 +5438,10 @@
     for (var pti = 0; pti < probeDts.length; pti++) sumMs += probeDts[pti];
     var meanMs = sumMs / probeDts.length;
     if (!meanMs || meanMs <= 0) return;
-    var effFps = 1000 / (meanMs * 0.65);
+    var sortedDts = probeDts.slice().sort(function (pa, pb) { return pa - pb; });
+    var p90Ms = sortedDts[Math.min(sortedDts.length - 1, Math.floor(sortedDts.length * 0.9))] || meanMs;
+    // Honest probe: no fps inflation. Spiky frames penalize via p90 blend (conservative direction only).
+    var effFps = 1000 / Math.max(meanMs, p90Ms * 0.85);
     var detIdx = QUALITY_LADDER.indexOf(detectedTier);
     if (detIdx < 0) detIdx = 0;
     var targetIdx = detIdx;
@@ -5334,15 +5450,17 @@
     } else if (effFps < 45) {
       targetIdx = Math.min(QUALITY_LADDER.indexOf('low'), detIdx + 1);
     }
+    probeTier = QUALITY_LADDER[targetIdx];
     if (targetIdx > detIdx) {
-      detectedTier = QUALITY_LADDER[targetIdx];
-      applyTier(detectedTier, 'probe');
+      qualityStatusReason = 'menu probe';
+      applyTier(probeTier, 'probe');
+      saveDirector();
     }
   }
 
   function detectVotes() {
     if (cachedDetectVotes) return cachedDetectVotes;
-    var votes = { weak: 0, med: 0 };
+    var votes = { weak: 0, med: 0, gpuWeak: false, gpuUnknown: false };
     try {
       var nav = window.navigator || {};
       if (typeof nav.deviceMemory === 'number') {
@@ -5378,11 +5496,11 @@
           }
         }
         rs = rs.toLowerCase();
-        if (/swiftshader|llvmpipe|software/.test(rs)) { votes.weak += 1; gpuWeak = true; }
-        else if (/hd graphics (2000|2500|3000|4000|4400|4600|5000|510|515|520|530|550|615|620)/.test(rs) || /adreno [345]\d\d/.test(rs)) { votes.weak += 1; gpuWeak = true; }
+        if (/swiftshader|llvmpipe|software/.test(rs)) { votes.weak += 1; gpuWeak = true; votes.gpuWeak = true; }
+        else if (/hd graphics (2000|2500|3000|4000|4400|4600|5000|510|515|520|530|550|615|620)/.test(rs) || /adreno [345]\d\d/.test(rs)) { votes.weak += 1; gpuWeak = true; votes.gpuWeak = true; }
         else if (/(hd|uhd) graphics (610|620|630|640|650|655)/.test(rs) || /iris/.test(rs) || /adreno 6\d\d/.test(rs) || /mali-g(52|57)/.test(rs) || /intel|adreno|mali/.test(rs)) votes.med += 1;
-        else if (!/(nvidia|geforce|amd|radeon|apple|qualcomm|samsung|powervr|imgtec|vivante)/.test(rs)) votes.med += 1;
-      } catch (eGlProbe) { votes.med += 1; }
+        else if (!/(nvidia|geforce|amd|radeon|apple|qualcomm|samsung|powervr|imgtec|vivante)/.test(rs)) { votes.med += 1; votes.gpuUnknown = true; }
+      } catch (eGlProbe) { votes.med += 1; votes.gpuUnknown = true; }
       if (!gpuWeak) {
         var bigScreen = false;
         try { bigScreen = !!(window.screen && window.screen.width >= 2560 && window.screen.height >= 1440); } catch (eScreen) {}
@@ -5394,13 +5512,97 @@
   }
 
   function tierFromVotes(votes) {
+    // Weak-GPU vote dominates: legacy integrated/software GPUs start Low regardless of medium votes.
+    if (votes.gpuWeak) return 'low';
     if (votes.weak >= 2) return 'low';
-    if (votes.weak >= 1 || votes.med >= 2) return 'balanced';
+    if (votes.weak >= 1 || votes.med >= 2 || votes.gpuUnknown) return 'balanced';
     return 'high';
   }
 
   function detectInitialTier() {
     return tierFromVotes(detectVotes());
+  }
+
+  function loadDirector() {
+    try {
+      var rawDir = window.localStorage ? window.localStorage.getItem('scraplineDirector.v1') : null;
+      if (rawDir) {
+        var parsedDir = JSON.parse(rawDir);
+        if (parsedDir) {
+          if (parsedDir.detectedTier && QUALITY_TIERS[parsedDir.detectedTier]) directorData.detectedTier = parsedDir.detectedTier;
+          if (parsedDir.lastGoodTier && QUALITY_TIERS[parsedDir.lastGoodTier]) directorData.lastGoodTier = parsedDir.lastGoodTier;
+          if (parsedDir.lastResolvedTier && QUALITY_TIERS[parsedDir.lastResolvedTier]) directorData.lastResolvedTier = parsedDir.lastResolvedTier;
+          if (typeof parsedDir.lastSessionMedianFps === 'number') directorData.lastSessionMedianFps = parsedDir.lastSessionMedianFps;
+          if (parsedDir.manualMode && QUALITY_TIERS[parsedDir.manualMode]) directorData.manualMode = parsedDir.manualMode;
+        }
+      }
+    } catch (eDirLoad) { /* defaults */ }
+    if (!directorData.manualMode || !directorData.lastResolvedTier) {
+      try {
+        var rawLegacyDir = window.localStorage ? window.localStorage.getItem(QUALITY_STORAGE_KEY) : null;
+        if (rawLegacyDir) {
+          var parsedLegacyDir = JSON.parse(rawLegacyDir);
+          if (parsedLegacyDir) {
+            if (!directorData.manualMode && parsedLegacyDir.mode && parsedLegacyDir.mode !== 'auto' && QUALITY_TIERS[parsedLegacyDir.mode]) {
+              directorData.manualMode = parsedLegacyDir.mode;
+            }
+            if (!directorData.lastResolvedTier && parsedLegacyDir.resolved && QUALITY_TIERS[parsedLegacyDir.resolved]) {
+              directorData.lastResolvedTier = parsedLegacyDir.resolved;
+            }
+          }
+        }
+      } catch (eDirLegacy) { /* cosmetic */ }
+    }
+    directorData.detectedTier = detectInitialTier();
+  }
+
+  function saveDirector() {
+    directorData.detectedTier = detectedTier;
+    directorData.lastResolvedTier = currentTier;
+    directorData.manualMode = (qualityMode === 'auto') ? null : qualityMode;
+    try {
+      // Persist only the known director fields: session-only scratch values
+      // (underscore-prefixed keys on directorData, if any) must never be saved.
+      var directorOut = {
+        detectedTier: directorData.detectedTier,
+        lastGoodTier: directorData.lastGoodTier,
+        lastResolvedTier: directorData.lastResolvedTier,
+        lastSessionMedianFps: directorData.lastSessionMedianFps,
+        manualMode: directorData.manualMode
+      };
+      if (window.localStorage) window.localStorage.setItem('scraplineDirector.v1', JSON.stringify(directorOut));
+    } catch (eDirSave) { /* cosmetic */ }
+  }
+
+  function refreshBatteryCap() {
+    var navBat = window.navigator || {};
+    if (!navBat.getBattery) return;
+    stavBatteryRetry(navBat);
+  }
+
+  function stavBatteryRetry(navBat) {
+    try {
+      navBat.getBattery().then(function (batteryInfo) {
+        function updateBatteryCap() {
+          var dischargingNow = false;
+          var lowNow = false;
+          try {
+            dischargingNow = !batteryInfo.charging;
+            lowNow = typeof batteryInfo.level === 'number' && batteryInfo.level < 0.3;
+          } catch (eBatRead) {}
+          batteryCapActive = dischargingNow && lowNow;
+          if (batteryCapActive && qualityMode === 'auto' && currentTier === 'high') {
+            qualityStatusReason = 'battery below 30%';
+            applyTier('balanced', 'battery-cap');
+          }
+        }
+        updateBatteryCap();
+        try {
+          batteryInfo.addEventListener('levelchange', updateBatteryCap);
+          batteryInfo.addEventListener('chargingchange', updateBatteryCap);
+        } catch (eBatListen) {}
+      }).catch(function () { /* battery API denied/absent */ });
+    } catch (eBatCall) { /* guarded */ }
   }
 
   function initQuality() {
@@ -5423,13 +5625,19 @@
     if (modeVal !== 'auto' && modeVal !== 'high' && modeVal !== 'balanced' && modeVal !== 'low') modeVal = 'auto';
     qualityMode = modeVal;
     if (qualitySelectEl) qualitySelectEl.value = modeVal;
+    loadDirector();
     detectedTier = detectInitialTier();
+    qualityStatusReason = detectVotes().gpuWeak ? 'weak GPU detected' : '';
     resetGovernor();
+    refreshBatteryCap();
     var startTier;
     if (qualityMode === 'auto') {
       var worstIdx = QUALITY_LADDER.indexOf(detectedTier);
       if (savedResolved) {
         worstIdx = Math.max(worstIdx, QUALITY_LADDER.indexOf(savedResolved));
+      }
+      if (directorData.lastGoodTier && QUALITY_TIERS[directorData.lastGoodTier]) {
+        worstIdx = Math.max(worstIdx, QUALITY_LADDER.indexOf(directorData.lastGoodTier));
       }
       worstIdx = Math.max(worstIdx, qualityAutoCapIndex());
       startTier = QUALITY_LADDER[worstIdx];
@@ -5444,7 +5652,27 @@
       qualityMode = qualitySelectEl.value || 'auto';
       if (qualityMode !== 'auto' && qualityMode !== 'high' && qualityMode !== 'balanced' && qualityMode !== 'low') qualityMode = 'auto';
       resetGovernor();
-      applyTier(qualityMode === 'auto' ? detectedTier : qualityMode, 'select');
+      applyTier(qualityMode === 'auto' ? QUALITY_LADDER[Math.max(qualityAutoCapIndex(), Math.max(0, sessionTierFloorIdx - 1))] : qualityMode, 'select');
+    });
+  }
+
+  // Reset Auto learning: clears the director history and resets the legacy
+  // quality key to plain auto (no remembered manual/last-resolved tier), then
+  // reloads so detection + the menu probe re-run cleanly from defaults.
+  // Reload is the simplest reliable re-probe: initQuality()/loadDirector() only
+  // run at startup, and AA/shadow decisions are init-time renderer settings.
+  if (resetLearningBtnEl) {
+    resetLearningBtnEl.addEventListener('click', function () {
+      if (resetLearningInFlight) return;
+      resetLearningInFlight = true;
+      try { resetLearningBtnEl.disabled = true; } catch (eResetLearnDisable) {}
+      try {
+        if (window.localStorage) {
+          window.localStorage.removeItem('scraplineDirector.v1');
+          window.localStorage.setItem(QUALITY_STORAGE_KEY, JSON.stringify({ mode: 'auto' }));
+        }
+      } catch (eResetLearn) { /* cosmetic: reload still re-probes from defaults */ }
+      try { window.location.reload(); } catch (eResetLearnReload) { resetLearningInFlight = false; }
     });
   }
 
@@ -5833,10 +6061,8 @@
     var viewH = canvas.clientHeight || window.innerHeight || 800;
     var edgeR = Math.min(viewW, viewH) * 0.5 - 70;
     if (edgeR < 40) edgeR = 40;
-    enemyArrowEl.style.left = (viewW * 0.5 + sxA * edgeR) + 'px';
-    enemyArrowEl.style.top = (viewH * 0.5 + syA * edgeR) + 'px';
     var degA = Math.atan2(sxA, -syA) * 180 / Math.PI;
-    enemyArrowEl.style.transform = 'translate(-50%, -50%) rotate(' + degA.toFixed(1) + 'deg)';
+    enemyArrowEl.style.transform = 'translate(-50%, -50%) translate3d(' + (sxA * edgeR).toFixed(1) + 'px,' + (syA * edgeR).toFixed(1) + 'px,0) rotate(' + degA.toFixed(1) + 'deg)';
     enemyArrowEl.style.opacity = (nearDist < 25) ? '0.9' : '0.5';
   }
 
@@ -6721,12 +6947,15 @@
       govLastNow = 0;
       // Menu probe (Auto only): while probing, render every rAF from the arena spawn
       // view and sample only frames where renderer.render actually executed.
+      if (!probeDone && playerHasActed) probeDone = true;
       var probingNow = (!probeDone && qualityMode === 'auto' && !document.hidden);
       var probeSavedCam = null;
       if (probingNow) {
         probeSavedCam = { x: camera.position.x, y: camera.position.y, z: camera.position.z, rx: camera.rotation.x, ry: camera.rotation.y, rz: camera.rotation.z };
         camera.position.set(0, PLAYER_HALF_H + EYE_OFFSET, 16);
-        camera.rotation.set(0, 0, 0);
+        camera.rotation.y = Math.sin(probeRenderedCount * 0.02) * 0.6;
+        camera.rotation.x = 0.08 * Math.sin(probeRenderedCount * 0.013);
+        camera.rotation.z = 0;
       }
       var doRenderPaused = true;
       if (!probingNow && (currentTier === 'balanced' || currentTier === 'low' || currentTier === 'low075')) {
@@ -6746,7 +6975,7 @@
             if (probeRenderedCount > 10 && probeDtMs > 0 && probeDtMs < 1000) {
               probeDts.push(probeDtMs);
             }
-            if (probeDts.length >= 30) finishMenuProbe();
+            if (probeDts.length >= 40) finishMenuProbe();
           }
           lastProbeNow = now;
         }
@@ -6767,12 +6996,56 @@
         govEmaMs = govEmaMs * 0.92 + rawDtMs * 0.08;
         govAccum += rawDtMs / 1000;
         govPlayTime += rawDtMs / 1000;
+        govWindowFrames.push(rawDtMs);
+        if (govWindowFrames.length > 900) govWindowFrames.length = 0;
+        if (qualityMode === 'auto' && govPlayTime >= 1) {
+          var emaFpsFast = 1000 / Math.max(1, govEmaMs);
+          if (emaFpsFast < 30) {
+            fastLaneLowFrames += 1;
+            if (fastLaneLowFrames >= 10 && now - lastGovStepAt >= 1000) {
+              var flIdxNow = QUALITY_LADDER.indexOf(currentTier);
+              if (flIdxNow >= 0 && flIdxNow < QUALITY_LADDER.length - 1) {
+                applyTier(QUALITY_LADDER[flIdxNow + 1], 'governor-fastlane');
+                lastGovStepAt = now;
+                govUpVotes = 0;
+                fastLaneLowFrames = 0;
+                sessionTierFloorIdx = Math.max(sessionTierFloorIdx, QUALITY_LADDER.indexOf(currentTier));
+              }
+            }
+          } else {
+            fastLaneLowFrames = 0;
+          }
+        }
       }
       if (govAccum >= 1 && govPlayTime >= 1) {
         govAccum = 0;
         var govFpsNow = 1000 / Math.max(1, govEmaMs);
         var govIdxNow = QUALITY_LADDER.indexOf(currentTier);
         if (govIdxNow < 0) govIdxNow = 0;
+        var govPrevIdx = govIdxNow;
+        var govSteppedThisEval = false;
+        // p95 frame time this window
+        var govP95Ms = 0;
+        if (govWindowFrames.length >= 10) {
+          var govSortedFrames = govWindowFrames.slice().sort(function (wa, wb) { return wa - wb; });
+          govP95Ms = govSortedFrames[Math.floor(govSortedFrames.length * 0.95)] || 0;
+        }
+        govWindowFrames = [];
+        // Session baseline: median fps over first 5s of play
+        if (govPlayTime <= 5.5) baselineSamples.push(govFpsNow);
+        if (!sessionBaselineFps && govPlayTime > 5 && baselineSamples.length >= 3) {
+          var baseSorted = baselineSamples.slice().sort(function (ba, bb) { return ba - bb; });
+          sessionBaselineFps = baseSorted[Math.floor(baseSorted.length / 2)] || 0;
+          if (sessionBaselineFps > 0) {
+            directorData.lastSessionMedianFps = Math.round(sessionBaselineFps);
+            saveDirector();
+          }
+        }
+        if (!lastGoodRecorded && govPlayTime >= 20) {
+          lastGoodRecorded = true;
+          directorData.lastGoodTier = currentTier;
+          saveDirector();
+        }
         if (qualityMode === 'auto') {
           if (govFpsNow < 18) {
             govUpVotes = 0;
@@ -6791,13 +7064,55 @@
             }
           } else if (govFpsNow > 57) {
             govUpVotes += 1;
-            if (govUpVotes >= 3 && govIdxNow > qualityAutoCapIndex() && now - lastGovStepAt > 6000) {
+            if (govUpVotes >= 3 && govIdxNow > qualityAutoCapIndex() && govIdxNow - 1 >= Math.max(qualityAutoCapIndex(), sessionTierFloorIdx - 1) && now - lastGovStepAt > 6000) {
               applyTier(QUALITY_LADDER[govIdxNow - 1], 'governor-up');
               lastGovStepAt = now;
               govUpVotes = 0;
             }
           } else {
             govUpVotes = 0;
+          }
+          // Drift + longtask degradation (Auto only, one step per eval)
+          if (qualityMode === 'auto') {
+            var govIdxAfter = QUALITY_LADDER.indexOf(currentTier);
+            if (govIdxAfter > govPrevIdx) {
+              sessionTierFloorIdx = Math.max(sessionTierFloorIdx, govIdxAfter);
+              govSteppedThisEval = true;
+            }
+            if (!govSteppedThisEval && govPlayTime >= 30 && now - lastDriftCheckAt >= 30000) {
+              lastDriftCheckAt = now;
+              var driftBad = false;
+              if (sessionBaselineFps > 0 && govFpsNow < sessionBaselineFps * 0.75) driftBad = true;
+              if (govP95Ms > 50) driftBad = true;
+              if (window.performance && performance.memory && typeof performance.memory.usedJSHeapSize === 'number') {
+                var heapNowBytes = performance.memory.usedJSHeapSize;
+                if (!heapBaseBytes) heapBaseBytes = heapNowBytes;
+                else if (heapNowBytes - heapBaseBytes > 100 * 1048576 && sessionBaselineFps > 0 && govFpsNow < sessionBaselineFps * 0.85) driftBad = true;
+              }
+              if (driftBad) driftLowVotes += 1; else driftLowVotes = 0;
+              if (driftLowVotes >= 2) {
+                var driftIdxNow = QUALITY_LADDER.indexOf(currentTier);
+                if (driftIdxNow >= 0 && driftIdxNow < QUALITY_LADDER.length - 1) {
+                  applyTier(QUALITY_LADDER[driftIdxNow + 1], 'governor-drift');
+                  lastGovStepAt = now;
+                  govUpVotes = 0;
+                  driftLowVotes = 0;
+                  sessionTierFloorIdx = Math.max(sessionTierFloorIdx, QUALITY_LADDER.indexOf(currentTier));
+                  govSteppedThisEval = true;
+                }
+              }
+            }
+            if (!govSteppedThisEval && longtaskCount >= 3 && govFpsNow < 50) {
+              var ltIdxNow = QUALITY_LADDER.indexOf(currentTier);
+              if (ltIdxNow >= 0 && ltIdxNow < QUALITY_LADDER.length - 1 && now - lastGovStepAt > 2000) {
+                applyTier(QUALITY_LADDER[ltIdxNow + 1], 'governor-longtask');
+                lastGovStepAt = now;
+                govUpVotes = 0;
+                sessionTierFloorIdx = Math.max(sessionTierFloorIdx, QUALITY_LADDER.indexOf(currentTier));
+                govSteppedThisEval = true;
+              }
+            }
+            longtaskCount = 0;
           }
         } else if (qualityMode === 'high' && currentTier === 'high') {
           if (govFpsNow < 30) {
@@ -6822,8 +7137,6 @@
       fpsHudTimer = 0;
       updatePerfHud();
     }
-    pollPing(dt);
-
     // Weapon timers
     if (fireCooldown > 0) fireCooldown = Math.max(0, fireCooldown - dt);
     if (reloadTimer > 0) {
@@ -7170,7 +7483,7 @@
     for (var ri = rockets.length - 1; ri >= 0; ri--) {
       var rk = rockets[ri];
       rk.life -= dt;
-      var nextPos = rk.pos.clone().addScaledVector(rk.vel, dt);
+      var nextPos = rocketNextTmp.copy(rk.pos).addScaledVector(rk.vel, dt);
       var hitSomething = false;
 
       // Check bot hit (radius scales with class size)
@@ -7183,9 +7496,8 @@
       // Check floor/colliders along the travelled segment (prev -> next samples)
       if (!hitSomething && nextPos.y <= 0.2) hitSomething = true;
       if (!hitSomething) {
-        var segSamples = [0.25, 0.5, 0.75, 1];
-        for (var si2 = 0; si2 < segSamples.length && !hitSomething; si2++) {
-          tmpMid.lerpVectors(rk.pos, nextPos, segSamples[si2]);
+        for (var si2 = 0; si2 < SEG_SAMPLES.length && !hitSomething; si2++) {
+          tmpMid.lerpVectors(rk.pos, nextPos, SEG_SAMPLES[si2]);
           if (pointInAnyCollider(tmpMid)) hitSomething = true;
         }
       }
@@ -7199,7 +7511,7 @@
         rk.mesh.position.copy(nextPos);
         rk.smokeTimer -= dt;
         if (rk.smokeTimer <= 0) {
-          spawnExplosion(nextPos, 0xffaa55, 0.45);
+          if (QUALITY_LADDER.indexOf(currentTier) <= 1) spawnExplosion(nextPos, 0xffaa55, 0.45);
           rk.smokeTimer = 0.05;
         }
       }
@@ -7510,7 +7822,6 @@
     for (var ebi = enemyBolts.length - 1; ebi >= 0; ebi--) {
       var eb = enemyBolts[ebi];
       eb.life -= dt;
-      if (!eb.prevPos) eb.prevPos = eb.pos.clone();
       eb.prevPos.copy(eb.pos);
       eb.pos.addScaledVector(eb.vel, dt);
       eb.mesh.position.copy(eb.pos);
@@ -7526,6 +7837,7 @@
           showToast('BOLT HIT — SPEED SCRAMBLED');
         }
         poolRelease(boltPool, eb.mesh);
+        releaseBoltRecord(eb);
         enemyBolts.splice(ebi, 1);
         continue;
       }
@@ -7533,6 +7845,7 @@
         var ebSrcPos = (eb.sourceBot && eb.sourceBot.alive) ? eb.sourceBot.pos : ((typeof eb.originX === 'number') ? { x: eb.originX, z: eb.originZ } : eb.prevPos);
         damagePlayer(eb.damage || 8, eb.sourceClass || 'UNIT', ebSrcPos);
         poolRelease(boltPool, eb.mesh);
+        releaseBoltRecord(eb);
         enemyBolts.splice(ebi, 1);
         continue;
       }
@@ -7540,14 +7853,14 @@
       if (eb.pos.y <= 0.2 || Math.abs(eb.pos.x) > ARENA_HALF + 0.5 || Math.abs(eb.pos.z) > ARENA_HALF + 0.5) {
         boltHitWall = true;
       } else {
-        var boltSamples = [0.25, 0.5, 0.75, 1];
-        for (var bsi = 0; bsi < boltSamples.length && !boltHitWall; bsi++) {
-          tmpMid.lerpVectors(eb.prevPos, eb.pos, boltSamples[bsi]);
+        for (var bsi = 0; bsi < SEG_SAMPLES.length && !boltHitWall; bsi++) {
+          tmpMid.lerpVectors(eb.prevPos, eb.pos, SEG_SAMPLES[bsi]);
           if (pointInAnyCollider(tmpMid)) boltHitWall = true;
         }
       }
       if (eb.life <= 0 || boltHitWall) {
         poolRelease(boltPool, eb.mesh);
+        releaseBoltRecord(eb);
         enemyBolts.splice(ebi, 1);
       }
     }

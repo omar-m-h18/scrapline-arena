@@ -173,16 +173,18 @@ and the sentry telegraphs slower and shoots softer. First-ever timed runs
 get the same per-ring tips. Turn Practice off to chase grades.
 
 The speed cluster shows live **FPS** (from the quality governor's frame-time
-estimate) and **PING** (real same-origin HEAD round-trip; shows — offline).
+estimate) and **PING** (same-origin HEAD poll every 2s, measured queue-free via
+Performance Resource Timing — `responseEnd − startTime` of the `?ping=` entry —
+with median-of-3 smoothing; shows — on timeout/offline). Ping is informational
+only: graphics decisions never read it.
 Mid-match restart: **Esc** frees the cursor for the overlay's restart button
 (two-click confirm), the header RESTART button confirms the same way, or
 double-tap **Backspace** (rebindable) without leaving the game.
 
-Old-PC note: detection treats Intel HD/UHD 2000–4000 (Sandy/Ivy Bridge
-class, e.g. ThinkPad T420) as weak — those machines start at Low tier with
-antialiasing off decided before the renderer is created; expect roughly
-30fps in a 720p window. Manually picking a higher tier re-enables AA only
-after a page restart.
+Old-PC note: when a weak GPU is detected at load, Auto starts at **Low** with
+antialiasing off (decided before the renderer is created), regardless of other
+medium signals. Manually picking a higher tier re-enables AA only after a page
+restart.
 
 ### Wallriding (Gauntlet)
 
@@ -286,47 +288,60 @@ chromium --headless --no-sandbox --use-angle=swiftshader --enable-unsafe-swiftsh
   (toggleable in settings), pixel-ratio cap 1.5, and pooled projectiles/effects
   (shared geometries, ~32 slots per pool — no per-shot allocation).
 
-### Low-end quality tiers
+### Low-end quality tiers & the Auto director
 
 The overlay **Quality** select (`Auto` / `High` / `Balanced` / `Low`, default Auto)
-drives adaptive tiers; **Auto is recommended** on unknown hardware. Auto detects your
-machine at load (CPU cores, memory, coarse pointer/mobile, GPU renderer) and the
-governor then steps down if frame times sag (avg <42 fps per 2s check, >4s between
-steps) through `High → Balanced → Low → Low emergency (0.75×)`, and back up after
-3 straight checks above 57 fps (never above your detected/preference cap). Manual
-tiers pin exactly that tier and disable the governor. The **shadows checkbox** only
-matters in Auto: unchecked caps Auto at Balanced and forces shadows off; in manual
-tiers the select wins and the checkbox is ignored. Choice + resolved tier persist in
-`localStorage` (`scraplineQuality.v1`); the status line shows e.g. `Balanced · 1.25x`.
+drives adaptive tiers; **Auto is recommended** on unknown hardware. Auto is a small
+"director" that measures instead of fingerprinting: static signals are weak priors
+only, and decisions come from measured frame times.
+
+- **Detection (weak prior).** Before the renderer exists, Auto samples coarse
+  signals (device memory, CPU cores, coarse pointer/mobile, GPU renderer class).
+  Any **weak-GPU vote ⇒ Low** start regardless of medium votes; an unknown/masked
+  GPU starts at most Balanced, never High. AA is off when the detected tier is Low
+  or any weak vote fired.
+- **Menu probe v2.** In Auto, a short probe renders real frames from the spawn
+  view (>=40 rendered frames after 10 warmup, with a slow yaw sweep). It uses
+  mean + p90 frame ms with **no fps inflation**: effective fps <30 ⇒ Low,
+  30–45 ⇒ one notch below detected, >45 ⇒ detected stands.
+- **Runtime governor (Auto only).** Raw wall-clock frame times feed a 1s-window
+  EMA. It steps down below 42fps (2s cooldown), fast-paths below 25fps, jumps to
+  Low/Low075 below 18fps, and a **fast lane** steps immediately after ~10
+  consecutive frames under 30fps (plus drift/longtask signals). It steps back up
+  only after sustained >57fps, one rung at a time — and **never above the session
+  floor** (the worst tier reached this session, minus one rung), so Auto cannot
+  bounce between menu and combat tiers. Manual tiers pin exactly that tier and
+  disable the governor, except Manual High keeps its Balanced safety floor
+  (2 evaluations <30fps ⇒ Balanced). The **shadows checkbox** only matters in
+  Auto: unchecked caps Auto at Balanced and forces shadows off.
+- **Learning (local only, no telemetry).** Director history persists in
+  `localStorage` under `scraplineDirector.v1`
+  (`{detectedTier, lastGoodTier, lastResolvedTier, lastSessionMedianFps, manualMode}`).
+  Auto starts at the worse of detected / probe / lastGoodTier, so a machine that
+  ended last session at Low starts at Low. The legacy `scraplineQuality.v1`
+  ({mode,resolved,detected}) is still read for migration. **Reset Auto learning**
+  (next to the Quality select) removes `scraplineDirector.v1`, resets
+  `scraplineQuality.v1` to `{mode:'auto'}`, and reloads the page so detection and
+  the menu probe re-run cleanly — reload is used because AA/shadow decisions are
+  init-time renderer settings.
 
 | Tier | Pixel ratio | Shadows | Bot cast shadow | Fog far | HUD/minimap rate |
 | --- | --- | --- | --- | --- | --- |
 | High | ≤1.5 | on (1024) | yes | 110 | 0.08s / 0.10s |
-| Balanced | ≤1.25 | on | no | 90 | 0.12s / 0.15s |
-| Low | ≤1.0 | off | no | 70 | 0.20s / 0.25s |
+| Balanced | ≤1.25 | on (512) | no | 90 | 0.12s / 0.14s |
+| Low | ≤1.0 | off | no | 70 | 0.16s / 0.20s |
 | Low emergency | ≤0.75 | off | no | 70 | 0.20s / 0.25s |
 
-Note: antialiasing and shadow-map *size* are init-time renderer settings and do
-**not** change when tiers switch — tiers change pixel ratio, shadow casting on/off,
-camera far plane, fog distance, and update rates only. (If you switch to Low
-mid-session you'll see `· restart for full Low` — antialias was already created.)
-
-Older Safari without pointer lock: if the lock request is missing or fails, the game
-drops into a drag-look fallback automatically (hold middle mouse or use arrow keys to
-look; everything else plays the same). In Auto, a short menu frame probe at launch can
-also nudge the starting tier down on very slow devices, and paused menus render at a
-reduced rate on Balanced/Low to save battery.
-
-Quality v2 notes: antialiasing is decided from hardware detection *before* the
-renderer is created (weak/unknown GPUs start without it). Unknown signals count
-conservatively toward a lower tier. Balanced uses a 512px shadow map; Low swaps
-arena bodies/floor/bot hulls to cheap Lambert materials (and hides the fill light)
-for a flatter but much cheaper frame. The Auto governor reads raw wall-clock frame
-times every second: it steps down below 42fps (fast-paths below 25/18fps), steps back
-up after sustained 57fps+, and toasts every change. Manual High keeps a safety floor:
-sustained <30fps drops it to Balanced (never lower). Your last tier choice wins over
-the menu default on reload. On very slow devices the menu probe renders real frames
-from the spawn view and starts you a tier lower.
+HUD/minimap (and crosshair) rates are tiered per `QUALITY_TIERS` above — they differ
+by tier. Note: antialiasing and shadow-map *size* are init-time
+renderer settings and do **not** change when tiers switch — tiers change pixel
+ratio, shadow casting on/off, camera far plane, fog distance, and update rates
+only. (If you switch to Low mid-session you'll see `· restart for full Low` —
+antialias was already created.) Balanced uses a 512px shadow map; Low swaps arena
+bodies/floor/bot hulls to cheap Lambert materials (and hides the fill light).
+Every governor step toasts `Quality → {label} · {ratio}x` and updates the HUD chip.
+Your last tier choice wins over the menu default on reload. In Auto, paused menus
+render at a reduced rate on Balanced/Low to save battery.
 
 ### Robot skill (difficulty)
 
