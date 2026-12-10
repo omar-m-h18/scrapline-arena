@@ -144,7 +144,7 @@ Three long courses (pick on the overlay course select). They run entirely in the
 start decks, beams, towers and small perches — and **cannot be walked**: every gap
 needs a grapple swing, a pad launch, or a parkour hop. **Touching the factory floor
 downs your unit**: after a short redeploy you restart at the last ring you passed
-(+3s; free in Practice).
+(+3s, counted in your final graded time and ring splits; free in Practice).
 
 - **Swing Shift** — pad launch off the start deck, beam swings, tower tops, rim run.
 - **Slide Line** — low slide-lane perches and long hops around the pit.
@@ -165,14 +165,16 @@ toast first, no time penalty — press **R** any time to restart instantly).
 
 Finish grades are per course (MVP Room 01 S<13s / A<18 / B<28; Room 02 Long Shot S<20 / A<28 / B<42; sky courses Swing Shift S<30 / A<45 / B<70, Slide Line S<28 / A<42 / B<65, Perch Protocol S<34 / A<52 / B<80) and **S also needs all 3 cores plus
 the sentry down**. Per-course bests, grades, and splits persist under
-`scraplineGauntletV4.v1` (a legacy v1 best, if you have one, shows as OLD COURSE
+`scraplineGauntletV5.v1` (a legacy v1 best, if you have one, shows as OLD COURSE
 BEST). The results card shows splits per ring, targets, grade with the gap to the
-next, and your 3-course total grade. Speed also kicks your FOV out in run mode.
+next, and your total grade summed across all non-training courses. Speed also kicks your FOV out in run mode.
 
-Turn on **Practice** (overlay) to learn a course with no clock: the timer
-never starts, finishes don't save bests, coach tips call out each section,
-and the sentry telegraphs slower and shoots softer. First-ever timed runs
-get the same per-ring tips. Turn Practice off to chase grades.
+Turn on **Practice** (overlay) to learn a course with no clock: your first
+move still sets the run going (stuck-recall and splits work), but the graded
+clock never runs — splits and the results card show your activity time
+instead, finishes don't save bests or unlock floors, coach tips call out
+each section, and the sentry telegraphs slower and shoots softer. First-ever
+timed runs get the same per-ring tips. Turn Practice off to chase grades.
 
 The speed cluster shows live **FPS** (from the quality governor's frame-time
 estimate) and **PING** (same-origin HEAD poll every 2s, measured queue-free via
@@ -227,13 +229,27 @@ liner north over a jut block, then drop to the exit straight ahead
 (S <20 / A <28 / B <42). The NW pad offers an optional boost line; the
 ground line always works. First move starts the timer, **R** restarts instantly, falling far
 from the line recalls you to spawn free; clearing Room 01 unlocks Room 02.
-The tower floors and training bay remain in the code dormant pending
-playtest of this baseline.
+The full gauntlet now runs as one tower in the order Room 01 → Room 02 →
+B0 Training Bay → the three sky courses (`STAGE_ORDER=[4,5,3,0,1,2]`).
+
+### Pursuit Escape (2nd gauntlet mode)
+
+Same east room as Room 01, but the factory fights back as you leave: two
+spider drones guard the EXIT door from the start, and more wake up behind
+you the deeper you run (a second wave at mid-room, a third near the door;
+pool of 5, dead drones respawn behind you after 6s). Drones never damage
+your hull — a hit **scrambles your speed** (velocity ×0.25 plus a knock
+sideways/up), so the chase is about keeping momentum, not staying alive.
+Shoot them (60 HP — two pistol hits) or outrun their 7.5 m/s hunt and
+1.4s-cooldown lunges. Grappling a drone anchors you to it (heavy: no tug).
+Practice leaves them dormant statues. Time starts on first move and the
+run ends at the EXIT ring (S <16s / A <24 / B <40); **R** restarts instantly.
 
 ### Building stages (Gauntlet)
 
-The three courses are floors of one tower, climbed in order: **B1
-Decommission Bay → L1 Assembly Floor → L2 Gantry Perch**. Each floor is a
+The gauntlet is one tower climbed in order: **Room 01 → Room 02 Long Shot →
+B0 Training Bay → Swing Shift → Slide Line → Perch Protocol**
+(`STAGE_ORDER=[4,5,3,0,1,2]`). Each floor is a
 physical room — partition walls rise around the course when you enter it,
 so you race inside one factory bay. Clearing a floor (timed finish)
 unlocks the next; practice laps never unlock. The course select shows

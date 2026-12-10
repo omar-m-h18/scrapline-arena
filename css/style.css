@@ -12,6 +12,7 @@
   --hull: #35e065;
   --charge: #00d5f2;
   --quest: #ffb020;
+  --pursuit: #ff2d55;
   --btn-accent: #ff4d4d;
   --btn-hover: #ff3333;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -311,7 +312,8 @@ canvas { display: block; }
   transition: opacity 0.22s ease, transform 0.22s ease, visibility 0.22s;
 }
 
-body.run-mode #toast { top: 8.5rem; }
+body.run-mode #toast,
+body.pursuit-mode #toast { top: 8.5rem; }
 
 body.tutorial-mode #toast { top: 11.5rem; }
 
@@ -755,6 +757,7 @@ body.tutorial-mode #toast { top: 11.5rem; }
 }
 
 body.run-mode #lastHitBadge,
+body.pursuit-mode #lastHitBadge,
 body.tutorial-mode #lastHitBadge { display: none; }
 
 /* Bottom HUD grid: vitals | weapons | stats */
@@ -1322,7 +1325,8 @@ body.tutorial-mode #tutorialArrow { display: block; }
 
 .controls-list li.run-only-row { display: none; }
 
-body.run-mode .controls-list li.run-only-row { display: flex; }
+body.run-mode .controls-list li.run-only-row,
+body.pursuit-mode .controls-list li.run-only-row { display: flex; }
 
 .control-name {
   font-family: var(--mono);
@@ -1707,7 +1711,7 @@ body.reduced-motion .arena-row {
 /* Gauntlet Run: mode select cards */
 .mode-select {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.55rem;
   margin: 0.8rem 0 0;
   text-align: left;
@@ -1760,6 +1764,12 @@ body.reduced-motion .arena-row {
   box-shadow: 0 0 16px rgba(255, 176, 32, 0.3);
 }
 
+#modePursuitBtn.active {
+  border-color: rgba(255, 45, 85, 0.85);
+  background: rgba(80, 5, 22, 0.5);
+  box-shadow: 0 0 16px rgba(255, 45, 85, 0.35);
+}
+
 /* Arena Combat: arena picker (shown by default, hidden in run mode — inverse of #courseSelect) */
 #arenaSelect {
   display: block;
@@ -1767,7 +1777,8 @@ body.reduced-motion .arena-row {
   text-align: left;
 }
 
-body.run-mode #arenaSelect { display: none; }
+body.run-mode #arenaSelect,
+body.pursuit-mode #arenaSelect { display: none; }
 
 #arenaSelect::before {
   content: "ARENA";
@@ -1887,9 +1898,11 @@ body.run-mode #arenaSelect { display: none; }
   pointer-events: none;
 }
 
-body.run-mode #runHud { display: flex; }
+body.run-mode #runHud,
+body.pursuit-mode #runHud { display: flex; }
 
-body.run-mode #killfeed { display: none; }
+body.run-mode #killfeed,
+body.pursuit-mode #killfeed { display: none; }
 
 /* Stage intro card: shown by JS at floor start, just below the run HUD */
 #stageIntro {
@@ -1952,6 +1965,7 @@ body.run-mode #killfeed { display: none; }
 }
 
 body.run-mode #nextRingMarker { display: block; }
+body.pursuit-mode #nextRingMarker { display: block; }
 
 /* Arena scrap race tracker (hidden in run mode and training) */
 #matchHud {
@@ -1971,6 +1985,7 @@ body.run-mode #nextRingMarker { display: block; }
 }
 
 body.run-mode #matchHud,
+body.pursuit-mode #matchHud,
 body.tutorial-mode #matchHud { display: none; }
 
 #matchTitle {
@@ -2054,7 +2069,8 @@ body.tutorial-mode #matchHud { display: none; }
   pointer-events: none;
 }
 
-body.run-mode #compass { top: calc(4rem + 3.9em); }
+body.run-mode #compass,
+body.pursuit-mode #compass { top: calc(4rem + 3.9em); }
 
 body.tutorial-mode #compass { top: calc(4rem + 8.2em); }
 
@@ -2226,6 +2242,9 @@ body.practice-mode #runTimer { opacity: 0.35; }
 }
 
 body.run-mode #courseSelect { display: block; }
+
+/* Pursuit has one fixed room: never show course/arena pickers (wins even if run-mode lingers) */
+body.pursuit-mode #courseSelect { display: none; }
 
 /* Elevator rail running past the floor rows */
 #courseSelect::before {
@@ -2426,6 +2445,23 @@ body.run-mode #courseSelect { display: block; }
 /* Goal boxes live inside the collapsed Missions details: show only when open + mode matches */
 body.run-mode .missions-details[open] #runGoalBox { display: block; }
 
+/* Pursuit goal strip: sits under the mode cards, shown only in pursuit mode */
+#pursuitGoalBox {
+  display: none;
+  margin-top: 0.65rem;
+  padding: 0.7rem 0.85rem;
+  background: rgba(255, 45, 85, 0.08);
+  border: 1px solid rgba(255, 45, 85, 0.4);
+  border-left: 3px solid var(--pursuit);
+  border-radius: 8px;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  text-align: left;
+  color: var(--text-main);
+}
+
+body.pursuit-mode #pursuitGoalBox { display: block; }
+
 .mode-note {
   margin: 0.55rem 0 0;
   font-size: 0.72rem;
@@ -2447,7 +2483,7 @@ body.run-mode .missions-details[open] #runGoalBox { display: block; }
   color: var(--text-main);
 }
 
-body:not(.run-mode) .missions-details[open] #arenaGoalBox { display: block; }
+body:not(.run-mode):not(.pursuit-mode) .missions-details[open] #arenaGoalBox { display: block; }
 
 #arenaGoalBox strong {
   color: var(--hook-left);
@@ -2503,6 +2539,7 @@ body:not(.run-mode) .missions-details[open] #arenaGoalBox { display: block; }
 }
 
 body.run-mode #nextRingArrow { display: block; }
+body.pursuit-mode #nextRingArrow { display: block; }
 
 #minimapLegend {
   display: none;
@@ -2514,7 +2551,8 @@ body.run-mode #nextRingArrow { display: block; }
   color: var(--text-muted);
 }
 
-body.run-mode #minimapLegend { display: block; }
+body.run-mode #minimapLegend,
+body.pursuit-mode #minimapLegend { display: block; }
 
 #minimapLegendArena {
   margin-top: 0.45rem;
@@ -2525,9 +2563,11 @@ body.run-mode #minimapLegend { display: block; }
   color: var(--text-muted);
 }
 
-body.run-mode #minimapLegendArena { display: none; }
+body.run-mode #minimapLegendArena,
+body.pursuit-mode #minimapLegendArena { display: none; }
 
-body.run-mode .run-hide { display: none; }
+body.run-mode .run-hide,
+body.pursuit-mode .run-hide { display: none; }
 
 body:not(.run-mode) .arena-hide { display: none; }
 
