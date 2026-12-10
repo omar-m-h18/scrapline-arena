@@ -31,11 +31,11 @@ mouse sensitivity, FOV, shadow quality, and **Easy controls** (smart click, on b
 | `Q` | Swap back to previous weapon (skips it if its ammo is empty) |
 | Hold `Tab` | Live scoreboard / match status (Scrap Race, Gauntlet Run, Training) |
 | `M` | Toggle procedural sound effects on/off (syncs overlay checkbox) |
-| `Esc` | Pause / release pointer lock |
+| `V` | Toggle first-person / third-person camera (also a settings checkbox) |
+| `Esc` | Pause / release pointer lock — press `Esc` again in the pause menu to resume |
 
 The crosshair turns **red over a live bot** (`target-bot`) and green when a grapple target
-is in range; the hint line under the crosshair tells you what LMB will do right now
-("LMB fire · RMB grapple" vs. the grapple prompt vs. legacy mode).
+is in range.
 
 ### Touch controls
 
@@ -47,15 +47,15 @@ and **JUMP** (jump / hook-boost).
 
 | Weapon | Notes |
 | --- | --- |
-| Pistol | Infinite ammo, short reload when empty (reload pauses if you swap away and resumes when you swap back) |
+| Pistol | Infinite ammo, 2.2s reload when empty (reload pauses if you swap away and resumes when you swap back) |
 | Pulse | Fast auto-fire while held, 30-round cell (pickup) |
 | Shotgun | 7-pellet spread, 8 shells (pickup) |
 | Railgun | Heavy single shot, 5 cells (pickup) |
 | RPG | Rocket with splash damage — point it at your feet to rocket-jump |
 | Arc Lance | Chain zap (pickup, key 6): arcs bonus damage to the nearest other unit near the hit point, 6 cells per pickup |
 
-Weapons other than the Pistol are locked until you grab their pickup in the arena
-(they respawn 10s after pickup). Ammo is kept per weapon; empty non-infinite weapons
+Weapons other than the Pistol are locked until you grab their pickup in the arena — the
+floating miniature gun icons on the platforms. They respawn 25s after pickup. Ammo is kept per weapon; empty non-infinite weapons
 fall back to the Pistol.
 
 ### Arenas
@@ -65,11 +65,11 @@ the Classic Yard layout its courses are built on). Your pick persists across vis
 
 | Arena | Size | Notes |
 | --- | --- | --- |
-| Classic Yard | 48×48 | The original pit — everything where you left it. |
-| Foundry Pit | 64×64 | Wider floor, warm foundry light, longer sightlines, longer hook range (50m). |
-| Spire Deck | 72×72 | Tall pillars, high perches, violet light, long swings (54m hook range). |
-| Crater Ring | 60×60 | Rim walls and a ring of pillars around a sunken core, emerald light (48m hook range). |
-| Shatter Deck | 80×80 | Four quadrant decks and crossing beams, rose light, the longest swings (58m hook range). |
+| Classic Yard | 60×60 | The original pit, stretched: same layout, longer grapple-first routes (55m hook range). |
+| Foundry Pit | 80×80 | Wider floor, warm foundry light, longer sightlines, longer hook range (62m). |
+| Spire Deck | 88×88 | Tall pillars, high perches, violet light, long swings (66m hook range). |
+| Crater Ring | 76×76 | Rim walls and a ring of pillars around a sunken core, emerald light (58m hook range). |
+| Shatter Deck | 96×96 | Four quadrant decks and crossing beams, rose light, the longest swings (70m hook range). |
 
 Movement is deliberately a touch slower than a pure speedrun feel: gravity is gentler
 in Arena Combat, jumps arc slower, and grapple pull/reel are toned down so swings stay
@@ -81,9 +81,8 @@ New players get a fair start: bots won't open fire until you act (move, grapple,
 shoot) or 6s pass, and after you respawn there's a short suppression window (the
 Sniper also waits 2.5s+). Hull regenerates +12/s after 5s without damage. The Pulse
 pickup now sits on a low yellow crate right ahead of spawn — walk into the yellow
-cube to unlock it; locked weapon keys flash where that weapon lives. The hint line
-above the crosshair always tells you what LMB will do (grapple / fire / charge-low),
-bots show little hull bars when damaged, and the pause screen resumes with your
+floating icon to unlock it; locked weapon keys flash where that weapon lives.
+Bots show little hull bars when damaged, and the pause screen resumes with your
 score, current quest progress, and best arena score. Sensitivity/FOV/Easy-controls
 choices persist across visits (`scraplineSettings.v1`); arena best score persists
 under `scraplineArenaBest.v1`.
@@ -130,7 +129,7 @@ robot skill mid-match applies next match. First side to the target wins
 the match screen (your scrap, unit scrap, kills, reboots, time); then keep
 playing free-for-all or run it back. The race bars sit top-center;
 the **compass** strip shows cardinal direction, rival units (class-colored
-diamonds), unowned weapon cubes, and pads, and an **enemy arrow** points at
+diamonds), unowned weapons, and pads, and an **enemy arrow** points at
 the nearest off-screen bot. (The old 8-contract quest chain has been removed.)
 
 ### Gauntlet Run
@@ -141,13 +140,17 @@ one **sentry** per course. **Hooks are free** — no charge cost, battery pinned
 weapons never run dry — and you start with every weapon unlocked. Bots and pickups are
 hidden; bring speed, not damage.
 
-Three courses (pick on the overlay course select):
+Three long courses (pick on the overlay course select). They run entirely in the sky —
+start decks, beams, towers and small perches — and **cannot be walked**: every gap
+needs a grapple swing, a pad launch, or a parkour hop. **Touching the factory floor
+downs your unit**: after a short redeploy you restart at the last ring you passed
+(+3s; free in Practice).
 
-- **Swing Shift** — pad launch, beam swing, NW pad, core gate. Grapple-and-fly basics.
-- **Slide Line** — low slide lanes along the south floor, pad launch, east gate.
-- **Perch Protocol** — wall-kick fins up the east side, pillar leap, north perch.
+- **Swing Shift** — pad launch off the start deck, beam swings, tower tops, rim run.
+- **Slide Line** — low slide-lane perches and long hops around the pit.
+- **Perch Protocol** — perimeter towers, fin kick, diagonal beam, high finish.
 
-Each course has 4 rings (only the current counts; the finish ring is generous), 3
+Each course has 10 rings (only the current counts; the finish ring is generous), 3
 glowing orange **husk cores** (big emissive cubes in dark cap frames with light
 beacons — targets, never grappleable; kills while moving surge you forward), and one
 **sentry** that tracks you, telegraphs with a charging visor, and fires scramble bolts:
@@ -160,10 +163,10 @@ speed. The timer starts on your first move, hook, shot, or stick push, and freez
 while paused. Get properly stuck and you **recall free** to your last ring (warning
 toast first, no time penalty — press **R** any time to restart instantly).
 
-Finish grades are per course (Swing Shift S<10s / A<15 / B<23; Slide Line S<8.5 /
-A<13 / B<20; Perch Protocol S<12 / A<17 / B<26) and **S also needs all 3 cores plus
+Finish grades are per course (Swing Shift S<30s / A<45 / B<70; Slide Line S<28 /
+A<42 / B<65; Perch Protocol S<34 / A<52 / B<80) and **S also needs all 3 cores plus
 the sentry down**. Per-course bests, grades, and splits persist under
-`scraplineGauntletV3.v1` (a legacy v1 best, if you have one, shows as OLD COURSE
+`scraplineGauntletV4.v1` (a legacy v1 best, if you have one, shows as OLD COURSE
 BEST). The results card shows splits per ring, targets, grade with the gap to the
 next, and your 3-course total grade. Speed also kicks your FOV out in run mode.
 
