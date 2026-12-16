@@ -4447,7 +4447,7 @@
     matchStartSimNow = simNow;
     exitTutorialState();
     if (winResultsEl && winResultsEl.classList) winResultsEl.classList.remove('show');
-    if (playBtn) playBtn.textContent = 'Click to Play';
+    if (playBtn) { playBtn.textContent = 'Click to Play'; playBtn.style.display = 'block'; }
     if (gameMode === 'arena' && overlaySubEl && overlayArenaSub) {
       overlaySubEl.textContent = overlayArenaSub;
     }
@@ -7437,7 +7437,7 @@
   if (winMenuBtnEl) {
     winMenuBtnEl.addEventListener('click', function () {
       if (winResultsEl && winResultsEl.classList) winResultsEl.classList.remove('show');
-      if (playBtn) playBtn.textContent = 'Click to Play';
+      if (playBtn) { playBtn.textContent = 'Click to Play'; playBtn.style.display = 'block'; }
       if (overlayEl) overlayEl.classList.remove('hidden');
     });
   }
