@@ -1341,7 +1341,7 @@
   }
 
   function setActiveZone(idx) {
-    activeZoneIdx = idx;
+    activeZoneIdx = idx !== null ? idx : -1;
     for (var zai = 0; zai < RUN_COURSES.length; zai++) {
       var zCourse = RUN_COURSES[zai];
       var zActive = (zai === idx);
@@ -1597,7 +1597,8 @@
   var lastHitBadgeOpacity = '';
   var scoreboardOpen = false;
   var scoreboardTick = 0;
-  var sbBotOrder = [0, 1, 2];
+  var sbBotOrder = [];
+  for (var i = 0; i < bots.length; i++) sbBotOrder.push(i);
   var simNow = 0;
   var playerHasActed = false;
   var lastDamageAt = -9999;
@@ -3260,7 +3261,15 @@
         if (cd > bestD) { bestD = cd; best = candV; }
       }
     }
-    if (!best) best = new THREE.Vector3(0, 1.5, -(ARENA_HALF - 6));
+    if (!best) {
+      // Island variants have no floor — fall back to a known landing slab so
+      // the boss never spawns over void and drops forever.
+      if (currentVariantIslands && BOT_SPAWNS[0]) {
+        best = new THREE.Vector3(BOT_SPAWNS[0].x, 1.5, BOT_SPAWNS[0].z);
+      } else {
+        best = new THREE.Vector3(0, 1.5, -(ARENA_HALF - 6));
+      }
+    }
     bossBot = createBot(3, BOSS_CLASS, best);
     bots.push(bossBot);
     // Boss meshes must join the hitscan target snapshot or shots pass through it
@@ -4408,6 +4417,13 @@
     deathTimer = 0;
     deathAnimT = 0;
     pendingRunRespawn = false;
+    pursuitStarted = false;
+    pursuitFinished = false;
+    pursuitSavedCourseIdx = -1;
+    rebootCount = 0;
+    stuckTimerRun = 0;
+    rebootWarned = false;
+    wrongRingAt = [];
     hideDeathScreen();
     resetPlayerBodyParts();
     hideScoreboard();
@@ -4424,6 +4440,7 @@
     if (touchStickKnobEl) touchStickKnobEl.style.transform = '';
     pistolReloadLeft = 0;
     fireCooldown = 0;
+    reloadTimer = 0;
     lastCentreHit = null;
     playerPos.set(0, PLAYER_HALF_H + 0.05, spawnZ);
     velocity.set(0, 0, 0);
@@ -5176,7 +5193,6 @@
 
   function fireWeapon() {
     if (playerDead || bossCutsceneT > 0) return;
-    markPlayerActed();
     if (fireCooldown > 0 || reloadTimer > 0) return;
     var w = WEAPONS[currentWeapon];
     if (!w) return;
@@ -5191,6 +5207,7 @@
       return;
     }
 
+    markPlayerActed();
     if (gameMode === 'run' || gameMode === 'pursuit') startRunTimer();
     if (gameMode !== 'run' && gameMode !== 'pursuit') {
       weaponAmmo -= 1;
@@ -7495,7 +7512,6 @@
         if (sd4.active) continue;
         activateDrone(sd4, points[swi][0], points[swi][1], 'hunt');
         spawnExplosion(sd4.pos, 0xffaa33, 1.2);
-        break;
       }
     }
   }
@@ -7665,7 +7681,12 @@
     setText(runBestEl, (pursuitBest !== null && typeof pursuitBest === 'number') ? 'BEST ' + fmtTime(pursuitBest) : 'BEST --:--');
     if (runResultTotalEl) runResultTotalEl.style.display = 'none';
     if (runNextBtnEl) runNextBtnEl.style.display = 'none';
-    if (runResultsEl && runResultsEl.classList) runResultsEl.classList.add('show');
+    if (runResultsEl && runResultsEl.classList && !isPractice) {
+      runResultsEl.classList.add('show');
+      setTimeout(function () {
+        if (runResultsEl && runResultsEl.classList) runResultsEl.classList.remove('show');
+      }, 100);
+    }
     if (overlayEl) overlayEl.classList.add('hidden');
     try { if (document.exitPointerLock) document.exitPointerLock(); } catch (ePExitLock) {}
     setStatus('Escaped! ' + (isPractice ? 'PRACTICE' : grade) + ' in ' + fmtTime(finalTime));
@@ -7687,7 +7708,7 @@
       ringBeaconMesh.visible = !pursuitFinished;
       if (!pursuitFinished) ringBeaconMesh.position.copy(PURSUIT_EXIT);
     }
-    if (!pursuitStarted && !pursuitFinished) {
+    if (!pursuitStarted && !pursuitFinished && playerHasActed) {
       var touchMagP = touchMoveX * touchMoveX + touchMoveY * touchMoveY;
       if (touchMagP > 0.04 || touchSlideHeld || padMoveMag > 0.2) {
         touchMoveTimerRun += dt;
@@ -8191,7 +8212,7 @@
     var prevSplits = rec.splits;
     var isFirstRun = (typeof prevBest !== 'number');
     var isNewBest = !isPractice && !isTraining && (isFirstRun || finalTime < prevBest);
-    if (!isPractice && stagesData.cleared.indexOf(currentCourseIdx) < 0) {
+    if (!isPractice && !isTraining && stagesData.cleared.indexOf(currentCourseIdx) < 0) {
       stagesData.cleared.push(currentCourseIdx);
       saveStages();
     }
@@ -8275,7 +8296,12 @@
       runNextBtnEl.textContent = 'NEXT ▸ ' + shortStageName(nextDestIdx);
       runNextBtnEl.style.display = (isPractice || nextPosCalc === STAGE_ORDER.length - 1) ? 'none' : '';
     }
-    if (runResultsEl && runResultsEl.classList) runResultsEl.classList.add('show');
+    if (runResultsEl && runResultsEl.classList && !isPractice) {
+      runResultsEl.classList.add('show');
+      setTimeout(function () {
+        if (runResultsEl && runResultsEl.classList) runResultsEl.classList.remove('show');
+      }, 100);
+    }
     if (overlayEl) overlayEl.classList.add('hidden');
     try { if (document.exitPointerLock) document.exitPointerLock(); } catch (eExitLock) {}
     setStatus('Run complete - ' + grade + ' in ' + fmtTime(finalTime));
@@ -8330,6 +8356,7 @@
 
   function updateRunMode(dt, now) {
     if (gameMode !== 'run') return;
+    grounded = resolveEntityAABB(playerPos, velocity, PLAYER_HALF_W, PLAYER_HALF_H, PLAYER_HALF_D, true);
     var course = currentCourse();
     var rings = course.rings;
     if (runStarted && !runFinished) {
@@ -8374,7 +8401,7 @@
       updateSentryCycle(course.sentry, dt, now);
     }
     // Touch slide button / stick held off-center starts the timer (sustained ~0.25s)
-    if (!runStarted && !runFinished) {
+    if (!runStarted && !runFinished && !practiceMode && playerHasActed) {
       var touchMag2 = touchMoveX * touchMoveX + touchMoveY * touchMoveY;
       if (touchMag2 > 0.04 || touchSlideHeld || padMoveMag > 0.2) {
         touchMoveTimerRun += dt;
@@ -9331,13 +9358,15 @@
       }
 
       // Seek last known player pos on lost LOS; timed moveGoal (sniper relocation) reuses this
-      if (!bot.grappleActive && !playerLOS && bot.lastSeenAt > -100 && (simNow - bot.lastSeenAt) > 1.5 && bot.lastKnownPlayerPos) {
+      if (!bot.grappleActive && !playerLOS && bot.lastSeenAt > -100 && (simNow - bot.lastSeenAt) > 1.5 && bot.lastKnownPlayerPos && simNow >= bot.moveGoalUntil) {
         var seekDx = bot.lastKnownPlayerPos.x - bot.pos.x;
         var seekDz = bot.lastKnownPlayerPos.z - bot.pos.z;
         if (seekDx * seekDx + seekDz * seekDz > 4) {
           bot.moveGoal.copy(bot.lastKnownPlayerPos);
           bot.moveGoal.y = 1.5;
           bot.moveGoalUntil = simNow + 0.5;
+        } else {
+          bot.moveGoalUntil = -9999;
         }
       }
       if (!bot.grappleActive && simNow < bot.moveGoalUntil) {
@@ -9544,7 +9573,7 @@
           // Only start a burst with line-of-sight to the predicted aim point
           botAimTmp.copy(playerPos).addScaledVector(velocity, flatDist / cls.boltSpeed * (cls.lead || 0.75));
           botAimTmp.y += 0.15;
-          if (botHasLOS(bot, botAimTmp, now)) {
+          if (botHasLOS(bot, botAimTmp, muzzle)) {
             bot.burstLeft = cls.burst;
             bot.burstTimer = 0;
           }
