@@ -4597,6 +4597,17 @@
     }
     if (!hit) return;
 
+    // Reject anchors occluded by solid geometry (no grappling through walls).
+    tmpVecA.set(playerPos.x, playerPos.y + EYE_OFFSET, playerPos.z);
+    losDirTmp.subVectors(hit.point, tmpVecA);
+    var hookOcclDist = losDirTmp.length();
+    if (hookOcclDist > 0.05) {
+      losDirTmp.divideScalar(hookOcclDist);
+      losRaycaster.set(tmpVecA, losDirTmp);
+      losRaycaster.far = hookOcclDist - 0.25;
+      if (losRaycaster.intersectObjects(colliderMeshes, false).length) return;
+    }
+
     var dist = playerPos.distanceTo(hit.point);
     var hookRangeNow = currentHookRange();
     if (dist > hookRangeNow) {
@@ -5547,39 +5558,44 @@
       var oz = Math.min(pos.z + halfD, c.maxZ) - Math.max(pos.z - halfD, c.minZ);
       if (oz <= 0) continue;
 
-      // Push along minimum penetration axis
+      // Push along minimum penetration axis. Side selection uses the incoming
+      // velocity direction first so fast entities are ejected back out of the
+      // face they entered instead of crossing the collider centre line.
       if (ox <= oy && ox <= oz) {
+        var pushLeft = vel.x > 0.01 ? true : (vel.x < -0.01 ? false : pos.x < (c.minX + c.maxX) * 0.5);
         if (recordWall) {
-          lastWallNormalX = (pos.x < (c.minX + c.maxX) * 0.5) ? -1 : 1;
+          lastWallNormalX = pushLeft ? -1 : 1;
           lastWallNormalZ = 0;
           lastWallAt = simNow;
         }
-        if (pos.x < (c.minX + c.maxX) * 0.5) {
-          pos.x -= ox;
+        if (pushLeft) {
+          pos.x = c.minX - halfW;
           if (vel.x > 0) vel.x = 0;
         } else {
-          pos.x += ox;
+          pos.x = c.maxX + halfW;
           if (vel.x < 0) vel.x = 0;
         }
       } else if (oz <= oy && oz <= ox) {
+        var pushBack = vel.z > 0.01 ? true : (vel.z < -0.01 ? false : pos.z < (c.minZ + c.maxZ) * 0.5);
         if (recordWall) {
           lastWallNormalX = 0;
-          lastWallNormalZ = (pos.z < (c.minZ + c.maxZ) * 0.5) ? -1 : 1;
+          lastWallNormalZ = pushBack ? -1 : 1;
           lastWallAt = simNow;
         }
-        if (pos.z < (c.minZ + c.maxZ) * 0.5) {
-          pos.z -= oz;
+        if (pushBack) {
+          pos.z = c.minZ - halfD;
           if (vel.z > 0) vel.z = 0;
         } else {
-          pos.z += oz;
+          pos.z = c.maxZ + halfD;
           if (vel.z < 0) vel.z = 0;
         }
       } else {
-        if (pos.y < (c.minY + c.maxY) * 0.5) {
-          pos.y -= oy;
+        var pushDown = vel.y > 0.01 ? true : (vel.y < -0.01 ? false : pos.y < (c.minY + c.maxY) * 0.5);
+        if (pushDown) {
+          pos.y = c.minY - halfH;
           if (vel.y > 0) vel.y = 0;
         } else {
-          pos.y += oy;
+          pos.y = c.maxY + halfH;
           if (vel.y < 0) vel.y = 0;
           isGrounded = true;
         }
@@ -8830,13 +8846,15 @@
     // Integrate player & resolve AABB collisions. Sub-step fast motion (max 0.2 m
     // per pass) so 22 m/s grapple swings cannot tunnel through thin gauntlet walls.
     var frameDist = Math.sqrt(velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z) * dt;
-    var subSteps = Math.min(16, Math.max(1, Math.ceil(frameDist / 0.2)));
+    var subSteps = Math.max(1, Math.ceil(frameDist / 0.15));
     var subDt = dt / subSteps;
     for (var subI = 0; subI < subSteps; subI++) {
       preResVelX = velocity.x;
       preResVelZ = velocity.z;
       playerPos.addScaledVector(velocity, subDt);
       grounded = resolveEntityAABB(playerPos, velocity, PLAYER_HALF_W, PLAYER_HALF_H, PLAYER_HALF_D, true);
+      // Second pass settles corner overlaps created by the first push.
+      if (resolveEntityAABB(playerPos, velocity, PLAYER_HALF_W, PLAYER_HALF_H, PLAYER_HALF_D, true)) grounded = true;
       clampToArena(playerPos, velocity);
     }
     // Island maps: the void kills — falling below the islands (or flinging
