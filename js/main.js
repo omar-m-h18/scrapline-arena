@@ -1389,7 +1389,7 @@
   var lastHitBadgeOpacity = '';
   var scoreboardOpen = false;
   var scoreboardTick = 0;
-  var sbBotOrder = [0, 1, 2];
+  var sbBotOrder = [];
   var simNow = 0;
   var playerHasActed = false;
   var lastDamageAt = -9999;
@@ -2179,6 +2179,8 @@
     setText(sbWeaponEl, (wNow ? wNow.name : 'Pistol') + ' (' + (reloadTimer > 0 ? 'Reload' : weaponAmmo) + ')');
 
     if (sbBotRowsEl) {
+      sbBotOrder.length = 0;
+      for (var sbiAll = 0; sbiAll < bots.length; sbiAll++) sbBotOrder.push(sbiAll);
       sbBotOrder.sort(function (ia, ib) {
         var ba = bots[ia];
         var bb = bots[ib];
@@ -2422,7 +2424,11 @@
     if (idx < 0) idx = 0;
     for (var step = 1; step <= WEAPON_ORDER.length; step++) {
       var cand = WEAPON_ORDER[(idx + dir * step + WEAPON_ORDER.length * 2) % WEAPON_ORDER.length];
-      if (ownedWeapons[cand]) { equipWeapon(cand); return; }
+      if (!ownedWeapons[cand]) continue;
+      var cw = WEAPONS[cand];
+      if (gameMode !== 'run' && gameMode !== 'pursuit' && cw && !cw.infinite && !(ammoStore[cand] > 0)) continue;
+      equipWeapon(cand);
+      return;
     }
   }
 
@@ -3002,6 +3008,34 @@
         if (cd > bestD) { bestD = cd; best = candV; }
       }
     }
+    if (currentVariantIslands) {
+      // Island variants have no global floor: only spawn above a real slab
+      // with enough room for the boss, otherwise it would drop into the void.
+      var bestIsland = null;
+      var bestIslandD = -1;
+      for (var bci = 0; bci < colliders.length; bci++) {
+        var bcol = colliders[bci];
+        var bw = bcol.maxX - bcol.minX;
+        var bd = bcol.maxZ - bcol.minZ;
+        if (bw < 4.4 || bd < 4.4) continue;
+        if (bcol.maxY - bcol.minY > 3.5) continue;
+        if (bcol.maxY < 0.5 || bcol.maxY > 18) continue;
+        var bmx = (bcol.minX + bcol.maxX) * 0.5;
+        var bmz = (bcol.minZ + bcol.maxZ) * 0.5;
+        var bBlock = collidersInXZRange(bmx - 1.2, bmx + 1.2, bmz - 1.2, bmz + 1.2);
+        var bBlocked = false;
+        for (var bbi = 0; bbi < bBlock.length; bbi++) {
+          var bb = bBlock[bbi];
+          if (bb === bcol) continue;
+          if (bb.maxY > bcol.maxY + 0.4 && bb.minY < bcol.maxY + 2.5) { bBlocked = true; break; }
+        }
+        if (bBlocked) continue;
+        var bCand = new THREE.Vector3(bmx, bcol.maxY + 1.5, bmz);
+        var bDist = bCand.distanceTo(playerPos);
+        if (bDist > bestIslandD) { bestIslandD = bDist; bestIsland = bCand; }
+      }
+      if (bestIsland) best = bestIsland;
+    }
     if (!best) best = new THREE.Vector3(0, 1.5, -(ARENA_HALF - 6));
     bossBot = createBot(3, BOSS_CLASS, best);
     bots.push(bossBot);
@@ -3106,6 +3140,7 @@
     botPartMeshes = withoutBossMeshes(botPartMeshes);
     grappleTargets = withoutBossMeshes(grappleTargets);
     botGrappleMeshes = withoutBossMeshes(botGrappleMeshes);
+    lambertSwapMeshes = withoutBossMeshes(lambertSwapMeshes);
     for (var hki = 0; hki < hooks.length; hki++) {
       if (hooks[hki].attachedBot === b) releaseHook(hki);
     }
@@ -3870,6 +3905,8 @@
     bot.sniperCooldown = (bot.className === 'Sniper' ? 6 : 1.5);
     bot.losCacheAt = -9999;
     bot.losCacheOk = false;
+    bot.aimLosCacheAt = -9999;
+    bot.aimLosCacheOk = false;
     // Match stats (bot.downs / bot.scrappedYou) intentionally persist across reboots; resetGame wipes them.
     if (bot.ropeMesh) bot.ropeMesh.visible = false;
     if (bot.teleMesh) bot.teleMesh.visible = false;
@@ -3893,6 +3930,7 @@
     if (bot.ropeMesh) bot.ropeMesh.visible = false;
     bot.grappleActive = false;
     if (bot.teleMesh) bot.teleMesh.visible = false;
+    if (sniperTargetRing) sniperTargetRing.visible = false;
     bot.sniperState = 0;
     score += 1;
     matchKills += 1;
@@ -4165,6 +4203,7 @@
     touchMoveY = 0;
     if (touchStickKnobEl) touchStickKnobEl.style.transform = '';
     pistolReloadLeft = 0;
+    reloadTimer = 0;
     fireCooldown = 0;
     lastCentreHit = null;
     playerPos.set(0, PLAYER_HALF_H + 0.05, spawnZ);
@@ -4922,7 +4961,6 @@
 
   function fireWeapon() {
     if (playerDead || bossCutsceneT > 0) return;
-    markPlayerActed();
     if (fireCooldown > 0 || reloadTimer > 0) return;
     var w = WEAPONS[currentWeapon];
     if (!w) return;
@@ -4943,6 +4981,7 @@
       return;
     }
 
+    markPlayerActed();
     if (gameMode === 'run' || gameMode === 'pursuit') startRunTimer();
     if (gameMode !== 'run' && gameMode !== 'pursuit') {
       weaponAmmo -= 1;
@@ -6109,11 +6148,18 @@
   var boltZAxisTmp = new THREE.Vector3(0, 0, 1);
 
   // Per-bot LOS cache (150ms TTL) so burst/sniper starts don't raycast every frame
-  function botHasLOS(bot, target, now) {
-    if ((now - bot.losCacheAt) < 150) return bot.losCacheOk;
+  function botHasLOS(bot, target, now, aimCheck) {
+    if (aimCheck) {
+      if ((now - bot.aimLosCacheAt) < 150) return bot.aimLosCacheOk;
+    } else if ((now - bot.losCacheAt) < 150) return bot.losCacheOk;
     var ok = hasLOS(botMuzzle(bot), target);
-    bot.losCacheAt = now;
-    bot.losCacheOk = ok;
+    if (aimCheck) {
+      bot.aimLosCacheAt = now;
+      bot.aimLosCacheOk = ok;
+    } else {
+      bot.losCacheAt = now;
+      bot.losCacheOk = ok;
+    }
     return ok;
   }
 
@@ -6132,7 +6178,7 @@
     botAimTmp.copy(playerPos).addScaledVector(velocity, leadTime);
     botAimTmp.y += 0.15;
     // LOS recheck before EACH bolt via 150ms cache: abort the burst into its pause on blockage
-    if (!botHasLOS(bot, botAimTmp, muzzle)) {
+    if (!botHasLOS(bot, botAimTmp, now, true)) {
       bot.burstLeft = 0;
       bot.burstPause = cls.burstPause * (0.85 + Math.random() * 0.4);
       return false;
@@ -9141,6 +9187,11 @@
         continue;
       }
 
+      // Boss entrance cutscene scripts position/rotation; skip AI during it.
+      if (bot.isBoss && bossCutsceneT > 0) {
+        bot.group.position.copy(bot.pos);
+        continue;
+      }
       if (bot.flashTimer > 0) {
         bot.flashTimer -= dt;
         if (bot.flashTimer <= 0) bot.armorMat.color.setHex(bot.baseColor);
@@ -9198,7 +9249,7 @@
       }
 
       // Seek last known player pos on lost LOS; timed moveGoal (sniper relocation) reuses this
-      if (!bot.grappleActive && !playerLOS && bot.lastSeenAt > -100 && (simNow - bot.lastSeenAt) > 1.5 && bot.lastKnownPlayerPos) {
+      if (!bot.grappleActive && !playerLOS && bot.lastSeenAt > -100 && (simNow - bot.lastSeenAt) > 1.5 && bot.lastKnownPlayerPos && simNow >= bot.moveGoalUntil) {
         var seekDx = bot.lastKnownPlayerPos.x - bot.pos.x;
         var seekDz = bot.lastKnownPlayerPos.z - bot.pos.z;
         if (seekDx * seekDx + seekDz * seekDz > 4) {
@@ -9213,6 +9264,8 @@
         var goalD2 = goalDx * goalDx + goalDz * goalDz;
         if (goalD2 <= 4) {
           bot.moveGoalUntil = -9999;
+          // Seek goal reached: stop re-arming until LOS is regained (updates lastSeenAt)
+          bot.lastSeenAt = -9999;
         } else {
           var goalD = Math.sqrt(goalD2);
           var goalSpeed = 6.8 * cls.speedMul;
@@ -9411,7 +9464,7 @@
           // Only start a burst with line-of-sight to the predicted aim point
           botAimTmp.copy(playerPos).addScaledVector(velocity, flatDist / cls.boltSpeed * (cls.lead || 0.75));
           botAimTmp.y += 0.15;
-          if (botHasLOS(bot, botAimTmp, now)) {
+          if (botHasLOS(bot, botAimTmp, now, true)) {
             bot.burstLeft = cls.burst;
             bot.burstTimer = 0;
           }
