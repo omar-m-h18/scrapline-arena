@@ -5487,8 +5487,17 @@
       releaseAllHooks();
       clearKeys();
       hideScoreboard();
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
     } else {
       recoverPointerState();
+      if (!rafId) {
+        lastTime = performance.now();
+        lastFpsTs = 0;
+        rafId = requestAnimationFrame(animate);
+      }
     }
   });
 
@@ -8368,9 +8377,29 @@
   var lastTime = performance.now();
   var hudTick = 0;
   var minimapTick = 0;
+  var fpsEl = document.getElementById('fps');
+  var fpsSamples = [];
+  var lastFpsTs = 0;
+  var lastFpsHudAt = 0;
+  var rafId = 0;
 
   function animate(now) {
-    requestAnimationFrame(animate);
+    if (document.hidden) {
+      rafId = 0;
+      return;
+    }
+    rafId = requestAnimationFrame(animate);
+    if (lastFpsTs > 0 && now > lastFpsTs) {
+      fpsSamples.push(now - lastFpsTs);
+      if (fpsSamples.length > 60) fpsSamples.shift();
+      if (fpsEl && now - lastFpsHudAt >= 500) {
+        lastFpsHudAt = now;
+        var fpsSum = 0;
+        for (var fpsI = 0; fpsI < fpsSamples.length; fpsI++) fpsSum += fpsSamples[fpsI];
+        fpsEl.textContent = Math.round(1000 / (fpsSum / fpsSamples.length)) + ' fps';
+      }
+    }
+    lastFpsTs = now;
     var dt = Math.min((now - lastTime) * 0.001, 0.05);
     lastTime = now;
     if (dt <= 0) return;
@@ -9559,5 +9588,5 @@
   if (applyArenaVariant(selectedArenaVariantId)) resetGame();
   updateHUD();
   setStatus('Click Play or canvas to grapple!');
-  requestAnimationFrame(animate);
+  rafId = requestAnimationFrame(animate);
 })();

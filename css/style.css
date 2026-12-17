@@ -191,6 +191,16 @@ canvas { display: block; }
 
 #ui p { margin: 0; max-width: 340px; font-size: 0.82em; }
 
+#fps {
+  margin-top: 0.18rem;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: rgba(226, 232, 240, 0.6);
+  opacity: 0.85;
+}
+
 #minimapPanel {
   width: fit-content;
   padding: 0.65rem 0.7rem 0.7rem;
