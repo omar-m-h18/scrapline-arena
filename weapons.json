@@ -1,0 +1,70 @@
+{
+  "pistol": {
+    "name": "Pistol",
+    "maxAmmo": 12,
+    "cooldown": 0.22,
+    "reloadTime": 2.2,
+    "damage": 30,
+    "knockback": 8,
+    "color": 16436245,
+    "vmColor": 9741240,
+    "infinite": true
+  },
+  "pulse": {
+    "name": "Pulse",
+    "maxAmmo": 30,
+    "cooldown": 0.09,
+    "damage": 12,
+    "knockback": 5,
+    "color": 16436245,
+    "vmColor": 15381256,
+    "infinite": false
+  },
+  "shotgun": {
+    "name": "Shotgun",
+    "maxAmmo": 8,
+    "cooldown": 0.65,
+    "damage": 18,
+    "pellets": 7,
+    "spread": 0.085,
+    "knockback": 14,
+    "color": 16347926,
+    "vmColor": 15357964,
+    "infinite": false,
+    "choke": false,
+    "chokeSpread": 0.04,
+    "chokeDamage": 12
+  },
+  "railgun": {
+    "name": "Railgun",
+    "maxAmmo": 5,
+    "cooldown": 0.85,
+    "damage": 95,
+    "knockback": 26,
+    "color": 2282478,
+    "vmColor": 440020,
+    "infinite": false
+  },
+  "rpg": {
+    "name": "RPG",
+    "maxAmmo": 4,
+    "cooldown": 0.85,
+    "damage": 85,
+    "splashRadius": 7.5,
+    "knockback": 28,
+    "color": 15680580,
+    "vmColor": 14427686,
+    "infinite": false
+  },
+  "arc": {
+    "name": "Arc Lance",
+    "maxAmmo": 6,
+    "cooldown": 0.85,
+    "damage": 34,
+    "chainDamage": 16,
+    "knockback": 12,
+    "color": 6809849,
+    "vmColor": 6809849,
+    "infinite": false
+  }
+}

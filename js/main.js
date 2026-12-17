@@ -426,224 +426,10 @@
   var selectedArenaVariantId = 'classic';
   var activeArenaVariantId = 'classic';
 
-  var ARENA_VARIANT_DEFS = {
-    classic: {
-      id: 'classic',
-      half: 30,
-      baseHalf: 24,
-      hookRange: 55,
-      floorColor: 0x1e2542,
-      palette: { background: 0x14182e, fog: 0x14182e, hemiSky: 0xaecbff, hemiGround: 0x262b44, dir: 0xffffff, fill: 0x66aaff, wall: 0x263159, trim: 0x38bdf8, gridCenter: 0x3b82f6, gridLine: 0x2a355d },
-      blocks: [
-        [-16, 9, -16, 3.2, 18, 3.2, 0x0ea5e9, 0x7dd3fc],
-        [16, 9, -16, 3.2, 18, 3.2, 0x0ea5e9, 0x7dd3fc],
-        [-16, 9, 16, 3.2, 18, 3.2, 0x0ea5e9, 0x7dd3fc],
-        [16, 9, 16, 3.2, 18, 3.2, 0x0ea5e9, 0x7dd3fc],
-        [0, 6, 0, 8, 1, 8, 0x6366f1, 0xa5b4fc],
-        [-12, 4, 0, 6, 0.9, 6, 0x38bdf8, 0x7dd3fc],
-        [12, 4, 0, 6, 0.9, 6, 0x38bdf8, 0x7dd3fc],
-        [0, 4, -13, 7, 0.9, 5, 0x10b981, 0x6ee7b7],
-        [0, 4, 13, 7, 0.9, 5, 0x10b981, 0x6ee7b7],
-        [0, 9.5, -18, 8, 0.9, 4.5, 0xf59e0b, 0xfcd34d],
-        [0, 9.5, 18, 8, 0.9, 4.5, 0xf59e0b, 0xfcd34d],
-        [-12, 1.0, -5.5, 3, 2.0, 2.5, 0x334155, 0x64748b],
-        [-12, 2.5, -3.5, 3, 2.0, 2.0, 0x475569, 0x94a3b8],
-        [12, 1.0, 5.5, 3, 2.0, 2.5, 0x334155, 0x64748b],
-        [12, 2.5, 3.5, 3, 2.0, 2.0, 0x475569, 0x94a3b8],
-        [-7, 1.1, -4, 2.2, 2.2, 2.2, 0x475569, 0xf59e0b],
-        [7, 1.1, 4, 2.2, 2.2, 2.2, 0x475569, 0xf59e0b],
-        [-5, 0.7, 9, 3.4, 1.4, 1.2, 0x334155, 0x22d3ee],
-        [5, 0.7, -9, 3.4, 1.4, 1.2, 0x334155, 0x22d3ee],
-        [-18, 1.4, 0, 2.0, 2.8, 2.0, 0x3b4a63, 0xa855f7],
-        [18, 1.4, 0, 2.0, 2.8, 2.0, 0x3b4a63, 0xa855f7],
-        [0, 0.7, 11, 3, 1.4, 3, 0xfacc15, 0xfde68a],
-        [0, 14.5, 0, 46, 1.2, 1.4, 0xec4899, 0xf9a8d4],
-        [0, 14.5, 0, 1.4, 1.2, 46, 0xec4899, 0xf9a8d4],
-        [-10, 12.2, -10, 1.2, 1.2, 10, 0xa855f7, 0xd8b4fe],
-        [10, 12.2, 10, 1.2, 1.2, 10, 0xa855f7, 0xd8b4fe],
-        [23.2, 5, -2, 1.6, 10, 5, 0xb45309, 0xfbbf24]
-      ],
-      rings: [
-        [0, 11, 0, 3.2, 0x22d3ee],
-        [-10, 9.5, -10, 2.2, 0xa855f7],
-        [10, 9.5, 10, 2.2, 0xf97316]
-      ],
-      pickupPositions: [[-12, 5.1, 0], [0, 7.2, 0], [12, 5.1, 0], [0, 2, 11], [0, 5.1, -13]],
-      padPositions: [[-10, -10], [10, 10]],
-      botSpawns: [[12, 1.5, -12], [0, 7.5, 0], [-14, 1.5, 8]]
-    },
-    foundry: {
-      id: 'foundry',
-      half: 40,
-      baseHalf: 32,
-      hookRange: 62,
-      floorColor: 0x2a180e,
-      palette: { background: 0x1e120c, fog: 0x1e120c, hemiSky: 0xffc9a3, hemiGround: 0x3a2010, dir: 0xffd9b0, fill: 0xff8c42, wall: 0x4a2b18, trim: 0xff8c42, gridCenter: 0xd97706, gridLine: 0x4a2b18 },
-      blocks: [
-        [-22, 7, -22, 3, 14, 3, 0x7c421e, 0xff8c42],
-        [22, 7, -22, 3, 14, 3, 0x7c421e, 0xff8c42],
-        [-22, 7, 22, 3, 14, 3, 0x7c421e, 0xff8c42],
-        [22, 7, 22, 3, 14, 3, 0x7c421e, 0xff8c42],
-        [-22, 7, 0, 3, 14, 3, 0x7c421e, 0xff8c42],
-        [22, 7, 0, 3, 14, 3, 0x7c421e, 0xff8c42],
-        [0, 6.5, 0, 9, 1, 9, 0x8a4b24, 0xff8c42],
-        [-16, 4.5, 0, 6, 1, 6, 0xa85b2a, 0xff8c42],
-        [16, 4.5, 0, 6, 1, 6, 0xa85b2a, 0xff8c42],
-        [0, 6.5, -18, 8, 1, 8, 0xb45309, 0xff8c42],
-        [0, 4.5, 18, 8, 1, 6, 0xa85b2a, 0xff8c42],
-        [-16, 1.0, -5.5, 3, 2.0, 2.5, 0x5b3a24, 0xff8c42],
-        [-16, 2.5, -3.5, 3, 2.0, 2.0, 0x6b4429, 0xff8c42],
-        [16, 1.0, 5.5, 3, 2.0, 2.5, 0x5b3a24, 0xff8c42],
-        [16, 2.5, 3.5, 3, 2.0, 2.0, 0x6b4429, 0xff8c42],
-        [-8, 1.1, -24, 2.2, 2.2, 2.2, 0x5b3a24, 0xff8c42],
-        [8, 1.1, -24, 2.2, 2.2, 2.2, 0x5b3a24, 0xff8c42],
-        [-24, 1.4, 18, 2.0, 2.8, 2.0, 0x6b4429, 0xff8c42],
-        [24, 1.4, -8, 2.0, 2.8, 2.0, 0x6b4429, 0xff8c42],
-        [-7, 1.1, -4, 2.2, 2.2, 2.2, 0x5b3a24, 0xff8c42],
-        [7, 1.1, 4, 2.2, 2.2, 2.2, 0x5b3a24, 0xff8c42],
-        [-5, 0.7, 9, 3.4, 1.4, 1.2, 0x6b4429, 0xff8c42],
-        [5, 0.7, -9, 3.4, 1.4, 1.2, 0x6b4429, 0xff8c42],
-        [-10, 0.7, 14, 3.4, 1.4, 1.2, 0x5b3a24, 0xff8c42],
-        [0, 0.7, 19, 3.4, 1.4, 1.2, 0xd97706, 0xff8c42],
-        [0, 12, -14, 60, 1.2, 1.4, 0x9a3412, 0xff8c42],
-        [14, 13, 0, 1.4, 1.2, 60, 0x9a3412, 0xff8c42]
-      ],
-      rings: [
-        [0, 11, 0, 4.0, 0xff8c42],
-        [-14, 9.5, -14, 2.6, 0xff8c42],
-        [14, 9.5, 14, 2.6, 0xff8c42]
-      ],
-      pickupPositions: [[-16, 5.1, 0], [0, 7.2, -18], [16, 5.1, 0], [0, 2, 19], [0, 5.65, 18]],
-      padPositions: [[-16, -16], [16, 16]],
-      botSpawns: [[18, 1.5, -18], [0, 8.0, 0], [-20, 1.5, 12]]
-    },
-    spire: {
-      id: 'spire',
-      half: 44,
-      baseHalf: 36,
-      islands: true,
-      hookRange: 66,
-      floorColor: 0x1b1533,
-      palette: { background: 0x120e24, fog: 0x120e24, hemiSky: 0xc4b5fd, hemiGround: 0x1e1b3a, dir: 0xe9d5ff, fill: 0x8b5cf6, wall: 0x2e2456, trim: 0xa78bfa, gridCenter: 0x8b5cf6, gridLine: 0x2e2456 },
-      blocks: [
-        [-26, 9, -26, 3, 18, 3, 0x3b2d6b, 0xa78bfa],
-        [26, 9, -26, 3, 18, 3, 0x3b2d6b, 0xa78bfa],
-        [-26, 9, 26, 3, 18, 3, 0x3b2d6b, 0xa78bfa],
-        [26, 9, 26, 3, 18, 3, 0x3b2d6b, 0xa78bfa],
-        [-26, 9, 0, 3, 18, 3, 0x3b2d6b, 0xa78bfa],
-        [26, 9, 0, 3, 18, 3, 0x3b2d6b, 0xa78bfa],
-        [0, 9, -26, 3, 18, 3, 0x3b2d6b, 0xa78bfa],
-        [0, 9.5, 0, 8, 1, 8, 0x4c3a8a, 0xa78bfa],
-        [-18, 4.5, 0, 6, 1, 6, 0x5540a0, 0xa78bfa],
-        [18, 4.5, 0, 6, 1, 6, 0x5540a0, 0xa78bfa],
-        [0, 6.5, -20, 8, 1, 8, 0x6d28d9, 0xa78bfa],
-        [0, 4.5, 20, 8, 1, 6, 0x5540a0, 0xa78bfa],
-        [-18, 1.0, -5.5, 3, 2.0, 2.5, 0x2e2456, 0xa78bfa],
-        [-18, 2.5, -3.5, 3, 2.0, 2.0, 0x3b2d6b, 0xa78bfa],
-        [18, 1.0, 5.5, 3, 2.0, 2.5, 0x2e2456, 0xa78bfa],
-        [18, 2.5, 3.5, 3, 2.0, 2.0, 0x3b2d6b, 0xa78bfa],
-        [-10, 1.1, 26, 2.2, 2.2, 2.2, 0x3b2d6b, 0xa78bfa],
-        [10, 1.1, 26, 2.2, 2.2, 2.2, 0x3b2d6b, 0xa78bfa],
-        [26, 1.4, -8, 2.0, 2.8, 2.0, 0x4c3a8a, 0xa78bfa],
-        [-26, 1.4, -12, 2.0, 2.8, 2.0, 0x4c3a8a, 0xa78bfa],
-        [-7, 1.1, -4, 2.2, 2.2, 2.2, 0x3b2d6b, 0xa78bfa],
-        [7, 1.1, 4, 2.2, 2.2, 2.2, 0x3b2d6b, 0xa78bfa],
-        [-5, 0.7, 9, 3.4, 1.4, 1.2, 0x4c3a8a, 0xa78bfa],
-        [5, 0.7, -9, 3.4, 1.4, 1.2, 0x4c3a8a, 0xa78bfa],
-        [0, 0.7, 23, 3.4, 1.4, 1.2, 0x7c3aed, 0xa78bfa],
-        [0, 14, -18, 68, 1.2, 1.4, 0x6d28d9, 0xa78bfa],
-        [18, 15, 0, 1.4, 1.2, 68, 0x6d28d9, 0xa78bfa]
-      ],
-      rings: [
-        [0, 14, 0, 4.2, 0xa78bfa],
-        [-16, 11, -16, 2.8, 0xa78bfa],
-        [16, 11, 16, 2.8, 0xa78bfa]
-      ],
-      pickupPositions: [[-18, 5.1, 0], [0, 7.2, -20], [18, 5.1, 0], [0, 2, 23], [0, 5.65, 20]],
-      padPositions: [[-20, -20], [20, 20]],
-      botSpawns: [[22, 1.5, -20], [0, 11.0, 0], [-24, 1.5, 14]]
-    },
-    crater: {
-      id: 'crater',
-      half: 38,
-      baseHalf: 30,
-      hookRange: 58,
-      floorColor: 0x16241c,
-      palette: { background: 0x0b1410, fog: 0x0b1410, hemiSky: 0x8fd8c0, hemiGround: 0x1a2b22, dir: 0xe8fff4, fill: 0x34d399, wall: 0x1f3329, trim: 0x34d399, gridCenter: 0x10b981, gridLine: 0x1f3329 },
-      blocks: [
-        [-11, 2, 0, 3, 4, 14, 0x2f4f3e, 0x34d399],
-        [11, 2, 0, 3, 4, 14, 0x2f4f3e, 0x34d399],
-        [0, 2, -11, 14, 4, 3, 0x2f4f3e, 0x34d399],
-        [0, 2, 11, 14, 4, 3, 0x2f4f3e, 0x34d399],
-        [0, 0.4, 0, 7, 0.8, 7, 0x2f4f3e, 0x34d399],
-        [17, 8, 0, 3, 16, 3, 0x2f4f3e, 0x34d399],
-        [-17, 8, 0, 3, 16, 3, 0x2f4f3e, 0x34d399],
-        [0, 8, -17, 3, 16, 3, 0x2f4f3e, 0x34d399],
-        [12, 8, 12, 3, 16, 3, 0x2f4f3e, 0x34d399],
-        [-12, 8, -12, 3, 16, 3, 0x2f4f3e, 0x34d399],
-        [12, 8, -12, 3, 16, 3, 0x2f4f3e, 0x34d399],
-        [-12, 8, 12, 3, 16, 3, 0x2f4f3e, 0x34d399],
-        [24, 10, 24, 4, 20, 4, 0x2f4f3e, 0x34d399],
-        [-24, 10, -24, 4, 20, 4, 0x2f4f3e, 0x34d399],
-        [24, 10, -24, 4, 20, 4, 0x2f4f3e, 0x34d399],
-        [-24, 10, 24, 4, 20, 4, 0x2f4f3e, 0x34d399],
-        [0, 13, -17, 56, 1.2, 1.4, 0x2f4f3e, 0x34d399],
-        [17, 14, 0, 1.4, 1.2, 56, 0x2f4f3e, 0x34d399],
-        [-7, 1.1, -4, 2.2, 2.2, 2.2, 0x2f4f3e, 0x34d399],
-        [7, 1.1, 4, 2.2, 2.2, 2.2, 0x2f4f3e, 0x34d399],
-        [-20, 1.1, 8, 2.2, 2.2, 2.2, 0x2f4f3e, 0x34d399],
-        [20, 1.1, -8, 2.2, 2.2, 2.2, 0x2f4f3e, 0x34d399],
-        [0, 0.7, 17, 3.4, 1.4, 1.2, 0xfacc15, 0xfde68a]
-      ],
-      rings: [
-        [0, 10, 0, 3.4, 0x34d399],
-        [-12, 9, 12, 2.4, 0x34d399],
-        [12, 9, -12, 2.4, 0x34d399]
-      ],
-      pickupPositions: [[-11, 4.7, 0], [0, 4.7, -11], [11, 4.7, 0], [0, 2, 17], [0, 4.7, 11]],
-      padPositions: [[-19, -19], [19, 19]],
-      botSpawns: [[20, 1.5, -20], [0, 5.0, -11], [-20, 1.5, 12]]
-    },
-    shatter: {
-      id: 'shatter',
-      half: 48,
-      baseHalf: 40,
-      islands: true,
-      hookRange: 70,
-      floorColor: 0x241019,
-      palette: { background: 0x170a12, fog: 0x170a12, hemiSky: 0xffc4d6, hemiGround: 0x2b1220, dir: 0xffe4ec, fill: 0xfb7185, wall: 0x3a1626, trim: 0xfb7185, gridCenter: 0xf43f5e, gridLine: 0x3a1626 },
-      blocks: [
-        [-20, 3, -20, 12, 6, 12, 0x4a1f33, 0xfb7185],
-        [20, 3, -20, 12, 6, 12, 0x4a1f33, 0xfb7185],
-        [-20, 3, 20, 12, 6, 12, 0x4a1f33, 0xfb7185],
-        [20, 3, 20, 12, 6, 12, 0x4a1f33, 0xfb7185],
-        [32, 9, 32, 3, 18, 3, 0x4a1f33, 0xfb7185],
-        [-32, 9, -32, 3, 18, 3, 0x4a1f33, 0xfb7185],
-        [32, 9, -32, 3, 18, 3, 0x4a1f33, 0xfb7185],
-        [-32, 9, 32, 3, 18, 3, 0x4a1f33, 0xfb7185],
-        [20, 7, 0, 3, 14, 3, 0x4a1f33, 0xfb7185],
-        [-20, 7, 0, 3, 14, 3, 0x4a1f33, 0xfb7185],
-        [0, 7, -20, 3, 14, 3, 0x4a1f33, 0xfb7185],
-        [0, 9.5, 0, 8, 1, 8, 0x4a1f33, 0xfb7185],
-        [0, 4.5, 20, 8, 1, 6, 0x4a1f33, 0xfb7185],
-        [0, 13, 0, 76, 1.2, 1.4, 0x4a1f33, 0xfb7185],
-        [0, 14, 0, 1.4, 1.2, 76, 0x4a1f33, 0xfb7185],
-        [-7, 1.1, -4, 2.2, 2.2, 2.2, 0x4a1f33, 0xfb7185],
-        [7, 1.1, 4, 2.2, 2.2, 2.2, 0x4a1f33, 0xfb7185],
-        [24, 1.1, 8, 2.2, 2.2, 2.2, 0x4a1f33, 0xfb7185],
-        [-24, 1.1, -8, 2.2, 2.2, 2.2, 0x4a1f33, 0xfb7185],
-        [0, 0.7, 27, 3.4, 1.4, 1.2, 0xfacc15, 0xfde68a]
-      ],
-      rings: [
-        [0, 12, 0, 4.4, 0xfb7185],
-        [-20, 10, -20, 2.8, 0xfb7185],
-        [20, 10, 20, 2.8, 0xfb7185]
-      ],
-      pickupPositions: [[-20, 6.7, -20], [20, 6.7, -20], [-20, 6.7, 20], [0, 2, 27], [0, 5.65, 20]],
-      padPositions: [[-26, -26], [26, 26]],
-      botSpawns: [[28, 1.5, -28], [0, 11.0, 0], [-28, 1.5, 24]]
-    }
-  };
+  var ARENA_VARIANT_DEFS = window.SCRAPLINE_ARENA_VARIANT_DEFS || {};
+  if (!ARENA_VARIANT_DEFS.classic) {
+    console.error('Arena variant data missing — check levels/arena-variants.json');
+  }
 
   function loadArenaVariantId() {
     try {
@@ -2575,73 +2361,11 @@
   }
 
   // Weapons config
-  var WEAPONS = {
-    pistol: {
-      name: 'Pistol',
-      maxAmmo: 12,
-      cooldown: 0.22,
-      reloadTime: 2.2,
-      damage: 30,
-      knockback: 8,
-      color: 0xfacc15,
-      vmColor: 0x94a3b8,
-      infinite: true
-    },
-    pulse: {
-      name: 'Pulse',
-      maxAmmo: 30,
-      cooldown: 0.09,
-      damage: 12,
-      knockback: 5,
-      color: 0xfacc15,
-      vmColor: 0xeab308,
-      infinite: false
-    },
-    shotgun: {
-      name: 'Shotgun',
-      maxAmmo: 8,
-      cooldown: 0.65,
-      damage: 18,
-      pellets: 7,
-      spread: 0.085,
-      knockback: 14,
-      color: 0xf97316,
-      vmColor: 0xea580c,
-      infinite: false
-    },
-    railgun: {
-      name: 'Railgun',
-      maxAmmo: 5,
-      cooldown: 0.85,
-      damage: 95,
-      knockback: 26,
-      color: 0x22d3ee,
-      vmColor: 0x06b6d4,
-      infinite: false
-    },
-    rpg: {
-      name: 'RPG',
-      maxAmmo: 4,
-      cooldown: 0.85,
-      damage: 85,
-      splashRadius: 7.5,
-      knockback: 28,
-      color: 0xef4444,
-      vmColor: 0xdc2626,
-      infinite: false
-    },
-    arc: {
-      name: 'Arc Lance',
-      maxAmmo: 6,
-      cooldown: 0.85,
-      damage: 34,
-      chainDamage: 16,
-      knockback: 12,
-      color: 0x67e8f9,
-      vmColor: 0x67e8f9,
-      infinite: false
-    }
-  };
+  var WEAPONS = window.SCRAPLINE_WEAPONS || {};
+  if (!WEAPONS.pistol) {
+    console.error('Weapon data missing — check weapons.json');
+  }
+
   var WEAPON_ORDER = ['pistol', 'pulse', 'shotgun', 'railgun', 'rpg', 'arc'];
   var ownedWeapons = { pistol: true };
   var ammoStore = { pistol: 12, pulse: 30, shotgun: 8, railgun: 5, rpg: 4, arc: 6 };
@@ -2652,6 +2376,7 @@
   var fireCooldown = 0;
   var reloadTimer = 0;
   var pistolReloadLeft = 0;
+  var playerChoke = false;
 
   for (var vmwi = 0; vmwi < WEAPON_ORDER.length; vmwi++) {
     var vwt = WEAPON_ORDER[vmwi];
@@ -2680,6 +2405,17 @@
     for (var vwk in vmWeaponModels) {
       if (Object.prototype.hasOwnProperty.call(vmWeaponModels, vwk)) vmWeaponModels[vwk].visible = (vwk === type);
     }
+    updateHUD();
+  }
+
+  // Shotgun alt-mode: tighten pellet spread at the cost of per-pellet damage.
+  function toggleChoke() {
+    if (currentWeapon !== 'shotgun') {
+      setStatus('Choke toggle applies to the Shotgun only');
+      return;
+    }
+    playerChoke = !playerChoke;
+    setStatus(playerChoke ? 'Shotgun choke ON — tight spread, lower damage' : 'Shotgun choke OFF — standard spread');
     updateHUD();
   }
 
@@ -4467,6 +4203,7 @@
     ammoStore = { pistol: 12, pulse: 30, shotgun: 8, railgun: 5, rpg: 4, arc: 6 };
     prevWeapon = 'pistol';
     currentWeapon = 'pistol';
+    playerChoke = false;
     weaponAmmo = WEAPONS.pistol.maxAmmo;
     equipWeapon('pistol');
     if (killfeedEl) { try { killfeedEl.innerHTML = ''; } catch (e1) {} }
@@ -5188,6 +4925,12 @@
     if (fireCooldown > 0 || reloadTimer > 0) return;
     var w = WEAPONS[currentWeapon];
     if (!w) return;
+    if (currentWeapon === 'shotgun' && playerChoke) {
+      w = Object.assign({}, w, {
+        spread: (w.chokeSpread !== undefined ? w.chokeSpread : w.spread),
+        damage: (w.chokeDamage !== undefined ? w.chokeDamage : w.damage)
+      });
+    }
 
     if (weaponAmmo <= 0 && gameMode !== 'run' && gameMode !== 'pursuit') {
       if (w.infinite) {
@@ -5368,7 +5111,7 @@
     }
   }
 
-  var CODE_KEY_MAP = { KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd', KeyQ: 'q', KeyE: 'e', KeyF: 'f', KeyC: 'c', KeyM: 'm', KeyR: 'r', KeyT: 't', Digit1: '1', Digit2: '2', Digit3: '3', Digit4: '4', Digit5: '5', Digit6: '6', Space: ' ' };
+  var CODE_KEY_MAP = { KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd', KeyQ: 'q', KeyE: 'e', KeyF: 'f', KeyC: 'c', KeyM: 'm', KeyR: 'r', KeyT: 't', KeyB: 'b', Digit1: '1', Digit2: '2', Digit3: '3', Digit4: '4', Digit5: '5', Digit6: '6', Space: ' ' };
   function codeToKey(e) {
     if (e && e.code && CODE_KEY_MAP[e.code]) return CODE_KEY_MAP[e.code];
     return (e && typeof e.key === 'string') ? e.key.toLowerCase() : '';
@@ -5467,6 +5210,8 @@
       if (!e.repeat) shootHook(1);
     } else if (k === 'v' && !e.repeat) {
       setThirdPerson(!thirdPerson, true);
+    } else if (k === 'b' && !e.repeat) {
+      toggleChoke();
     } else if (actDown === 'prevWeapon') {
       if (prevWeapon && ownedWeapons[prevWeapon] && prevWeapon !== currentWeapon) {
         if (!WEAPONS[prevWeapon].infinite && ammoStore[prevWeapon] <= 0) {
@@ -6033,9 +5778,10 @@
     setText(hudScoreEl, String(score));
     if (hudWeaponEl) {
       var w = WEAPONS[currentWeapon];
+      var chokeTag = (playerChoke && currentWeapon === 'shotgun') ? ' · CHOKE' : '';
       setText(hudWeaponEl, reloadTimer > 0
         ? w.name + ' (Reload)'
-        : w.name + ' (' + weaponAmmo + ')');
+        : w.name + ' (' + weaponAmmo + ')' + chokeTag);
     }
     if (hudSpeedEl) {
       if (gameMode === 'run') {
@@ -7636,6 +7382,7 @@
     ammoStore = { pistol: WEAPONS.pistol.maxAmmo, pulse: WEAPONS.pulse.maxAmmo, shotgun: WEAPONS.shotgun.maxAmmo, railgun: WEAPONS.railgun.maxAmmo, rpg: WEAPONS.rpg.maxAmmo, arc: WEAPONS.arc.maxAmmo };
     prevWeapon = 'pistol';
     currentWeapon = 'pistol';
+    playerChoke = false;
     weaponAmmo = WEAPONS.pistol.maxAmmo;
     equipWeapon('pistol');
     lastPassedCenter.copy(PURSUIT_SPAWN);
@@ -7869,6 +7616,7 @@
     ammoStore = { pistol: WEAPONS.pistol.maxAmmo, pulse: WEAPONS.pulse.maxAmmo, shotgun: WEAPONS.shotgun.maxAmmo, railgun: WEAPONS.railgun.maxAmmo, rpg: WEAPONS.rpg.maxAmmo, arc: WEAPONS.arc.maxAmmo };
     prevWeapon = 'pistol';
     currentWeapon = 'pistol';
+    playerChoke = false;
     weaponAmmo = WEAPONS.pistol.maxAmmo;
     equipWeapon('pistol');
     lastPassedCenter.copy(course.spawn);

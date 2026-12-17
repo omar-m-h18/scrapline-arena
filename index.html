@@ -315,7 +315,7 @@
             <li><span class="control-name">Scoreboard</span><span class="control-keys"><span class="control-note">Hold</span><kbd>Tab</kbd></span></li>
             <li class="run-only-row"><span class="control-name">Gauntlet</span><span class="control-keys"><kbd>R</kbd><span class="control-note">Restart run ·</span><kbd>C</kbd><span class="control-note">Slide ·</span><kbd>Space</kbd><span class="control-note">wallride-jump ·</span><span class="control-note">Shoot orange cores (</span><kbd>F</kbd><span class="control-note">/ smart-LMB)</span></span></li>
           </ul>
-            <p class="controls-advanced">C slide · hold Space to bhop · Q last weapon · E/Shift hold-fire · M mute SFX</p>
+            <p class="controls-advanced">C slide · hold Space to bhop · Q last weapon · B shotgun choke · E/Shift hold-fire · M mute SFX</p>
             <p class="controls-training">Training: follow the cyan arrow · Skip anytime in the training HUD</p>
             <div id="touchHelp">Touch — left stick move · drag canvas to look · GRAPPLE smart-clicks · guns auto-equip on pickup · tap a gun slot to equip · SLIDE button: slide on longer runs · SWAP cycles guns · drag anywhere left to move</div>
           </details>
@@ -365,6 +365,9 @@
             </details>
           </div>
           <p class="overlay-foot">No pilots. No crews. Just chassis, charge and scrap.</p>
+          <div class="overlay-changelog-row">
+            <button id="showChangelogBtn" class="btn changelog-btn" type="button">CHANGELOG</button>
+          </div>
         </div>
       </div>
 
@@ -408,7 +411,44 @@
       </div>
     </section>
   </main>
+
+  <div id="changelogModal" role="dialog" aria-modal="true" aria-label="Changelog" hidden>
+    <div class="changelog-card">
+      <button id="closeChangelogBtn" class="changelog-close" type="button" aria-label="Close changelog">✕</button>
+      <p class="overlay-kicker">Scrapline Arena // Patch Notes</p>
+      <h2>Changelog</h2>
+      <ul class="changelog-list">
+        <li><strong>v0.7</strong> — New <strong>Shotgun Choke</strong> alt-mode (press <kbd>B</kbd> while holding the Shotgun): tighter spread, lower per-pellet damage. Arena variants and weapon config are now loaded from static JSON. Collision queries use a uniform 8 m cell grid.</li>
+        <li><strong>v0.6</strong> — Fixed “Click to Play” visibility after restarts and match wins. Boss scoreboard row, island boss spawn, pistol reload reset, pursuit drone activation, and practice/training progression guards fixed.</li>
+      </ul>
+    </div>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
-  <script src="js/main.js"></script>
+  <script src="js/changelog.js"></script>
+  <script>
+    (function () {
+      function loadJson(url) {
+        return fetch(url).then(function (r) {
+          if (!r.ok) throw new Error(url + ' → HTTP ' + r.status);
+          return r.json();
+        });
+      }
+      Promise.all([loadJson('levels/arena-variants.json'), loadJson('weapons.json')])
+        .then(function (data) {
+          window.SCRAPLINE_ARENA_VARIANT_DEFS = data[0];
+          window.SCRAPLINE_WEAPONS = data[1];
+          var s = document.createElement('script');
+          s.src = 'js/main.js';
+          s.onerror = function () { console.error('Failed to load js/main.js'); };
+          document.body.appendChild(s);
+        })
+        .catch(function (err) {
+          console.error('Scrapline Arena data load failed:', err);
+          var st = document.getElementById('status');
+          if (st) st.textContent = 'Data load failed — serve over HTTP (GitHub Pages). ' + err.message;
+        });
+    })();
+  </script>
 </body>
 </html>
