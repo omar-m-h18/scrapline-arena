@@ -4199,6 +4199,15 @@
     playerScrap = 0;
     unitsScrap = 0;
     lockMatchProfile();
+    // Clear run/pursuit state that persists across resets
+    pursuitStarted = false;
+    pursuitFinished = false;
+    pursuitSavedCourseIdx = -1;
+    rebootCount = 0;
+    rebootWarned = false;
+    stuckTimerRun = 0;
+    wrongRingAt = new Array(RUN_COURSES[0] ? RUN_COURSES[0].rings.length : 10);
+    for (var wri = 0; wri < wrongRingAt.length; wri++) wrongRingAt[wri] = 0;
   refreshCourseLocks();
     ownedWeapons = { pistol: true };
     ammoStore = { pistol: 12, pulse: 30, shotgun: 8, railgun: 5, rpg: 4, arc: 6 };
@@ -8009,7 +8018,7 @@
     var prevSplits = rec.splits;
     var isFirstRun = (typeof prevBest !== 'number');
     var isNewBest = !isPractice && !isTraining && (isFirstRun || finalTime < prevBest);
-    if (!isPractice && stagesData.cleared.indexOf(currentCourseIdx) < 0) {
+    if (!isPractice && !isTraining && stagesData.cleared.indexOf(currentCourseIdx) < 0) {
       stagesData.cleared.push(currentCourseIdx);
       saveStages();
     }
@@ -8192,7 +8201,7 @@
       updateSentryCycle(course.sentry, dt, now);
     }
     // Touch slide button / stick held off-center starts the timer (sustained ~0.25s)
-    if (!runStarted && !runFinished) {
+    if (!runStarted && !runFinished && !practiceMode && !course.training) {
       var touchMag2 = touchMoveX * touchMoveX + touchMoveY * touchMoveY;
       if (touchMag2 > 0.04 || touchSlideHeld || padMoveMag > 0.2) {
         touchMoveTimerRun += dt;
