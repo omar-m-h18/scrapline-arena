@@ -7313,9 +7313,10 @@
       for (var sdi4 = 0; sdi4 < spiderDrones.length; sdi4++) {
         var sd4 = spiderDrones[sdi4];
         if (sd4.active) continue;
+        var spawnPos4 = new THREE.Vector3(points[swi][0], 0, points[swi][1]);
+        if (playerPos.distanceTo(spawnPos4) < 8) continue;
         activateDrone(sd4, points[swi][0], points[swi][1], 'hunt');
         spawnExplosion(sd4.pos, 0xffaa33, 1.2);
-        break;
       }
     }
   }
@@ -7487,7 +7488,7 @@
     setText(runBestEl, (pursuitBest !== null && typeof pursuitBest === 'number') ? 'BEST ' + fmtTime(pursuitBest) : 'BEST --:--');
     if (runResultTotalEl) runResultTotalEl.style.display = 'none';
     if (runNextBtnEl) runNextBtnEl.style.display = 'none';
-    if (runResultsEl && runResultsEl.classList) runResultsEl.classList.add('show');
+    if (runResultsEl && runResultsEl.classList && !isPractice) runResultsEl.classList.add('show');
     if (overlayEl) overlayEl.classList.add('hidden');
     try { if (document.exitPointerLock) document.exitPointerLock(); } catch (ePExitLock) {}
     setStatus('Escaped! ' + (isPractice ? 'PRACTICE' : grade) + ' in ' + fmtTime(finalTime));
@@ -7509,7 +7510,7 @@
       ringBeaconMesh.visible = !pursuitFinished;
       if (!pursuitFinished) ringBeaconMesh.position.copy(PURSUIT_EXIT);
     }
-    if (!pursuitStarted && !pursuitFinished) {
+    if (!pursuitStarted && !pursuitFinished && playerHasActed) {
       var touchMagP = touchMoveX * touchMoveX + touchMoveY * touchMoveY;
       if (touchMagP > 0.04 || touchSlideHeld || padMoveMag > 0.2) {
         touchMoveTimerRun += dt;
@@ -7860,6 +7861,7 @@
 
   function switchMode(mode) {
     resetGovernor();
+    pursuitSavedCourseIdx = -1;
     gameMode = (mode === 'run') ? 'run' : ((mode === 'pursuit') ? 'pursuit' : 'arena');
     if (modeArenaBtnEl && modeArenaBtnEl.classList) {
       if (gameMode === 'arena') modeArenaBtnEl.classList.add('active');
@@ -7944,6 +7946,7 @@
   }
 
   function restartRunKey() {
+    runPenalty = 0;
     if (runResultsEl && runResultsEl.classList) runResultsEl.classList.remove('show');
     if (gameMode === 'pursuit') setupPursuit();
     else setupRun();
@@ -8102,7 +8105,7 @@
       runNextBtnEl.textContent = 'NEXT ▸ ' + shortStageName(nextDestIdx);
       runNextBtnEl.style.display = (isPractice || nextPosCalc === STAGE_ORDER.length - 1) ? 'none' : '';
     }
-    if (runResultsEl && runResultsEl.classList) runResultsEl.classList.add('show');
+    if (runResultsEl && runResultsEl.classList && !isPractice) runResultsEl.classList.add('show');
     if (overlayEl) overlayEl.classList.add('hidden');
     try { if (document.exitPointerLock) document.exitPointerLock(); } catch (eExitLock) {}
     setStatus('Run complete - ' + grade + ' in ' + fmtTime(finalTime));
@@ -8158,7 +8161,9 @@
   function updateRunMode(dt, now) {
     if (gameMode !== 'run') return;
     var course = currentCourse();
-    var rings = course.rings;
+    var rings = course.rings
+    grounded = (playerPos.y <= PLAYER_HALF_H + 0.1)
+;
     if (runStarted && !runFinished) {
       runActivityTime += dt;
       if (!practiceMode && !course.training) runTime += dt;
@@ -8201,7 +8206,7 @@
       updateSentryCycle(course.sentry, dt, now);
     }
     // Touch slide button / stick held off-center starts the timer (sustained ~0.25s)
-    if (!runStarted && !runFinished && !practiceMode && !course.training) {
+    if (!runStarted && !runFinished && !practiceMode && !course.training && playerHasActed) {
       var touchMag2 = touchMoveX * touchMoveX + touchMoveY * touchMoveY;
       if (touchMag2 > 0.04 || touchSlideHeld || padMoveMag > 0.2) {
         touchMoveTimerRun += dt;
