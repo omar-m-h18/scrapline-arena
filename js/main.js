@@ -62,6 +62,12 @@
   var deathSubEl = document.getElementById('deathSub');
   var deathFillEl = document.getElementById('deathFill');
   var bossBannerEl = document.getElementById('bossBanner');
+  var bossHudEl = document.getElementById('bossHud');
+  var bossHudNameEl = document.getElementById('bossHudName');
+  var bossHudPhaseEl = document.getElementById('bossHudPhase');
+  var bossHudFillEl = document.getElementById('bossHudFill');
+  var bossHudTicksEl = document.getElementById('bossHudTicks');
+  var bossHudHintEl = document.getElementById('bossHudHint');
   var thirdPersonToggleEl = document.getElementById('thirdPersonToggle');
   var touchControlsEl = document.getElementById('touchControls');
   var touchStickEl = document.getElementById('touchStick');
@@ -597,6 +603,7 @@
       losMeshes: collector.losMeshes,
       grappleMeshes: collector.grappleMeshes,
       rings: rings,
+      boss: def.boss,
       pickupPositions: def.pickupPositions,
       padPositions: def.padPositions,
       botSpawns: def.botSpawns
@@ -2909,6 +2916,16 @@
       isBoss: !!clsOverride,
       bossSpawn: spawnOverride ? spawnOverride.clone() : null,
       pendingBossRemoval: false,
+      isAdd: false,
+      addOfBoss: false,
+      pendingAddRemoval: false,
+      bossProfile: null,
+      bossPhase: 1,
+      bossSlamState: 0,
+      bossSlamTimer: 0,
+      bossSlamCd: 0,
+      bossSlamRadius: 0,
+      bossAddsSpawned: 0,
       cls: cls,
       className: cls.name,
       classColor: cls.color,
@@ -3048,6 +3065,17 @@
     }
     if (!best) best = new THREE.Vector3(0, 1.5, -(ARENA_HALF - 6));
     bossBot = createBot(3, BOSS_CLASS, best);
+    var bossVariant = ARENA_VARIANTS[activeArenaVariantId];
+    bossBot.bossProfile = (bossVariant && bossVariant.boss) ? bossVariant.boss : BOSS_DEFAULT_PROFILE;
+    bossBot.bossPhase = 1;
+    bossBot.bossSlamState = 0;
+    bossBot.bossSlamTimer = 0;
+    var bossAtk = bossBot.bossProfile.attack || BOSS_DEFAULT_PROFILE.attack;
+    bossBot.bossSlamCd = Math.max(2.2, (bossAtk.cooldown || 7) * 0.55);
+    bossBot.bossSlamRadius = bossAtk.radius || 8;
+    bossBot.bossAddsSpawned = 0;
+    bossSlamRing.visible = false;
+    setBossHudVisible(false);
     bots.push(bossBot);
     // Boss meshes must join the hitscan target snapshot or shots pass through it
     refreshWeaponTargets();
@@ -3072,6 +3100,251 @@
   bossShockMesh.rotation.x = Math.PI / 2;
   bossShockMesh.visible = false;
   scene.add(bossShockMesh);
+
+  var BOSS_DEFAULT_PROFILE = {
+    phases: 2,
+    thresholds: [0.5],
+    attack: { type: 'slam', telegraph: 1.1, cooldown: 7, radius: 8, verticalReach: 5, damage: 15, knockback: 7, recover: 0.6 },
+    adds: { count: 0, atPhase: 99, class: 'Assault' },
+    enrage: { onPhase: 99, speedMul: 1, burstCooldownMul: 1 }
+  };
+
+  // Telegraphed boss slam ring (drawn at the boss feet before the shockwave)
+  var bossSlamRing = new THREE.Mesh(
+    new THREE.TorusGeometry(1, 0.08, 8, 44),
+    new THREE.MeshBasicMaterial({ color: 0xff3355, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  bossSlamRing.rotation.x = Math.PI / 2;
+  bossSlamRing.visible = false;
+  scene.add(bossSlamRing);
+
+  function bossProfileFor(bot) {
+    return (bot && bot.bossProfile) ? bot.bossProfile : BOSS_DEFAULT_PROFILE;
+  }
+
+  function setBossHudVisible(on) {
+    if (!bossHudEl || !bossHudEl.classList) return;
+    bossHudEl.classList.toggle('show', !!on);
+  }
+
+  function updateBossHUD() {
+    if (!bossHudEl) return;
+    if (!bossBot || !bossBot.alive || bossCutsceneT > 0) {
+      setBossHudVisible(false);
+      return;
+    }
+    var prof = bossProfileFor(bossBot);
+    var phases = Math.max(1, prof.phases || 1);
+    var phase = Math.max(1, Math.min(phases, bossBot.bossPhase || 1));
+    var pct = Math.max(0, Math.min(1, bossBot.hp / bossBot.maxHp));
+    setBossHudVisible(true);
+    setText(bossHudNameEl, 'BOSS UNIT · ' + bossBot.className.toUpperCase());
+    setText(bossHudPhaseEl, 'PHASE ' + phase + '/' + phases);
+    if (bossHudFillEl) {
+      var w = (pct * 100).toFixed(1) + '%';
+      if (bossHudFillEl._lastW !== w) { bossHudFillEl.style.width = w; bossHudFillEl._lastW = w; }
+    }
+    if (bossHudTicksEl && bossHudTicksEl.childNodes.length !== phases) {
+      try {
+        bossHudTicksEl.innerHTML = '';
+        for (var bti = 0; bti < phases; bti++) {
+          var tick = document.createElement('span');
+          tick.className = 'boss-hud-tick';
+          bossHudTicksEl.appendChild(tick);
+        }
+      } catch (eBossTicks) {}
+    }
+    if (bossHudTicksEl) {
+      for (var btj = 0; btj < bossHudTicksEl.childNodes.length; btj++) {
+        var tickEl = bossHudTicksEl.childNodes[btj];
+        if (tickEl && tickEl.classList) tickEl.classList.toggle('done', btj < phase - 1);
+      }
+    }
+    if (bossHudHintEl) {
+      var hint = '';
+      var danger = false;
+      if (bossBot.bossSlamState === 1) {
+        hint = 'SLAM INCOMING — MOVE';
+        danger = true;
+      } else if (bossBot.bossSlamState === 2) {
+        hint = 'BOSS RECOVERING';
+      } else if (pct <= 0.15) {
+        hint = 'CRITICAL — FINISH IT';
+        danger = true;
+      }
+      if (bossHudHintEl._lastHint !== hint) {
+        bossHudHintEl._lastHint = hint;
+        bossHudHintEl.textContent = hint;
+      }
+      if (bossHudHintEl.classList) bossHudHintEl.classList.toggle('danger', danger);
+    }
+  }
+
+  function startBossSlamTelegraph(bot) {
+    var prof = bossProfileFor(bot);
+    var atk = prof.attack || BOSS_DEFAULT_PROFILE.attack;
+    bot.bossSlamState = 1;
+    bot.bossSlamTimer = atk.telegraph || 1.1;
+    bot.bossSlamRadius = atk.radius || 8;
+    bot.vel.x *= 0.25;
+    bot.vel.z *= 0.25;
+    bossSlamRing.position.set(bot.pos.x, bot.pos.y - bot.classScale + 0.12, bot.pos.z);
+    bossSlamRing.scale.setScalar(bot.bossSlamRadius);
+    bossSlamRing.material.opacity = 0.55;
+    bossSlamRing.visible = true;
+    showToast('BOSS SLAM — CLEAR THE RING');
+    addTrauma(0.2);
+  }
+
+  function executeBossSlam(bot) {
+    var prof = bossProfileFor(bot);
+    var atk = prof.attack || BOSS_DEFAULT_PROFILE.attack;
+    var radius = atk.radius || 8;
+    var reach = atk.verticalReach || 5;
+    bossSlamRing.visible = false;
+    bossShockMesh.position.set(bot.pos.x, bot.pos.y - bot.classScale + 0.2, bot.pos.z);
+    bossShockMesh.scale.setScalar(1);
+    bossShockMesh.material.opacity = 0.9;
+    bossShockT = 0.7;
+    bossShockMesh.visible = true;
+    addTrauma(0.65);
+    var dx = playerPos.x - bot.pos.x;
+    var dz = playerPos.z - bot.pos.z;
+    var hd = Math.sqrt(dx * dx + dz * dz);
+    var vy = Math.abs(playerPos.y - (bot.pos.y - bot.classScale * 0.4));
+    if (!playerDead && hd <= radius && vy <= reach) {
+      damagePlayer(atk.damage || 15, 'BOSS SLAM', bot.pos);
+      if (!playerDead) {
+        var inv = hd > 0.05 ? 1 / hd : 0;
+        velocity.x += dx * inv * (atk.knockback || 7);
+        velocity.z += dz * inv * (atk.knockback || 7);
+        velocity.y = Math.max(velocity.y, 6.5);
+      }
+    }
+    bot.bossSlamState = 2;
+    bot.bossSlamTimer = atk.recover || 0.6;
+  }
+
+  function bossEscortClass(label, colorHex, cssHex) {
+    var base = BOT_CLASSES[2];
+    var out = {};
+    for (var bk in base) if (Object.prototype.hasOwnProperty.call(base, bk)) out[bk] = base[bk];
+    out.name = label;
+    out.hp = 70;
+    out.scale = 0.9;
+    out.color = colorHex;
+    out.css = cssHex;
+    out.speedMul = 1.02;
+    out.range = 10;
+    out.boltDamage = 3;
+    out.burst = 2;
+    out.burstPause = 1.35;
+    return out;
+  }
+
+  var bossAddSerial = 0;
+
+  function spawnBossAdds(boss, count) {
+    if (!boss || !boss.alive || !count) return;
+    var prof = bossProfileFor(boss);
+    var labels = ['ESCORT A', 'ESCORT B', 'ESCORT C'];
+    for (var bai = 0; bai < count; bai++) {
+      var ang = (bai / count) * Math.PI * 2 + Math.PI * 0.25;
+      var dist = 5.5 + bai * 1.5;
+      var ax = boss.pos.x + Math.sin(ang) * dist;
+      var az = boss.pos.z + Math.cos(ang) * dist;
+      var ay = boss.pos.y + 0.6;
+      var addPos = new THREE.Vector3(ax, ay, az);
+      var addCls = bossEscortClass(labels[bai % labels.length], 0xffa54d, '#ffa54d');
+      var add = createBot(100 + (bossAddSerial++), addCls, addPos);
+      add.isBoss = false;
+      add.bossSpawn = null;
+      add.isAdd = true;
+      add.addOfBoss = true;
+      add.pendingAddRemoval = false;
+      add.bossProfile = null;
+      bots.push(add);
+      spawnExplosion(addPos, 0xffa54d, 1.2);
+    }
+    refreshWeaponTargets();
+    addKillfeed('BOSS DEPLOYS ' + count + ' ESCORT' + (count > 1 ? 'S' : ''));
+  }
+
+  function stripMeshRefs(arr, meshes) {
+    var out = [];
+    for (var smi = 0; smi < arr.length; smi++) {
+      var keep = true;
+      for (var smj = 0; smj < meshes.length; smj++) {
+        if (arr[smi] === meshes[smj]) { keep = false; break; }
+      }
+      if (keep) out.push(arr[smi]);
+    }
+    return out;
+  }
+
+  function removeAddBot(bot) {
+    if (!bot) return;
+    var idx = bots.indexOf(bot);
+    if (idx >= 0) bots.splice(idx, 1);
+    var meshes = [];
+    for (var rpi = 0; rpi < bot.parts.length; rpi++) {
+      meshes.push(bot.parts[rpi].mesh);
+      var surfs = bot.parts[rpi].grappleMeshes || [];
+      for (var rpj = 0; rpj < surfs.length; rpj++) meshes.push(surfs[rpj]);
+    }
+    botPartMeshes = stripMeshRefs(botPartMeshes, meshes);
+    grappleTargets = stripMeshRefs(grappleTargets, meshes);
+    botGrappleMeshes = stripMeshRefs(botGrappleMeshes, meshes);
+    lambertSwapMeshes = stripMeshRefs(lambertSwapMeshes, meshes);
+    for (var rhk = 0; rhk < hooks.length; rhk++) {
+      if (hooks[rhk].attachedBot === bot) releaseHook(rhk);
+    }
+    if (bot.group) scene.remove(bot.group);
+    if (bot.ropeMesh) scene.remove(bot.ropeMesh);
+    if (bot.teleMesh) scene.remove(bot.teleMesh);
+    if (bot.hullHolder) scene.remove(bot.hullHolder);
+    refreshWeaponTargets();
+  }
+
+  function removeAllAddBots() {
+    for (var rai = bots.length - 1; rai >= 0; rai--) {
+      if (bots[rai] && bots[rai].isAdd) removeAddBot(bots[rai]);
+    }
+  }
+
+  function advanceBossPhaseIfNeeded(bot) {
+    if (!bot || !bot.isBoss || !bot.alive) return;
+    var prof = bossProfileFor(bot);
+    var phases = Math.max(1, prof.phases || 1);
+    var thresholds = prof.thresholds || [];
+    while (bot.bossPhase < phases) {
+      var th = thresholds[bot.bossPhase - 1];
+      if (typeof th !== 'number') break;
+      if ((bot.hp / bot.maxHp) > th) break;
+      bot.bossPhase += 1;
+      var atk = prof.attack || BOSS_DEFAULT_PROFILE.attack;
+      bossShockMesh.position.set(bot.pos.x, bot.pos.y - bot.classScale + 0.2, bot.pos.z);
+      bossShockMesh.scale.setScalar(1);
+      bossShockMesh.material.opacity = 0.9;
+      bossShockT = 0.7;
+      bossShockMesh.visible = true;
+      addTrauma(0.5);
+      addKillfeed('BOSS PHASE ' + bot.bossPhase);
+      showToast('BOSS PHASE ' + bot.bossPhase + ' — IT IS ANGRY');
+      bot.bossSlamCd = Math.min(bot.bossSlamCd, 1.2);
+      var enr = prof.enrage;
+      if (enr && enr.onPhase === bot.bossPhase) {
+        bot.cls.speedMul *= (enr.speedMul || 1);
+        bot.cls.burstPause *= (enr.burstCooldownMul || 1);
+      }
+      var adds = prof.adds;
+      if (adds && adds.atPhase === bot.bossPhase && adds.count > 0) {
+        spawnBossAdds(bot, adds.count);
+      }
+    }
+    updateBossHUD();
+  }
+
   function setBossCutsceneVisuals(on) {
     try {
       if (document.body && document.body.classList) document.body.classList.toggle('boss-cutscene', on);
@@ -3095,6 +3368,7 @@
     }
     addTrauma(0.7);
     showToast('BOSS UNIT — DOWN IT FOR +40 SCRAP');
+    updateBossHUD();
   }
   function updateBossCutscene(dt) {
     if (bossShockT > 0) {
@@ -3123,6 +3397,9 @@
     if (!bossBot) return;
     var b = bossBot;
     bossBot = null;
+    setBossHudVisible(false);
+    bossSlamRing.visible = false;
+    removeAllAddBots();
     if (bossCutsceneT > 0) {
       bossCutsceneT = 0;
       setBossCutsceneVisuals(false);
@@ -3937,6 +4214,10 @@
   function triggerBotRagdoll(bot, impulseDir, power) {
     bot.alive = false;
     bot.ragdollTimer = 4;
+    if (bot.isBoss) {
+      setBossHudVisible(false);
+      if (bossSlamRing) bossSlamRing.visible = false;
+    }
     if (bot.ropeMesh) bot.ropeMesh.visible = false;
     bot.grappleActive = false;
     if (bot.teleMesh) bot.teleMesh.visible = false;
@@ -3982,6 +4263,8 @@
     if (!bot.alive || gameMode !== 'arena') return;
     tutPlayerDealtDamage = true;
     bot.hp -= dmg;
+    if (bot.isBoss && bot.hp > 0) advanceBossPhaseIfNeeded(bot);
+    if (bot.isBoss) updateBossHUD();
     bot.strafeFlipAt = simNow;
     bot.flashTimer = 0.12;
     bot.armorMat.color.setHex(0xffffff);
@@ -4191,6 +4474,9 @@
 
   function resetGame() {
     if (bossBot) removeBossBot();
+    removeAllAddBots();
+    setBossHudVisible(false);
+    if (bossSlamRing) bossSlamRing.visible = false;
     bossCutsceneT = 0;
     setBossCutsceneVisuals(false);
     bossNextAt = simNow + 30 + Math.random() * 30;
@@ -9189,6 +9475,8 @@
         if (bot.ragdollTimer <= 0) {
           if (bot.isBoss) {
             bot.pendingBossRemoval = true;
+          } else if (bot.isAdd) {
+            bot.pendingAddRemoval = true;
           } else {
             resetBot(bot);
             spawnExplosion(bot.pos, 0x22d3ee, 2);
@@ -9213,6 +9501,38 @@
       var flatDist = Math.sqrt(toPlayer.x * toPlayer.x + toPlayer.z * toPlayer.z);
       var dirX = flatDist > 0.01 ? toPlayer.x / flatDist : 0;
       var dirZ = flatDist > 0.01 ? toPlayer.z / flatDist : 1;
+
+      // Boss 2.0: telegraphed radial slam with per-variant phases/adds/enrage.
+      var bossLocked = false;
+      if (bot.isBoss) {
+        var bProf = bossProfileFor(bot);
+        var bAtk = bProf.attack || BOSS_DEFAULT_PROFILE.attack;
+        if (bot.bossSlamState === 0) {
+          bot.bossSlamCd -= dt;
+          if (bot.bossSlamCd <= 0 && attacksAllowed() && !playerDead && flatDist < (bAtk.radius || 8) * 0.95) {
+            startBossSlamTelegraph(bot);
+          }
+        } else if (bot.bossSlamState === 1) {
+          bossLocked = true;
+          bot.burstLeft = 0;
+          bot.bossSlamTimer -= dt;
+          var slamP = 1 - Math.max(0, bot.bossSlamTimer) / Math.max(0.01, bAtk.telegraph || 1.1);
+          var slamPulse = 1 + Math.sin(now * 0.02) * 0.06;
+          bossSlamRing.position.set(bot.pos.x, bot.pos.y - bot.classScale + 0.12, bot.pos.z);
+          bossSlamRing.scale.setScalar((bot.bossSlamRadius || 8) * slamPulse);
+          bossSlamRing.material.opacity = 0.35 + 0.4 * slamP;
+          if (bot.bossSlamTimer <= 0) executeBossSlam(bot);
+        } else if (bot.bossSlamState === 2) {
+          bossLocked = true;
+          bot.burstLeft = 0;
+          bot.bossSlamTimer -= dt;
+          if (bot.bossSlamTimer <= 0) {
+            bot.bossSlamState = 0;
+            bot.bossSlamCd = bAtk.cooldown || 7;
+          }
+        }
+        updateBossHUD();
+      }
 
       var playerLOS = botHasLOS(bot, playerPos, now);
       if (playerLOS && bot.lastKnownPlayerPos) {
@@ -9282,6 +9602,11 @@
           desiredVX = goalDx / goalD * goalSpeed;
           desiredVZ = goalDz / goalD * goalSpeed;
         }
+      }
+
+      if (bossLocked) {
+        desiredVX = 0;
+        desiredVZ = 0;
       }
 
       var lerpF = Math.min(1, 5 * dt);
@@ -9382,10 +9707,22 @@
       // Island maps: falling into the void destroys the unit (no scrap credit)
       if (currentVariantIslands && bot.alive && bot.pos.y < -8) {
         spawnExplosion(bot.pos, bot.cls.color, 1.6);
-        resetBot(bot);
+        if (bot.isAdd) {
+          bot.alive = false;
+          bot.ragdollTimer = 0;
+          bot.pendingAddRemoval = true;
+        } else {
+          resetBot(bot);
+        }
         continue;
       }
       if (!currentVariantIslands && (Math.abs(bot.pos.x) > ARENA_HALF + 2 || Math.abs(bot.pos.z) > ARENA_HALF + 2)) {
+        if (bot.isAdd) {
+          bot.alive = false;
+          bot.ragdollTimer = 0;
+          bot.pendingAddRemoval = true;
+          continue;
+        }
         bot.pos.copy((bot.isBoss && bot.bossSpawn) ? bot.bossSpawn : BOT_SPAWNS[bot.id % BOT_SPAWNS.length]);
         bot.vel.set(0, 0, 0);
       }
@@ -9470,7 +9807,7 @@
               }
             }
           }
-        } else if (flatDist < 36 && attacksAllowed() && simNow >= burstSuppressUntil) {
+        } else if (flatDist < 36 && attacksAllowed() && simNow >= burstSuppressUntil && !bossLocked) {
           // Only start a burst with line-of-sight to the predicted aim point
           botAimTmp.copy(playerPos).addScaledVector(velocity, flatDist / cls.boltSpeed * (cls.lead || 0.75));
           botAimTmp.y += 0.15;
@@ -9485,6 +9822,11 @@
     if (bossBot && bossBot.pendingBossRemoval) {
       spawnExplosion(bossBot.pos, 0xff3355, 3);
       removeBossBot();
+    }
+    for (var rai2 = bots.length - 1; rai2 >= 0; rai2--) {
+      if (bots[rai2] && bots[rai2].isAdd && bots[rai2].pendingAddRemoval) {
+        removeAddBot(bots[rai2]);
+      }
     }
 
     // Update enemy bolts: swept segment vs player + sampled colliders (no tunneling)
@@ -9668,7 +10010,42 @@
       releaseAllHooks();
       if (typeof exitWallride === 'function') exitWallride();
     },
-    setVel: function (x, y, z) { velocity.set(x, y, z); }
+    setVel: function (x, y, z) { velocity.set(x, y, z); },
+    bossState: function () {
+      if (!bossBot) return null;
+      var addCount = 0;
+      for (var bsi = 0; bsi < bots.length; bsi++) if (bots[bsi] && bots[bsi].isAdd) addCount++;
+      return {
+        hp: bossBot.hp,
+        maxHp: bossBot.maxHp,
+        phase: bossBot.bossPhase,
+        slamState: bossBot.bossSlamState,
+        slamCd: bossBot.bossSlamCd,
+        adds: addCount,
+        alive: bossBot.alive,
+        profile: bossBot.bossProfile ? bossBot.bossProfile.phases : 0,
+        pos: bossBot.pos.toArray(),
+        playerDist: Math.sqrt(Math.pow(playerPos.x - bossBot.pos.x, 2) + Math.pow(playerPos.z - bossBot.pos.z, 2)),
+        hudShown: !!(bossHudEl && bossHudEl.classList && bossHudEl.classList.contains('show'))
+      };
+    },
+    bossSlamNow: function () {
+      if (!bossBot || !bossBot.alive) return false;
+      startBossSlamTelegraph(bossBot);
+      return true;
+    },
+    spawnBossNow: function () {
+      if (gameMode !== 'arena') return false;
+      if (bossCutsceneT > 0) finishBossCutscene();
+      if (!bossBot) spawnBoss();
+      if (bossCutsceneT > 0) finishBossCutscene();
+      return !!bossBot;
+    },
+    damageBoss: function (dmg) {
+      if (!bossBot) return null;
+      damageBot(bossBot, typeof dmg === 'number' ? dmg : 10, new THREE.Vector3(0, 0, -1), 0);
+      return bossBot ? bossBot.hp : null;
+    }
   };
 
   if (modeArenaBtnEl && modeArenaBtnEl.classList) modeArenaBtnEl.classList.add('active');
