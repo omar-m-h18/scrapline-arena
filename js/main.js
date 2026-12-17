@@ -69,6 +69,7 @@
   var modeArenaBtnEl = document.getElementById('modeArenaBtn');
   var modeRunBtnEl = document.getElementById('modeRunBtn');
   var modePursuitBtnEl = document.getElementById('modePursuitBtn');
+  var modeSlowBtnEl = document.getElementById('modeSlowBtn');
   var runTimerEl = document.getElementById('runTimer');
   var runCheckpointEl = document.getElementById('runCheckpoint');
   var runSplitEl = document.getElementById('runSplit');
@@ -7863,6 +7864,9 @@
       if (gameMode === 'pursuit') modePursuitBtnEl.classList.add('active');
       else modePursuitBtnEl.classList.remove('active');
     }
+    if (modeSlowBtnEl && modeSlowBtnEl.classList) {
+      modeSlowBtnEl.classList.remove('active');
+    }
     try {
       if (document.body && document.body.classList) {
         document.body.classList.toggle('run-mode', gameMode === 'run');
@@ -8274,6 +8278,7 @@
 
   if (modeRunBtnEl) modeRunBtnEl.addEventListener('click', function () { switchMode('run'); });
   if (modePursuitBtnEl) modePursuitBtnEl.addEventListener('click', function () { if (gameMode !== 'pursuit') switchMode('pursuit'); });
+  if (modeSlowBtnEl) modeSlowBtnEl.addEventListener('click', function () { startTimeSlow(); });
   if (modeArenaBtnEl) modeArenaBtnEl.addEventListener('click', function () { if (gameMode !== 'arena') switchMode('arena'); });
   if (runRetryBtnEl) runRetryBtnEl.addEventListener('click', function () { restartRunKey(); });
   if (runArenaBtnEl) runArenaBtnEl.addEventListener('click', function () { switchMode('arena'); });
@@ -8381,6 +8386,8 @@
   var fpsSamples = [];
   var lastFpsTs = 0;
   var lastFpsHudAt = 0;
+  var timeSlowUntil = 0;
+  function startTimeSlow() { timeSlowUntil = performance.now() + 3000; }
   var rafId = 0;
 
   function animate(now) {
@@ -8401,6 +8408,7 @@
     }
     lastFpsTs = now;
     var dt = Math.min((now - lastTime) * 0.001, 0.05);
+    if (timeSlowUntil > 0 && now < timeSlowUntil) dt *= 0.5;
     lastTime = now;
     if (dt <= 0) return;
 
