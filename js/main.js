@@ -649,6 +649,11 @@
         if (window.localStorage) window.localStorage.setItem(ARENA_STORAGE_KEY, variant.id);
       } catch (eArenaSave) { /* cosmetic */ }
     }
+    if (!opts.forRun && bossBot) {
+      // Changing arena geometry with a live boss would leave it anchored to
+      // stale coordinates; drop it so resetGame's schedule starts cleanly.
+      removeBossBot();
+    }
     activeArenaVariantId = variant.id;
     ARENA_HALF = variant.half;
     currentVariantIslands = !!variant.islands;
@@ -707,10 +712,15 @@
       }
     }
     floorMesh = variant.losMeshes[0] || floorMesh;
-    if (activeZoneIdx !== null && RUN_COURSES[activeZoneIdx] && RUN_COURSES[activeZoneIdx].zoneColliders) {
-      var zcPreserve = RUN_COURSES[activeZoneIdx];
-      for (var zci4 = 0; zci4 < zcPreserve.zoneColliders.length; zci4++) colliders.push(zcPreserve.zoneColliders[zci4]);
-      for (var zmi4 = 0; zmi4 < zcPreserve.zoneWallMeshes.length; zmi4++) grappleTargets.push(zcPreserve.zoneWallMeshes[zmi4]);
+    // Zone partition walls are toggled by setActiveZone(). Include every
+    // course's zone colliders so switching courses never drops the new room's
+    // walls (disabled entries are skipped by the collision queries).
+    if (typeof RUN_COURSES !== 'undefined') {
+      for (var zciAll = 0; zciAll < RUN_COURSES.length; zciAll++) {
+        var zcList = RUN_COURSES[zciAll] && RUN_COURSES[zciAll].zoneColliders;
+        if (!zcList) continue;
+        for (var zciAllJ = 0; zciAllJ < zcList.length; zciAllJ++) colliders.push(zcList[zciAllJ]);
+      }
     }
     rebuildLosMeshes();
     rebuildColliderGrid();
@@ -1133,10 +1143,10 @@
   }
 
   function setActiveZone(idx) {
-    activeZoneIdx = idx;
+    activeZoneIdx = (typeof idx === 'number' && RUN_COURSES[idx]) ? idx : null;
     for (var zai = 0; zai < RUN_COURSES.length; zai++) {
       var zCourse = RUN_COURSES[zai];
-      var zActive = (zai === idx);
+      var zActive = (zai === activeZoneIdx);
       if (zCourse.zoneGroup) zCourse.zoneGroup.visible = zActive;
       if (zCourse.zoneColliders) {
         for (var zci2 = 0; zci2 < zCourse.zoneColliders.length; zci2++) {
