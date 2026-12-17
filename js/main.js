@@ -8769,7 +8769,7 @@
       }
     }
     if (isSliding && (!slideKey || !grounded || horizSpeedNow < (((gameMode === 'run' || gameMode === 'pursuit')) ? 3.5 : 2.5))) isSliding = false;
-    if (isSliding) accel *= 0.15; // slide steers mildly; momentum comes from the slide itself
+    if (isSliding) accel *= ((gameMode === 'run' || gameMode === 'pursuit') ? 0.25 : 0.35);
     if (anyHooked) {
       hookHeldTime += dt;
       if (hookHeldTime > 1.5 && !hookHintShownCtx) {
@@ -8781,8 +8781,8 @@
     }
     var accXNow = moveX * accel;
     var accZNow = moveZ * accel;
-    if ((gameMode === 'run' || gameMode === 'pursuit') && !grounded) {
-      // Air-accel projection guard: drop the component opposing current velocity
+    if (!grounded) {
+      // Air-accel projection guard (all modes): drop the component opposing current velocity
       var vDotAcc = accXNow * velocity.x + accZNow * velocity.z;
       if (vDotAcc < 0) {
         var vLen2Acc = velocity.x * velocity.x + velocity.z * velocity.z;
@@ -8872,7 +8872,7 @@
       xzDamp = grounded && !anyHooked && !isSliding ? Math.exp(-9.5 * dt) : Math.exp(-0.55 * dt);
     }
     // Sliding keeps momentum but bleeds speed; it no longer uses near-zero air friction
-    if (isSliding && !anyHooked) xzDamp *= Math.exp(-1.8 * dt);
+    if (isSliding && !anyHooked) xzDamp *= Math.exp(-0.8 * dt); // slide bleeds speed slowly; hard cap handles the rest
     velocity.x *= xzDamp;
     velocity.z *= xzDamp;
 
