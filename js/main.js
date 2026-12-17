@@ -408,6 +408,12 @@
   // All groups stay in the scene; applyArenaVariant() toggles visibility and
   // swaps the active collider/LOS/grapple arrays (no destroy/rebuild at runtime).
   var colliders = [];
+  // Uniform XZ collision grid (spatial hash): collider queries become cell lookups
+  // instead of full-array scans. Rebuilt whenever `colliders` changes.
+  var COLLIDER_GRID_CELL = 8;
+  var colliderGrid = null;
+  var colliderGridStamp = 0;
+  var colliderQueryScratch = [];
   var floorMesh = null;
   var activeZoneIdx = null;
   var colliderMeshes = [];
@@ -922,6 +928,7 @@
       for (var zmi4 = 0; zmi4 < zcPreserve.zoneWallMeshes.length; zmi4++) grappleTargets.push(zcPreserve.zoneWallMeshes[zmi4]);
     }
     rebuildLosMeshes();
+    rebuildColliderGrid();
     refreshWeaponTargets();
     refreshArenaSelect();
     return true;
@@ -3236,8 +3243,9 @@
     bossNextAt = simNow + 30 + Math.random() * 30;
   }
   function bossPointClear(x, z) {
-    for (var bpc = 0; bpc < colliders.length; bpc++) {
-      var bc = colliders[bpc];
+    var bCols = collidersInXZRange(x - 2.2, x + 2.2, z - 2.2, z + 2.2);
+    for (var bpc = 0; bpc < bCols.length; bpc++) {
+      var bc = bCols[bpc];
       if (x > bc.minX - 2.2 && x < bc.maxX + 2.2 && z > bc.minZ - 2.2 && z < bc.maxZ + 2.2) return false;
     }
     return true;
@@ -5784,8 +5792,9 @@
       isGrounded = true;
     }
 
-    for (var i = 0; i < colliders.length; i++) {
-      var c = colliders[i];
+    var gridCols = collidersInXZRange(pos.x - halfW, pos.x + halfW, pos.z - halfD, pos.z + halfD);
+    for (var gi = 0; gi < gridCols.length; gi++) {
+      var c = gridCols[gi];
       if (c.enabled === false) continue;
       var ox = Math.min(pos.x + halfW, c.maxX) - Math.max(pos.x - halfW, c.minX);
       if (ox <= 0) continue;
@@ -5836,9 +5845,55 @@
     return isGrounded;
   }
 
+  function rebuildColliderGrid() {
+    colliderGrid = new Map();
+    if (!colliders || !colliders.length) return;
+    for (var ci = 0; ci < colliders.length; ci++) {
+      var c = colliders[ci];
+      if (!c) continue;
+      var cIx0 = Math.floor(c.minX / COLLIDER_GRID_CELL);
+      var cIx1 = Math.floor(c.maxX / COLLIDER_GRID_CELL);
+      var cIz0 = Math.floor(c.minZ / COLLIDER_GRID_CELL);
+      var cIz1 = Math.floor(c.maxZ / COLLIDER_GRID_CELL);
+      for (var cIx = cIx0; cIx <= cIx1; cIx++) {
+        for (var cIz = cIz0; cIz <= cIz1; cIz++) {
+          var cKey = cIx + ',' + cIz;
+          var cArr = colliderGrid.get(cKey);
+          if (!cArr) { cArr = []; colliderGrid.set(cKey, cArr); }
+          cArr.push(c);
+        }
+      }
+    }
+  }
+
+  function collidersInXZRange(minX, maxX, minZ, maxZ) {
+    var out = colliderQueryScratch;
+    out.length = 0;
+    if (!colliderGrid) return out;
+    var qIx0 = Math.floor(minX / COLLIDER_GRID_CELL);
+    var qIx1 = Math.floor(maxX / COLLIDER_GRID_CELL);
+    var qIz0 = Math.floor(minZ / COLLIDER_GRID_CELL);
+    var qIz1 = Math.floor(maxZ / COLLIDER_GRID_CELL);
+    colliderGridStamp++;
+    for (var qIx = qIx0; qIx <= qIx1; qIx++) {
+      for (var qIz = qIz0; qIz <= qIz1; qIz++) {
+        var qArr = colliderGrid.get(qIx + ',' + qIz);
+        if (!qArr) continue;
+        for (var qJ = 0; qJ < qArr.length; qJ++) {
+          var qC = qArr[qJ];
+          if (qC._gridStamp === colliderGridStamp) continue;
+          qC._gridStamp = colliderGridStamp;
+          out.push(qC);
+        }
+      }
+    }
+    return out;
+  }
+
   function pointInAnyCollider(p) {
-    for (var i = 0; i < colliders.length; i++) {
-      var c = colliders[i];
+    var pCols = collidersInXZRange(p.x, p.x, p.z, p.z);
+    for (var i = 0; i < pCols.length; i++) {
+      var c = pCols[i];
       if (c.enabled === false) continue;
       if (p.x >= c.minX && p.x <= c.maxX && p.y >= c.minY && p.y <= c.maxY && p.z >= c.minZ && p.z <= c.maxZ) {
         return true;
@@ -7513,6 +7568,7 @@
     activeCoursePads = course.pads ? course.pads.slice() : [];
     jumpPads = jumpPads.concat(activeCoursePads);
     colliders = colliders.concat(course.extraColliders || []);
+    rebuildColliderGrid();
     colliderMeshes = colliderMeshes.concat(course.extraLosMeshes || []);
     grappleTargets = grappleTargets.concat(course.extraGrappleMeshes || []);
     gameMode = 'pursuit';
@@ -7753,6 +7809,7 @@
     activeCoursePads = course.pads ? course.pads.slice() : [];
     jumpPads = jumpPads.concat(activeCoursePads);
     colliders = colliders.concat(course.extraColliders || []);
+    rebuildColliderGrid();
     colliderMeshes = colliderMeshes.concat(course.extraLosMeshes || []);
     grappleTargets = grappleTargets.concat(course.extraGrappleMeshes || []);
     gameMode = 'run';
