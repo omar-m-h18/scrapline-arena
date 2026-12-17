@@ -322,7 +322,10 @@
   var HOOK_STRETCH_SPRING = 12;     // Arena taut-rope stretch spring (was 18)
   var HOOK_BOT_TUG = 14;            // Arena tug on attached rival unit (was 18)
   var HOOK_ATTACH_SLACK = 0.92;     // Arena attach restLength ratio (was 0.88)
-  var HOOK_MAX_HSPEED = 22;         // Arena soft horizontal speed cap while hooked (m/s)
+  var HOOK_MAX_HSPEED = 22;         // Soft horizontal speed cap while hooked (m/s)
+  var MAX_HSPEED_ARENA = 12;        // Non-hook horizontal speed cap in arena (m/s)
+  var MAX_HSPEED_RUN = 22;          // Non-hook horizontal speed cap in gauntlet/pursuit (m/s)
+  var MAX_VSPEED_PLAYER = 30;       // Vertical speed cap for the player (m/s)
   // Gauntlet/pursuit now share the arena grapple constants above (one tuning for all modes).
   var LOOK_SENS_BASE = 0.0024;
   var lookSens = LOOK_SENS_BASE; // settings multiplier applied by sens slider
@@ -2397,7 +2400,6 @@
     }
     weaponAmmo = (ammoStore[type] !== undefined ? ammoStore[type] : w.maxAmmo);
     if (type === 'pistol') reloadTimer = pistolReloadLeft;
-    fireCooldown = 0;
     for (var vwk in vmWeaponModels) {
       if (Object.prototype.hasOwnProperty.call(vmWeaponModels, vwk)) vmWeaponModels[vwk].visible = (vwk === type);
     }
@@ -8705,7 +8707,7 @@
       }
     }
     if (isSliding && (!slideKey || !grounded || horizSpeedNow < (((gameMode === 'run' || gameMode === 'pursuit')) ? 3.5 : 2.5))) isSliding = false;
-    if (isSliding) accel *= ((gameMode === 'run' || gameMode === 'pursuit') ? 0.25 : 0.35);
+    if (isSliding) accel *= 0.15; // slide steers mildly; momentum comes from the slide itself
     if (anyHooked) {
       hookHeldTime += dt;
       if (hookHeldTime > 1.5 && !hookHintShownCtx) {
@@ -8807,8 +8809,23 @@
     } else {
       xzDamp = grounded && !anyHooked && !isSliding ? Math.exp(-9.5 * dt) : Math.exp(-0.55 * dt);
     }
+    // Sliding keeps momentum but bleeds speed; it no longer uses near-zero air friction
+    if (isSliding && !anyHooked) xzDamp *= Math.exp(-1.8 * dt);
     velocity.x *= xzDamp;
     velocity.z *= xzDamp;
+
+    // Hard horizontal speed cap for non-hook movement (prevents runaway air/slide speed)
+    if (!anyHooked) {
+      var capH = (gameMode === 'run' || gameMode === 'pursuit') ? MAX_HSPEED_RUN : MAX_HSPEED_ARENA;
+      var spdH = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
+      if (spdH > capH) {
+        var capScale = capH / spdH;
+        velocity.x *= capScale;
+        velocity.z *= capScale;
+      }
+    }
+    if (velocity.y > MAX_VSPEED_PLAYER) velocity.y = MAX_VSPEED_PLAYER;
+    else if (velocity.y < -MAX_VSPEED_PLAYER) velocity.y = -MAX_VSPEED_PLAYER;
 
     // Integrate player & resolve AABB collisions. Sub-step fast motion (max 0.2 m
     // per pass) so 22 m/s grapple swings cannot tunnel through thin gauntlet walls.
