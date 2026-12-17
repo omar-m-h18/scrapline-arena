@@ -1458,6 +1458,8 @@
   var matchWon = false;
   var matchKills = 0;
   var matchDeaths = 0;
+  var multikillCount = 0;
+  var multikillUntil = 0;
   var matchStartSimNow = 0;
   // Death sequence: arena downs redeploy after 3s; gauntlet floor deaths after 1.6s
   var playerDead = false;
@@ -1673,6 +1675,8 @@
   var pursuitDownIds = [];
   var pursuitTrigMid = false;
   var pursuitTrigLate = false;
+  var pursuitSurgeUntil = -1;
+  var pursuitSurgeStacks = 0;
   var pursuitBest = null;
   try {
     var rawPursuitBest = window.localStorage ? window.localStorage.getItem(PURSUIT_BEST_KEY) : null;
@@ -3188,7 +3192,7 @@
     bot.bossSlamRadius = atk.radius || 8;
     bot.vel.x *= 0.25;
     bot.vel.z *= 0.25;
-    bossSlamRing.position.set(bot.pos.x, bot.pos.y - bot.classScale + 0.12, bot.pos.z);
+    bossSlamRing.position.set(bot.pos.x, Math.max(0.08, bot.pos.y - bot.classScale + 0.12), bot.pos.z);
     bossSlamRing.scale.setScalar(bot.bossSlamRadius);
     bossSlamRing.material.opacity = 0.55;
     bossSlamRing.visible = true;
@@ -3807,6 +3811,14 @@
     setText(runCoresEl, 'DRONES DOWN ' + pursuitDronesDown + '/5');
     showToast('DRONE DOWN ' + pursuitDronesDown + '/5');
     setStatus('Spider drone down — ' + pursuitDronesDown + '/5');
+    // Drone scrapping pays out a short stacking SURGE so shooting them matters.
+    if (gameMode === 'pursuit' && !practiceMode) {
+      pursuitSurgeStacks = Math.min(3, (pursuitTime <= pursuitSurgeUntil ? pursuitSurgeStacks : 0) + 1);
+      pursuitSurgeUntil = pursuitTime + 2.2;
+      setText(runSplitEl, 'SURGE ×' + pursuitSurgeStacks);
+      if (runSplitEl && runSplitEl.classList) runSplitEl.classList.add('split-good');
+      showToast('SURGE ×' + pursuitSurgeStacks + ' — speed boost');
+    }
   }
 
   function scramblePlayerFromDrone(drone) {
@@ -4225,6 +4237,19 @@
     bot.sniperState = 0;
     score += 1;
     matchKills += 1;
+    // Multi-kill callouts: kills chained within 3s stack a bonus.
+    if (gameMode === 'arena' && !tutorialActive) {
+      multikillCount = (simNow <= multikillUntil) ? multikillCount + 1 : 1;
+      multikillUntil = simNow + 3.0;
+      if (multikillCount >= 2) {
+        var mkNames = ['', '', 'DOUBLE DOWN', 'TRIPLE DOWN', 'QUAD DOWN', 'RAMPAGE'];
+        var mkName = mkNames[Math.min(multikillCount, 5)];
+        var mkBonus = Math.min(15, (multikillCount - 1) * 5);
+        playerScrap += mkBonus;
+        addKillfeed(mkName + ' +' + mkBonus + ' SCRAP');
+        showToast(mkName + ' +' + mkBonus);
+      }
+    }
     bumpArenaBest();
     var scrapGain = bot.isBoss ? BOSS_SCRAP : ((bot.className === 'Juggernaut') ? 15 : SCRAP_KILL);
     if (lastKillAirStyle || (lastKillWeapon === 'railgun' && lastKillDist > 22)) {
@@ -4521,6 +4546,8 @@
     matchWon = false;
     matchKills = 0;
     matchDeaths = 0;
+    multikillCount = 0;
+    multikillUntil = 0;
     matchStartSimNow = simNow;
     exitTutorialState();
     if (winResultsEl && winResultsEl.classList) winResultsEl.classList.remove('show');
@@ -7691,6 +7718,8 @@
     pursuitDownIds = [];
     pursuitTrigMid = false;
     pursuitTrigLate = false;
+    pursuitSurgeUntil = -1;
+    pursuitSurgeStacks = 0;
     pursuitToastWoke = false;
     lastScrambleAt = -9999;
     currentCP = 0;
@@ -7837,6 +7866,12 @@
     if (pursuitStarted && !pursuitFinished) {
       pursuitActivityTime += dt;
       if (!practiceMode) pursuitTime += dt;
+    }
+    if (pursuitSurgeUntil >= 0 && pursuitTime > pursuitSurgeUntil) {
+      pursuitSurgeUntil = -1;
+      pursuitSurgeStacks = 0;
+      setText(runSplitEl, '');
+      if (runSplitEl && runSplitEl.classList) runSplitEl.classList.remove('split-good');
     }
     var exitRing = RUN_COURSES[PURSUIT_ROOM_IDX].rings[0];
     if (exitRing && exitRing.ringMat && exitRing.ringMesh && !pursuitFinished) {
@@ -8373,9 +8408,12 @@
     } else if (grade === 'S') {
       gradeNext = 'Perfect run — chase a new record';
     } else if (finalTime < course.grades.S && !(runCoresDown >= course.cores.length && (course.sentryPos ? course.sentryDown : true))) {
-      gradeNext = 'S blocked by targets — cores ' + runCoresDown + '/' + course.cores.length + (course.sentryPos ? ' · sentry ' + (course.sentryDown ? 'down' : 'up') : '');
+      var sBlock = [];
+      if (course.cores.length && runCoresDown < course.cores.length) sBlock.push('cores ' + runCoresDown + '/' + course.cores.length);
+      if (course.sentryPos && !course.sentryDown) sBlock.push('sentry up');
+      gradeNext = 'S blocked by ' + (sBlock.join(' · ') || 'targets');
     } else if (grade === 'A') {
-      gradeNext = 'S needs <' + fmtTime(course.grades.S) + ' + ' + course.cores.length + '/' + course.cores.length + ' cores' + (course.sentryPos ? ' + sentry' : '');
+      gradeNext = 'S needs <' + fmtTime(course.grades.S) + (course.cores.length ? ' + all cores' : '') + ((course.sentryPos && !course.sentryDown) ? ' + sentry' : '');
     } else if (grade === 'B') {
       gradeNext = 'A needs <' + fmtTime(course.grades.A) + ' (' + (finalTime - course.grades.A).toFixed(2) + 's to go)';
     } else {
@@ -9066,6 +9104,9 @@
     }
     if (isSliding && (!slideKey || !grounded || horizSpeedNow < (((gameMode === 'run' || gameMode === 'pursuit')) ? 3.5 : 2.5))) isSliding = false;
     if (isSliding) accel *= ((gameMode === 'run' || gameMode === 'pursuit') ? 0.25 : 0.35);
+    var pursuitSurgeActive = (gameMode === 'pursuit' && pursuitTime <= pursuitSurgeUntil);
+    var surgeMul = pursuitSurgeActive ? (1 + 0.07 * pursuitSurgeStacks) : 1;
+    accel *= surgeMul;
     if (anyHooked) {
       hookHeldTime += dt;
       if (hookHeldTime > 1.5 && !hookHintShownCtx) {
@@ -9174,7 +9215,7 @@
 
     // Hard horizontal speed cap for non-hook movement (prevents runaway air/slide speed)
     if (!anyHooked) {
-      var capH = (gameMode === 'run' || gameMode === 'pursuit') ? MAX_HSPEED_RUN : MAX_HSPEED_ARENA;
+      var capH = ((gameMode === 'run' || gameMode === 'pursuit') ? MAX_HSPEED_RUN : MAX_HSPEED_ARENA) * surgeMul;
       var spdH = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
       if (spdH > capH) {
         var capScale = capH / spdH;
@@ -9518,7 +9559,7 @@
           bot.bossSlamTimer -= dt;
           var slamP = 1 - Math.max(0, bot.bossSlamTimer) / Math.max(0.01, bAtk.telegraph || 1.1);
           var slamPulse = 1 + Math.sin(now * 0.02) * 0.06;
-          bossSlamRing.position.set(bot.pos.x, bot.pos.y - bot.classScale + 0.12, bot.pos.z);
+          bossSlamRing.position.set(bot.pos.x, Math.max(0.08, bot.pos.y - bot.classScale + 0.12), bot.pos.z);
           bossSlamRing.scale.setScalar((bot.bossSlamRadius || 8) * slamPulse);
           bossSlamRing.material.opacity = 0.35 + 0.4 * slamP;
           if (bot.bossSlamTimer <= 0) executeBossSlam(bot);
@@ -9978,6 +10019,9 @@
         riding: wallriding,
         normal: wallNormalV ? wallNormalV.toArray() : null,
         mode: gameMode,
+        scrap: playerScrap,
+        unitsScrap: unitsScrap,
+        multikill: multikillCount,
         pursuit: {
           started: pursuitStarted,
           finished: pursuitFinished,
@@ -9985,6 +10029,8 @@
           dronesDown: pursuitDronesDown,
           trigMid: pursuitTrigMid,
           trigLate: pursuitTrigLate,
+          surgeStacks: pursuitSurgeStacks,
+          surgeUntil: pursuitSurgeUntil,
           drones: dbgDrones
         }
       };
@@ -10045,6 +10091,12 @@
       if (!bossBot) return null;
       damageBot(bossBot, typeof dmg === 'number' ? dmg : 10, new THREE.Vector3(0, 0, -1), 0);
       return bossBot ? bossBot.hp : null;
+    },
+    killBot: function (i) {
+      var kb = bots[typeof i === 'number' ? i : 0];
+      if (!kb || !kb.alive) return false;
+      damageBot(kb, 99999, new THREE.Vector3(0, 0, -1), 0);
+      return true;
     }
   };
 
