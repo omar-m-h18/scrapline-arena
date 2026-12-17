@@ -324,11 +324,7 @@
   var HOOK_BOT_TUG = 14;            // Arena tug on attached rival unit (was 18)
   var HOOK_ATTACH_SLACK = 0.92;     // Arena attach restLength ratio (was 0.88)
   var HOOK_MAX_HSPEED = 22;         // Arena soft horizontal speed cap while hooked (m/s)
-  var RUN_HOOK_PULL_ACCEL = 26;     // Gauntlet Run pull accel (calmer arena tuning adopted, was 46)
-  var RUN_HOOK_REEL_SPEED = 9;      // Gauntlet Run reel speed (calmer arena tuning adopted, was 18)
-  var RUN_HOOK_JUMP_BOOST = 7.2;    // Gauntlet Run hook-jump boost (calmer arena tuning adopted, was 9.5)
-  var RUN_HOOK_STRETCH_SPRING = 18; // Gauntlet Run taut-rope stretch spring (byte-identical)
-  var RUN_HOOK_ATTACH_SLACK = 0.88; // Gauntlet Run attach restLength ratio (byte-identical)
+  // Gauntlet/pursuit now share the arena grapple constants above (one tuning for all modes).
   var LOOK_SENS_BASE = 0.0024;
   var lookSens = LOOK_SENS_BASE; // settings multiplier applied by sens slider
   var PLAYER_HALF_W = 0.45;
@@ -4613,7 +4609,7 @@
     hookedSinceGate = true;
     if (wallriding) exitWallride();
     hook.anchor.copy(hit.point);
-    hook.restLength = Math.max(2.0, dist * ((gameMode === 'run' || gameMode === 'pursuit') ? RUN_HOOK_ATTACH_SLACK : HOOK_ATTACH_SLACK));
+    hook.restLength = Math.max(2.0, dist * HOOK_ATTACH_SLACK);
     hook.ropeMesh.visible = true;
     hook.tipMesh.visible = true;
 
@@ -4807,24 +4803,7 @@
       tutBoostFired = true;
       if (tutorialActive && tutorialStepIdx === 7) tutBoostCount += 1;
       var hsNow = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
-      if (gameMode === 'run' || gameMode === 'pursuit') {
-        // Run fling: 70% velocity direction + 30% look azimuth, boost capped at 8
-        if (hsNow > 0.5) {
-          var lookXNow = -Math.sin(yaw);
-          var lookZNow = -Math.cos(yaw);
-          var blendX = velocity.x / hsNow * 0.7 + lookXNow * 0.3;
-          var blendZ = velocity.z / hsNow * 0.7 + lookZNow * 0.3;
-          var blendLen = Math.sqrt(blendX * blendX + blendZ * blendZ) || 1;
-          var flingBoost = Math.min(hsNow * 0.20, 3.5); // calmer arena tangential factor/cap adopted
-          velocity.x += blendX / blendLen * flingBoost;
-          velocity.z += blendZ / blendLen * flingBoost;
-        }
-        releaseAllHooks();
-        velocity.y = Math.max(velocity.y + RUN_HOOK_JUMP_BOOST, RUN_HOOK_JUMP_BOOST);
-        grounded = false;
-        return;
-      }
-      // Arena tangential release: calmer momentum boost for controllable swings
+      // Shared tangential release: same hook-jump boost/tangent momentum in every mode.
       if (hsNow > 0.5) {
         var tangBoost = Math.min(hsNow * HOOK_TANG_FACTOR, HOOK_TANG_CAP) / hsNow;
         velocity.x += velocity.x * tangBoost;
@@ -8161,9 +8140,7 @@
   function updateRunMode(dt, now) {
     if (gameMode !== 'run') return;
     var course = currentCourse();
-    var rings = course.rings
-    grounded = (playerPos.y <= PLAYER_HALF_H + 0.1)
-;
+    var rings = course.rings;
     if (runStarted && !runFinished) {
       runActivityTime += dt;
       if (!practiceMode && !course.training) runTime += dt;
@@ -8228,7 +8205,7 @@
     if (runFinished) return;
     // The factory floor is lethal on the gauntlet: grounded at floor height
     // downs the unit; it redeploys at the last passed ring (+3s, untimed in practice).
-    if (!playerDead && !course.training && !course.mvp && grounded && (playerPos.y - PLAYER_HALF_H) < 0.6) {
+    if (!playerDead && !course.training && !course.mvp && (playerPos.y - PLAYER_HALF_H) < 0.6) {
       runFloorDeath();
       return;
     }
@@ -8792,9 +8769,10 @@
       var dist = tmpVecA.length();
       if (dist > 0.1) {
         var dir = tmpVecA.divideScalar(dist);
-        var reelRateNow = ((gameMode === 'run' || gameMode === 'pursuit') ? RUN_HOOK_REEL_SPEED : HOOK_REEL_SPEED);
-        var pullAccNow = ((gameMode === 'run' || gameMode === 'pursuit') ? RUN_HOOK_PULL_ACCEL : HOOK_PULL_ACCEL);
-        var stretchSpringNow = ((gameMode === 'run' || gameMode === 'pursuit') ? RUN_HOOK_STRETCH_SPRING : HOOK_STRETCH_SPRING);
+        // Gauntlet/pursuit now share the arena grapple tuning (same pull/reel/spring/slack).
+        var reelRateNow = HOOK_REEL_SPEED;
+        var pullAccNow = HOOK_PULL_ACCEL;
+        var stretchSpringNow = HOOK_STRETCH_SPRING;
         h.restLength = Math.max(2.2, h.restLength - reelRateNow * dt);
 
         // Pull player toward anchor
@@ -8840,12 +8818,18 @@
     velocity.x *= xzDamp;
     velocity.z *= xzDamp;
 
-    // Integrate player & resolve AABB collisions
-    playerPos.addScaledVector(velocity, dt);
-    preResVelX = velocity.x;
-    preResVelZ = velocity.z;
-    grounded = resolveEntityAABB(playerPos, velocity, PLAYER_HALF_W, PLAYER_HALF_H, PLAYER_HALF_D, true);
-    clampToArena(playerPos, velocity);
+    // Integrate player & resolve AABB collisions. Sub-step fast motion (max 0.2 m
+    // per pass) so 22 m/s grapple swings cannot tunnel through thin gauntlet walls.
+    var frameDist = Math.sqrt(velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z) * dt;
+    var subSteps = Math.min(16, Math.max(1, Math.ceil(frameDist / 0.2)));
+    var subDt = dt / subSteps;
+    for (var subI = 0; subI < subSteps; subI++) {
+      preResVelX = velocity.x;
+      preResVelZ = velocity.z;
+      playerPos.addScaledVector(velocity, subDt);
+      grounded = resolveEntityAABB(playerPos, velocity, PLAYER_HALF_W, PLAYER_HALF_H, PLAYER_HALF_D, true);
+      clampToArena(playerPos, velocity);
+    }
     // Island maps: the void kills — falling below the islands (or flinging
     // out of bounds) downs the unit like any other death.
     if (currentVariantIslands && !playerDead && gameMode === 'arena' && (playerPos.y < -8 || Math.abs(playerPos.x) > ARENA_HALF + 2 || Math.abs(playerPos.z) > ARENA_HALF + 2)) {
