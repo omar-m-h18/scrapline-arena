@@ -2257,6 +2257,8 @@
     deathTimer = 0;
     deathAnimT = 0;
     hideDeathScreen();
+    multikillCount = 0;
+    multikillUntil = 0;
     playerHealth = 100;
     playerBattery = 100;
     vignetteAmt = 0;
@@ -3017,6 +3019,7 @@
     var bCols = collidersInXZRange(x - 2.2, x + 2.2, z - 2.2, z + 2.2);
     for (var bpc = 0; bpc < bCols.length; bpc++) {
       var bc = bCols[bpc];
+      if (bc.enabled === false) continue;
       if (x > bc.minX - 2.2 && x < bc.maxX + 2.2 && z > bc.minZ - 2.2 && z < bc.maxZ + 2.2) return false;
     }
     return true;
@@ -3053,7 +3056,7 @@
         if (bcol.maxY < 0.5 || bcol.maxY > 18) continue;
         var bmx = (bcol.minX + bcol.maxX) * 0.5;
         var bmz = (bcol.minZ + bcol.maxZ) * 0.5;
-        var bBlock = collidersInXZRange(bmx - 1.2, bmx + 1.2, bmz - 1.2, bmz + 1.2);
+        var bBlock = collidersInXZRange(bmx - 2.2, bmx + 2.2, bmz - 2.2, bmz + 2.2);
         var bBlocked = false;
         for (var bbi = 0; bbi < bBlock.length; bbi++) {
           var bb = bBlock[bbi];
@@ -3217,7 +3220,7 @@
     var hd = Math.sqrt(dx * dx + dz * dz);
     var vy = Math.abs(playerPos.y - (bot.pos.y - bot.classScale * 0.4));
     if (!playerDead && hd <= radius && vy <= reach) {
-      damagePlayer(atk.damage || 15, 'BOSS SLAM', bot.pos);
+      damagePlayer(atk.damage || 15, 'BOSS', bot.pos);
       if (!playerDead) {
         var inv = hd > 0.05 ? 1 / hd : 0;
         velocity.x += dx * inv * (atk.knockback || 7);
@@ -3286,6 +3289,29 @@
     return out;
   }
 
+  function disposeBotAssets(bot) {
+    if (!bot) return;
+    if (bot.group) {
+      bot.group.traverse(function (o) {
+        if (o.geometry && o.geometry.dispose) o.geometry.dispose();
+        // On low tiers a bot mesh's material is swapped to a shared cached
+        // Lambert/Basic material: dispose the per-bot original, never the cache.
+        var mat = (o.userData && o.userData.stdMat) ? o.userData.stdMat : o.material;
+        if (mat && mat.dispose) mat.dispose();
+      });
+    }
+    if (bot.ropeMesh) {
+      if (bot.ropeMesh.geometry && bot.ropeMesh.geometry.dispose) bot.ropeMesh.geometry.dispose();
+      if (bot.ropeMesh.material && bot.ropeMesh.material.dispose) bot.ropeMesh.material.dispose();
+    }
+    if (bot.teleMesh) {
+      if (bot.teleMesh.geometry && bot.teleMesh.geometry.dispose) bot.teleMesh.geometry.dispose();
+      if (bot.teleMesh.material && bot.teleMesh.material.dispose) bot.teleMesh.material.dispose();
+    }
+    // hullBgMesh uses shared global geometry/material: only the per-bot fg material.
+    if (bot.hullFg && bot.hullFg.material && bot.hullFg.material.dispose) bot.hullFg.material.dispose();
+  }
+
   function removeAddBot(bot) {
     if (!bot) return;
     var idx = bots.indexOf(bot);
@@ -3303,7 +3329,7 @@
     for (var rhk = 0; rhk < hooks.length; rhk++) {
       if (hooks[rhk].attachedBot === bot) releaseHook(rhk);
     }
-    if (bot.group) scene.remove(bot.group);
+    if (bot.group) { disposeBotAssets(bot); scene.remove(bot.group); }
     if (bot.ropeMesh) scene.remove(bot.ropeMesh);
     if (bot.teleMesh) scene.remove(bot.teleMesh);
     if (bot.hullHolder) scene.remove(bot.hullHolder);
@@ -3435,7 +3461,7 @@
     for (var hki = 0; hki < hooks.length; hki++) {
       if (hooks[hki].attachedBot === b) releaseHook(hki);
     }
-    if (b.group) scene.remove(b.group);
+    if (b.group) { disposeBotAssets(b); scene.remove(b.group); }
     if (b.ropeMesh) scene.remove(b.ropeMesh);
     if (b.teleMesh) scene.remove(b.teleMesh);
     if (b.hullHolder) scene.remove(b.hullHolder);
@@ -3813,8 +3839,8 @@
     setStatus('Spider drone down — ' + pursuitDronesDown + '/5');
     // Drone scrapping pays out a short stacking SURGE so shooting them matters.
     if (gameMode === 'pursuit' && !practiceMode) {
-      pursuitSurgeStacks = Math.min(3, (pursuitTime <= pursuitSurgeUntil ? pursuitSurgeStacks : 0) + 1);
-      pursuitSurgeUntil = pursuitTime + 2.2;
+      pursuitSurgeStacks = Math.min(3, (simNow <= pursuitSurgeUntil ? pursuitSurgeStacks : 0) + 1);
+      pursuitSurgeUntil = simNow + 2.2;
       setText(runSplitEl, 'SURGE ×' + pursuitSurgeStacks);
       if (runSplitEl && runSplitEl.classList) runSplitEl.classList.add('split-good');
       showToast('SURGE ×' + pursuitSurgeStacks + ' — speed boost');
@@ -5988,6 +6014,8 @@
     }
   }
 
+  // Returns a SHARED scratch array. Never call this (or pointInAnyCollider /
+  // bossPointClear) while iterating a previous result: the next query clears it.
   function collidersInXZRange(minX, maxX, minZ, maxZ) {
     var out = colliderQueryScratch;
     out.length = 0;
@@ -7675,13 +7703,14 @@
 
   function spawnPursuitWave(points) {
     for (var swi = 0; swi < points.length; swi++) {
+      var spawnPos4 = new THREE.Vector3(points[swi][0], 0, points[swi][1]);
+      if (playerPos.distanceTo(spawnPos4) < 8) continue;
       for (var sdi4 = 0; sdi4 < spiderDrones.length; sdi4++) {
         var sd4 = spiderDrones[sdi4];
         if (sd4.active) continue;
-        var spawnPos4 = new THREE.Vector3(points[swi][0], 0, points[swi][1]);
-        if (playerPos.distanceTo(spawnPos4) < 8) continue;
         activateDrone(sd4, points[swi][0], points[swi][1], 'hunt');
         spawnExplosion(sd4.pos, 0xffaa33, 1.2);
+        break; // one drone per trigger point
       }
     }
   }
@@ -7855,7 +7884,7 @@
     setText(runBestEl, (pursuitBest !== null && typeof pursuitBest === 'number') ? 'BEST ' + fmtTime(pursuitBest) : 'BEST --:--');
     if (runResultTotalEl) runResultTotalEl.style.display = 'none';
     if (runNextBtnEl) runNextBtnEl.style.display = 'none';
-    if (runResultsEl && runResultsEl.classList && !isPractice) runResultsEl.classList.add('show');
+    if (runResultsEl && runResultsEl.classList) runResultsEl.classList.add('show');
     if (overlayEl) overlayEl.classList.add('hidden');
     try { if (document.exitPointerLock) document.exitPointerLock(); } catch (ePExitLock) {}
     setStatus('Escaped! ' + (isPractice ? 'PRACTICE' : grade) + ' in ' + fmtTime(finalTime));
@@ -7867,7 +7896,7 @@
       pursuitActivityTime += dt;
       if (!practiceMode) pursuitTime += dt;
     }
-    if (pursuitSurgeUntil >= 0 && pursuitTime > pursuitSurgeUntil) {
+    if (pursuitSurgeUntil >= 0 && simNow > pursuitSurgeUntil) {
       pursuitSurgeUntil = -1;
       pursuitSurgeStacks = 0;
       setText(runSplitEl, '');
@@ -8391,7 +8420,7 @@
     var prevSplits = rec.splits;
     var isFirstRun = (typeof prevBest !== 'number');
     var isNewBest = !isPractice && !isTraining && (isFirstRun || finalTime < prevBest);
-    if (!isPractice && !isTraining && stagesData.cleared.indexOf(currentCourseIdx) < 0) {
+    if (!isPractice && stagesData.cleared.indexOf(currentCourseIdx) < 0) {
       stagesData.cleared.push(currentCourseIdx);
       saveStages();
     }
@@ -8478,7 +8507,7 @@
       runNextBtnEl.textContent = 'NEXT ▸ ' + shortStageName(nextDestIdx);
       runNextBtnEl.style.display = (isPractice || nextPosCalc === STAGE_ORDER.length - 1) ? 'none' : '';
     }
-    if (runResultsEl && runResultsEl.classList && !isPractice) runResultsEl.classList.add('show');
+    if (runResultsEl && runResultsEl.classList) runResultsEl.classList.add('show');
     if (overlayEl) overlayEl.classList.add('hidden');
     try { if (document.exitPointerLock) document.exitPointerLock(); } catch (eExitLock) {}
     setStatus('Run complete - ' + grade + ' in ' + fmtTime(finalTime));
@@ -9104,7 +9133,7 @@
     }
     if (isSliding && (!slideKey || !grounded || horizSpeedNow < (((gameMode === 'run' || gameMode === 'pursuit')) ? 3.5 : 2.5))) isSliding = false;
     if (isSliding) accel *= ((gameMode === 'run' || gameMode === 'pursuit') ? 0.25 : 0.35);
-    var pursuitSurgeActive = (gameMode === 'pursuit' && pursuitTime <= pursuitSurgeUntil);
+    var pursuitSurgeActive = (gameMode === 'pursuit' && simNow <= pursuitSurgeUntil);
     var surgeMul = pursuitSurgeActive ? (1 + 0.07 * pursuitSurgeStacks) : 1;
     accel *= surgeMul;
     if (anyHooked) {
