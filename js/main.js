@@ -254,29 +254,6 @@
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-  var perfGpuName = '';
-  try {
-    var perfGl = renderer.getContext();
-    var perfGpuExt = perfGl.getExtension('WEBGL_debug_renderer_info');
-    if (perfGpuExt) {
-      var perfGpuRaw = String(perfGl.getParameter(perfGpuExt.UNMASKED_RENDERER_WEBGL) || '');
-      var perfGpuParts = perfGpuRaw.replace(/^ANGLE\s*\(/, '').replace(/\)\s*$/, '').split(',');
-      var perfGpuBest = '';
-      for (var perfGpuI = 0; perfGpuI < perfGpuParts.length; perfGpuI++) {
-        var perfGpuClean = perfGpuParts[perfGpuI]
-          .replace(/Mesa\s+/g, '')
-          .replace(/\((R|TM)\)/gi, '')
-          .replace(/\s*\([^)]*\)\s*/g, ' ')
-          .replace(/\s+/g, ' ')
-          .trim();
-        if (perfGpuClean.length > perfGpuBest.length && /intel|nvidia|amd|radeon|apple|mali|adreno|swiftshader|llvmpipe|geforce/i.test(perfGpuClean)) {
-          perfGpuBest = perfGpuClean;
-        }
-      }
-      perfGpuName = (perfGpuBest || perfGpuRaw).slice(0, 40);
-    }
-  } catch (ePerfGpu) { perfGpuName = ''; }
-
   var scene = new THREE.Scene();
   scene.background = new THREE.Color(0x14182e);
   scene.fog = new THREE.Fog(0x14182e, 55, 165);
@@ -2564,7 +2541,6 @@
       playerHealth = 0;
       deathCause = (sourceLabel || 'UNIT').toUpperCase();
       playerDead = true;
-      perfMark('player-death');
       pendingRunRespawn = false;
       deathTimer = ARENA_DEATH_COOLDOWN;
       deathAnimT = 0;
@@ -3358,7 +3334,6 @@
     setBossCutsceneVisuals(true);
     spawnExplosion(best, 0xff3355, 2.5);
     addKillfeed('BOSS INCOMING');
-    perfMark('boss-spawn');
   }
   var BOSS_CUTSCENE_LEN = 3.4;
   var bossCutsceneT = 0;
@@ -3544,7 +3519,6 @@
     }
     refreshWeaponTargets();
     addKillfeed('BOSS DEPLOYS ' + count + ' ESCORT' + (count > 1 ? 'S' : ''));
-    perfMark('adds');
   }
 
   function stripMeshRefs(arr, meshes) {
@@ -3706,7 +3680,6 @@
       if (typeof th !== 'number') break;
       if ((bot.hp / bot.maxHp) > th) break;
       bot.bossPhase += 1;
-      perfMark('boss-phase');
       var atk = prof.attack || BOSS_DEFAULT_PROFILE.attack;
       bossShockMesh.position.set(bot.pos.x, bot.pos.y - bot.classScale + 0.2, bot.pos.z);
       bossShockMesh.scale.setScalar(1);
@@ -3795,7 +3768,6 @@
     parkBot(b);
     if (!botPoolBoss) botPoolBoss = b;
     refreshWeaponTargets();
-    perfMark('boss-remove');
     scheduleBoss();
   }
 
@@ -4585,9 +4557,7 @@
     if (bot.isBoss) {
       setBossHudVisible(false);
       if (bossSlamRing) bossSlamRing.visible = false;
-      perfMark('boss-down');
     } else if (bot.isAdd) {
-      perfMark('add-down');
     }
     if (bot.ropeMesh) bot.ropeMesh.visible = false;
     bot.grappleActive = false;
@@ -4953,7 +4923,6 @@
 
     setStatus('Game reset! Click Play or canvas to grapple.');
     updateHUD();
-    resetPerfTracker();
   }
 
   if (menuBtn) {
@@ -7018,19 +6987,6 @@
       setText(hudFpsEl, String(fpsNow));
       setPerfClass(hudFpsEl, fpsNow >= 55 ? 'perf-good' : (fpsNow >= 30 ? 'perf-mid' : 'perf-bad'));
     }
-    if (perfOverlayEl && perfOverlayVisible) {
-      var tierDef = QUALITY_TIERS[currentTier] || QUALITY_TIERS.high;
-      var info = renderer.info && renderer.info.render ? renderer.info.render : null;
-      var calls = info ? info.calls : 0;
-      var tris = info ? info.triangles : 0;
-      var fpsTxt = Math.round(1000 / Math.max(1, govEmaMs));
-      if (perfOverlayTextEl) perfOverlayTextEl.textContent =
-        'FPS ' + fpsTxt + '  frame ' + govEmaMs.toFixed(1) + ' ms\n' +
-        'tier ' + tierDef.label + '  scale ' + dynScale.toFixed(2) + 'x\n' +
-        'draw ' + calls + '  tri ' + (Math.round(tris / 100) / 10) + 'k\n' +
-        'js ' + perfJsMs.toFixed(1) + ' ms  submit ' + perfRenderMs.toFixed(1) + ' ms\n' +
-        'mode ' + gameMode + '  bots ' + bots.length;
-    }
   }
 
   // Ping v2: initiated from setInterval OUTSIDE animate() (no sim-dt distortion, no
@@ -7250,9 +7206,7 @@
     var maxScale = Math.min(dpr, cap);
     if (dynScale > maxScale) dynScale = maxScale;
     if (dynScale < 0.4) dynScale = 0.4;
-    perfMark('resize');
     setRenderScale(dynScale);
-    if (window.ScraplinePerf) window.ScraplinePerf.noteScaleChange(dynScale);
   }
 
   function applyTier(tierName, reason) {
@@ -7260,7 +7214,6 @@
     if (!QUALITY_TIERS[tierName]) tierName = 'high';
     currentTier = tierName;
     var scale = Math.min(window.devicePixelRatio || 1, def.pixelRatioCap);
-    perfMark('tier');
     dynScale = scale;
     dynBadVotes = 0;
     dynGoodVotes = 0;
@@ -7322,7 +7275,6 @@
     }
     applyArenaPalette();
     persistQuality();
-    if (window.ScraplinePerf) window.ScraplinePerf.noteTierChange(currentTier);
     if (typeof reason === 'string' && (reason.indexOf('governor') === 0 || reason === 'manual-floor')) {
       showToast('Quality → ' + def.label + ' · ' + scale.toFixed(2) + 'x' + ((rendererAntialiasCreated && isLowTier) ? ' restart for full Low' : ''));
     }
@@ -7812,7 +7764,6 @@
     hideScoreboard();
     if (overlayEl) overlayEl.classList.add('hidden');
     if (winResultsEl && winResultsEl.classList) winResultsEl.classList.add('show');
-    showPerfReport();
     try { if (document.exitPointerLock) document.exitPointerLock(); } catch (eWinUnlock) {}
   }
 
@@ -8255,7 +8206,6 @@
     showToast('Reach the EXIT door — spider drones guard the far end');
     setStatus(practiceMode ? 'Practice — drones dormant. Reach the EXIT door, R restarts.' : 'PURSUIT ESCAPE — reach the EXIT door before the drones scramble you. First move starts the timer.');
     updateHUD();
-    resetPerfTracker();
   }
 
   function finishPursuit() {
@@ -8293,7 +8243,6 @@
     if (runResultTotalEl) runResultTotalEl.style.display = 'none';
     if (runNextBtnEl) runNextBtnEl.style.display = 'none';
     if (runResultsEl && runResultsEl.classList) runResultsEl.classList.add('show');
-    showPerfReport();
     if (overlayEl) overlayEl.classList.add('hidden');
     try { if (document.exitPointerLock) document.exitPointerLock(); } catch (ePExitLock) {}
     setStatus('Escaped! ' + (isPractice ? 'PRACTICE' : grade) + ' in ' + fmtTime(finalTime));
@@ -8551,7 +8500,6 @@
     if (practiceMode) showCoachTip(PRACTICE_TIPS[currentCourseIdx] || PRACTICE_TIPS[0]);
     setStatus(practiceMode ? 'Practice — timer off. Follow the pink beacon, R restarts, recall is free.' : ('FLOOR ' + course.name + ' — ' + course.goal));
     updateHUD();
-    resetPerfTracker();
   }
 
   function gradeForCourse(course, timeVal, cores, sentryDown) {
@@ -8918,7 +8866,6 @@
       runNextBtnEl.style.display = (isPractice || nextPosCalc === STAGE_ORDER.length - 1) ? 'none' : '';
     }
     if (runResultsEl && runResultsEl.classList) runResultsEl.classList.add('show');
-    showPerfReport();
     if (overlayEl) overlayEl.classList.add('hidden');
     try { if (document.exitPointerLock) document.exitPointerLock(); } catch (eExitLock) {}
     setStatus('Run complete - ' + grade + ' in ' + fmtTime(finalTime));
@@ -9207,84 +9154,9 @@
   var hudTick = 0;
   var minimapTick = 0;
   var fpsEl = document.getElementById('fps');
-  var perfOverlayEl = document.getElementById('perfOverlay');
-  var perfOverlayTextEl = document.getElementById('perfOverlayText');
-  var perfOverlayCloseEl = document.getElementById('perfOverlayClose');
-  var perfReportCardEl = document.getElementById('perfReportCard');
-  var perfReportTextEl = document.getElementById('perfReportText');
-  var perfReportCopyBtnEl = document.getElementById('perfReportCopyBtn');
-  var perfReportCloseBtnEl = document.getElementById('perfReportCloseBtn');
-  var perfOverlayVisible = false;
   var perfJsMs = 0;
   var perfRenderMs = 0;
   var fpsSamples = [];
-
-  function setPerfOverlayVisible(on) {
-    perfOverlayVisible = !!on;
-    if (!perfOverlayEl) return;
-    perfOverlayEl.classList.toggle('hidden', !perfOverlayVisible);
-    perfOverlayEl.setAttribute('aria-hidden', perfOverlayVisible ? 'false' : 'true');
-  }
-
-  function perfMark(name) {
-    if (window.ScraplinePerf && window.ScraplinePerf.mark) window.ScraplinePerf.mark(name);
-  }
-
-  function resetPerfTracker() {
-    if (!window.ScraplinePerf) return;
-    window.ScraplinePerf.reset({
-      mode: gameMode,
-      variant: activeArenaVariantId,
-      tier: currentTier,
-      scale: dynScale,
-      gpu: perfGpuName
-    });
-  }
-
-  function showPerfReport() {
-    if (!perfReportCardEl || !perfReportTextEl || !window.ScraplinePerf) return;
-    perfReportTextEl.textContent = window.ScraplinePerf.format();
-    perfReportCardEl.classList.remove('hidden');
-    perfReportCardEl.classList.remove('in-card');
-    // Docked inside the open results card so it can never cover the action buttons.
-    var openCard = document.querySelector('#runResults.show .run-results-card, #winResults.show .win-results-card');
-    if (openCard) {
-      var actions = openCard.querySelector('.run-results-actions');
-      if (actions && actions.parentNode === openCard) openCard.insertBefore(perfReportCardEl, actions);
-      else openCard.appendChild(perfReportCardEl);
-      perfReportCardEl.classList.add('in-card');
-    }
-  }
-
-  function hidePerfReport() {
-    if (perfReportCardEl) perfReportCardEl.classList.add('hidden');
-  }
-
-  function copyPerfReport() {
-    if (!window.ScraplinePerf) return;
-    window.ScraplinePerf.copy(window.ScraplinePerf.format()).then(function (ok) {
-      showToast(ok ? 'PERF REPORT COPIED' : 'COPY FAILED — SELECT TEXT MANUALLY');
-    });
-  }
-
-  if (perfOverlayCloseEl) {
-    perfOverlayCloseEl.addEventListener('click', function () { setPerfOverlayVisible(false); });
-  }
-  if (perfReportCloseBtnEl) {
-    perfReportCloseBtnEl.addEventListener('click', hidePerfReport);
-  }
-  if (perfReportCopyBtnEl) {
-    perfReportCopyBtnEl.addEventListener('click', copyPerfReport);
-  }
-  window.addEventListener('keydown', function (ePerf) {
-    if (ePerf.code === 'F3' || ePerf.key === 'F3') {
-      ePerf.preventDefault();
-      setPerfOverlayVisible(!perfOverlayVisible);
-    } else if (ePerf.code === 'F4' || ePerf.key === 'F4') {
-      ePerf.preventDefault();
-      copyPerfReport();
-    }
-  });
   var lastFpsTs = 0;
   var lastFpsHudAt = 0;
   var rafId = 0;
@@ -9371,15 +9243,6 @@
       govLastNow = now;
       if (rawDtMs > 0 && rawDtMs < 1000) {
         govEmaMs = govEmaMs * 0.92 + rawDtMs * 0.08;
-        if (window.ScraplinePerf) {
-          var perfRenderInfo = renderer.info && renderer.info.render ? renderer.info.render : null;
-          window.ScraplinePerf.sample(
-            rawDtMs, perfJsMs, perfRenderMs,
-            perfRenderInfo ? perfRenderInfo.calls : 0,
-            perfRenderInfo ? perfRenderInfo.triangles : 0,
-            bots.length, currentTier, dynScale
-          );
-        }
         govAccum += rawDtMs / 1000;
         govPlayTime += rawDtMs / 1000;
         govWindowFrames.push(rawDtMs);
@@ -10599,10 +10462,6 @@
 
   // Debug/verification hook (harmless in prod; used by copy-mode screenshots)
   window.ScraplineDebug = {
-    showPerfReport: function () { showPerfReport(); },
-    perfReport: function () {
-      return window.ScraplinePerf ? { text: window.ScraplinePerf.format(), stats: window.ScraplinePerf.summary() } : null;
-    },
     perf: function () {
       var info = renderer.info && renderer.info.render ? renderer.info.render : null;
       return {
