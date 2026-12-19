@@ -381,6 +381,8 @@
   // measured frame time, so combat spikes recover without a tier change.
   var dynScale = 1;
   var dynLastEvalAt = 0;
+  var dynLastChangeAt = 0;
+  var govMedianMs = 0;
   var dynBadVotes = 0;
   var dynGoodVotes = 0;
   var govDownVotes = 0;
@@ -422,6 +424,47 @@
   }
   function tierUsesLambert(t) {
     return t === 'low' || t === 'low075' || t === 'performance';
+  }
+  // Merge primitive geometries (each with a baked local transform) into one
+  // BufferGeometry so an articulated part can render in a few draw calls
+  // instead of one per box. Only position+normal are kept (no textured mats).
+  var _mergeMat4 = new THREE.Matrix4();
+  var _mergeQuat = new THREE.Quaternion();
+  var _mergeEuler = new THREE.Euler();
+  var _mergePos = new THREE.Vector3();
+  var _mergeScale = new THREE.Vector3(1, 1, 1);
+  function mergePartGeoms(entries) {
+    var posArrays = [], normArrays = [], total = 0;
+    for (var mi = 0; mi < entries.length; mi++) {
+      var e = entries[mi];
+      var g = e.geom.index ? e.geom.toNonIndexed() : e.geom.clone();
+      _mergeEuler.set(e.rx || 0, e.ry || 0, e.rz || 0);
+      _mergeQuat.setFromEuler(_mergeEuler);
+      _mergePos.set(e.x || 0, e.y || 0, e.z || 0);
+      _mergeScale.set(e.sx || 1, e.sy || 1, e.sz || 1);
+      _mergeMat4.compose(_mergePos, _mergeQuat, _mergeScale);
+      g.applyMatrix4(_mergeMat4);
+      var pa = g.attributes.position.array;
+      var na = g.attributes.normal ? g.attributes.normal.array : null;
+      posArrays.push(pa);
+      normArrays.push(na);
+      total += pa.length;
+      g.dispose();
+    }
+    var pos = new Float32Array(total);
+    var norm = new Float32Array(total);
+    var off = 0;
+    for (var pi = 0; pi < posArrays.length; pi++) {
+      pos.set(posArrays[pi], off);
+      if (normArrays[pi]) norm.set(normArrays[pi], off);
+      off += posArrays[pi].length;
+    }
+    var out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    out.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+    out.computeBoundingSphere();
+    out.computeBoundingBox();
+    return out;
   }
   var govEmaMs = 16.7;
   var fpsHudTimer = 0;
@@ -537,6 +580,10 @@
       trim.receiveShadow = true;
       registerLambertMesh(trim, true);
       targetParent.add(trim);
+      if (collector) {
+        if (!collector.trimMeshes) collector.trimMeshes = [];
+        collector.trimMeshes.push(trim);
+      }
     }
 
     var blockCollider = {
@@ -571,6 +618,73 @@
     parent.add(ring);
     ringsOut.push({ mesh: ring, baseY: y, phase: Math.random() * Math.PI * 2 });
     return ring;
+  }
+
+  // Merge static variant box meshes (blocks, walls, islands, trims) that share a
+  // material color into one mesh per color. Cuts ~50-60 draw calls per arena
+  // variant while keeping every collider's mesh reference valid for LOS/grapple.
+  function mergeStaticBoxes(group, collector) {
+    if (!collector) return;
+    var replacements = [];
+    function doMerge(list, isTrim) {
+      if (!list || !list.length) return;
+      var buckets = [];
+      for (var i = 0; i < list.length; i++) {
+        var m = list[i];
+        if (!m || !m.geometry || m.geometry.type !== 'BoxGeometry') continue;
+        if (m.rotation.x || m.rotation.y || m.rotation.z) continue;
+        var cHex = m.material && m.material.color ? m.material.color.getHex() : 0;
+        var bucket = null;
+        for (var b = 0; b < buckets.length; b++) {
+          if (buckets[b].cHex === cHex) { bucket = buckets[b]; break; }
+        }
+        if (!bucket) { bucket = { cHex: cHex, entries: [], meshes: [] }; buckets.push(bucket); }
+        bucket.entries.push({ geom: m.geometry, x: m.position.x, y: m.position.y, z: m.position.z });
+        bucket.meshes.push(m);
+      }
+      for (var bi2 = 0; bi2 < buckets.length; bi2++) {
+        var bk = buckets[bi2];
+        if (bk.meshes.length < 2) continue;
+        var first = bk.meshes[0];
+        var mergedMat = first.material.clone ? first.material.clone() : first.material;
+        var mergedMesh = new THREE.Mesh(mergePartGeoms(bk.entries), mergedMat);
+        mergedMesh.castShadow = !isTrim;
+        mergedMesh.receiveShadow = true;
+        mergedMesh.frustumCulled = false;
+        for (var r = 0; r < bk.meshes.length; r++) {
+          var om = bk.meshes[r];
+          group.remove(om);
+          var li = lambertSwapMeshes.indexOf(om);
+          if (li >= 0) lambertSwapMeshes.splice(li, 1);
+          if (om.geometry && om.geometry.dispose) om.geometry.dispose();
+          replacements.push({ from: om, to: mergedMesh });
+        }
+        registerLambertMesh(mergedMesh, isTrim);
+        group.add(mergedMesh);
+      }
+    }
+    doMerge(collector.losMeshes.slice(), false);
+    doMerge(collector.trimMeshes || [], true);
+    function remap(m) {
+      for (var ri = 0; ri < replacements.length; ri++) {
+        if (replacements[ri].from === m) return replacements[ri].to;
+      }
+      return m;
+    }
+    function remapList(arr) {
+      var out = [];
+      for (var ai = 0; ai < arr.length; ai++) {
+        var rm = remap(arr[ai]);
+        if (out.indexOf(rm) < 0) out.push(rm);
+      }
+      return out;
+    }
+    collector.losMeshes = remapList(collector.losMeshes);
+    collector.grappleMeshes = remapList(collector.grappleMeshes);
+    for (var ci = 0; ci < collector.colliders.length; ci++) {
+      if (collector.colliders[ci].mesh) collector.colliders[ci].mesh = remap(collector.colliders[ci].mesh);
+    }
+    collector.trimMeshes = [];
   }
 
   function buildArenaVariant(def) {
@@ -634,6 +748,8 @@
         addBoxBlock(def.botSpawns[isj][0] * scaleXZ, 0, def.botSpawns[isj][2] * scaleXZ, 5, 1, 5, pal.wall, true, pal.trim, group, collector);
       }
     }
+
+    mergeStaticBoxes(group, collector);
 
     var rings = [];
     for (var rgi = 0; rgi < def.rings.length; rgi++) {
@@ -1329,41 +1445,42 @@
     opts = opts || {};
     var grp = new THREE.Group();
     var meshes = [];
-    function ab(geom, mat, x, y, z, rx, ry, rz) {
-      var m = new THREE.Mesh(geom, mat);
-      m.position.set(x, y, z);
-      if (rx) m.rotation.x = rx;
-      if (ry) m.rotation.y = ry;
-      if (rz) m.rotation.z = rz;
-      m.castShadow = true;
-      grp.add(m);
-      return m;
-    }
-    // All-cubic construction to match the blocky chassis: cube joints, boxy
-    // segments, and a big cube hand with blocky gripper prongs.
-    ab(boxGeom(0.3, 0.3, 0.3), darkMat, 0, 0, 0);
-    if (opts.heavy) ab(boxGeom(0.36, 0.22, 0.52), armorMat, side * 0.03, 0.17, -0.02);
-    ab(boxGeom(0.22, 0.5, 0.22), armorMat, side * 0.07, -0.27, 0, 0, 0, side * 0.14);
-    ab(boxGeom(0.24, 0.24, 0.24), darkMat, side * 0.11, -0.5, 0.02);
-    var forearm = ab(boxGeom(0.22, 0.44, 0.26), darkMat, side * 0.13, -0.72, 0.08, -0.18, 0, 0);
-    ab(boxGeom(0.24, 0.08, 0.28), glowMat, side * 0.13, -0.58, 0.06, -0.18, 0, 0);
-    var palm = ab(boxGeom(0.34, 0.34, 0.34), armorMat, side * 0.13, -1.0, 0.18);
-    ab(boxGeom(0.1, 0.13, 0.3), darkMat, side * 0.13 - 0.11, -1.0, 0.48);
-    ab(boxGeom(0.1, 0.13, 0.3), darkMat, side * 0.13 + 0.11, -1.0, 0.48);
-    ab(boxGeom(0.12, 0.12, 0.22), darkMat, side * 0.13 - side * 0.22, -0.92, 0.3);
-    ab(boxGeom(0.36, 0.08, 0.1), glowMat, side * 0.13, -0.82, 0.34);
-    meshes.push(forearm);
-    meshes.push(palm);
+    // Each arm is articulated as one rigid part, so its primitives are merged
+    // into one mesh per material (dark/armor/glow/cannon) instead of ~12 draws.
+    var darkEntries = [], armorEntries = [], glowEntries = [];
+    function e(geom, x, y, z, rx, ry, rz) { return { geom: geom, x: x, y: y, z: z, rx: rx, ry: ry, rz: rz }; }
+    darkEntries.push(e(boxGeom(0.3, 0.3, 0.3), 0, 0, 0));
+    if (opts.heavy) armorEntries.push(e(boxGeom(0.36, 0.22, 0.52), side * 0.03, 0.17, -0.02));
+    armorEntries.push(e(boxGeom(0.22, 0.5, 0.22), side * 0.07, -0.27, 0, 0, 0, side * 0.14));
+    darkEntries.push(e(boxGeom(0.24, 0.24, 0.24), side * 0.11, -0.5, 0.02));
+    darkEntries.push(e(boxGeom(0.22, 0.44, 0.26), side * 0.13, -0.72, 0.08, -0.18, 0, 0));
+    glowEntries.push(e(boxGeom(0.24, 0.08, 0.28), side * 0.13, -0.58, 0.06, -0.18, 0, 0));
+    armorEntries.push(e(boxGeom(0.34, 0.34, 0.34), side * 0.13, -1.0, 0.18));
+    darkEntries.push(e(boxGeom(0.1, 0.13, 0.3), side * 0.13 - 0.11, -1.0, 0.48));
+    darkEntries.push(e(boxGeom(0.1, 0.13, 0.3), side * 0.13 + 0.11, -1.0, 0.48));
+    darkEntries.push(e(boxGeom(0.12, 0.12, 0.22), side * 0.13 - side * 0.22, -0.92, 0.3));
+    glowEntries.push(e(boxGeom(0.36, 0.08, 0.1), side * 0.13, -0.82, 0.34));
+    var cannonEntries = [], cannonMat = opts.cannonMat || darkMat;
     var muzzleObj = null;
     if (opts.barrelR) {
       var bLen = opts.barrelLen || 0.75;
-      var barrelM = ab(boxGeom(opts.barrelR * 2.1, opts.barrelR * 2.1, bLen), opts.cannonMat || darkMat, side * 0.13, -0.8, 0.18 + bLen / 2);
-      meshes.push(barrelM);
-      ab(boxGeom(opts.barrelR * 1.9, opts.barrelR * 1.9, 0.12), glowMat, side * 0.13, -0.8, 0.18 + bLen + 0.04);
+      cannonEntries.push(e(boxGeom(opts.barrelR * 2.1, opts.barrelR * 2.1, bLen), side * 0.13, -0.8, 0.18 + bLen / 2));
+      glowEntries.push(e(boxGeom(opts.barrelR * 1.9, opts.barrelR * 1.9, 0.12), side * 0.13, -0.8, 0.18 + bLen + 0.04));
       muzzleObj = new THREE.Object3D();
       muzzleObj.position.set(side * 0.13, -0.8, 0.24 + bLen);
       grp.add(muzzleObj);
     }
+    function realize(entries, mat) {
+      if (!entries.length) return;
+      var mm = new THREE.Mesh(mergePartGeoms(entries), mat);
+      mm.castShadow = true;
+      grp.add(mm);
+      meshes.push(mm);
+    }
+    realize(darkEntries, darkMat);
+    realize(armorEntries, armorMat);
+    realize(glowEntries, glowMat);
+    realize(cannonEntries, cannonMat);
     var tip = new THREE.Object3D();
     tip.position.set(side * 0.13, -1.0, 0.6);
     grp.add(tip);
@@ -2600,6 +2717,42 @@
 
   // Floor weapon icons: the gun silhouette on a holo ring with a light beacon,
   // so pickups read as actual weapons from across the pit.
+  // Merge a group's direct mesh children into one mesh per material signature.
+  // Used by floor pickup icons so each gun+ring renders in ~3 draws instead of ~8.
+  function mergeChildMeshes(grp) {
+    var kids = grp.children.slice();
+    var buckets = [];
+    for (var i = 0; i < kids.length; i++) {
+      var m = kids[i];
+      if (!m.isMesh) continue;
+      var mat = m.material;
+      var key = mat.type + '|' + (mat.color ? mat.color.getHex() : '') + '|' +
+        (mat.emissive ? mat.emissive.getHex() : '') + '|' + (mat.emissiveIntensity || 0) + '|' +
+        (mat.metalness || 0) + '|' + (mat.roughness || 0) + '|' + (mat.transparent ? 1 : 0) + '|' +
+        mat.opacity + '|' + (mat.depthWrite ? 1 : 0) + '|' + mat.blending;
+      var bucket = null;
+      for (var b = 0; b < buckets.length; b++) if (buckets[b].key === key) { bucket = buckets[b]; break; }
+      if (!bucket) { bucket = { key: key, mat: mat, entries: [], meshes: [] }; buckets.push(bucket); }
+      bucket.entries.push({
+        geom: m.geometry, x: m.position.x, y: m.position.y, z: m.position.z,
+        rx: m.rotation.x, ry: m.rotation.y, rz: m.rotation.z,
+        sx: m.scale.x, sy: m.scale.y, sz: m.scale.z
+      });
+      bucket.meshes.push(m);
+    }
+    for (var bi = 0; bi < buckets.length; bi++) {
+      var bk = buckets[bi];
+      for (var mi = 0; mi < bk.meshes.length; mi++) {
+        var om = bk.meshes[mi];
+        grp.remove(om);
+        if (om.geometry && om.geometry.dispose) om.geometry.dispose();
+      }
+      var merged = new THREE.Mesh(mergePartGeoms(bk.entries), bk.mat);
+      merged.castShadow = bk.meshes[0].castShadow;
+      grp.add(merged);
+    }
+  }
+
   function buildPickupIcon(type, colorHex) {
     var grp = buildWeaponModel(type, colorHex);
     var glowMat = new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 0.85, roughness: 0.3 });
@@ -2613,6 +2766,7 @@
     );
     beacon.position.y = 1.5;
     grp.add(beacon);
+    mergeChildMeshes(grp);
     return grp;
   }
 
@@ -2871,42 +3025,39 @@
     var accentMat = botMat('accent:' + cls.color, function () { return new THREE.MeshStandardMaterial({ color: 0x111827, emissive: cls.color, emissiveIntensity: 0.9, roughness: 0.4 }); });
     var cannonMat = botMat('cannon:' + cls.color, function () { return new THREE.MeshStandardMaterial({ color: 0x334155, emissive: cls.color, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.5 }); });
 
-    // Part 0: chassis torso
-    var chassis = new THREE.Mesh(boxGeom(0.9, 0.8, 0.62), armorMat);
+    // Part 0: chassis torso (armor boxes merged; chest light rides as child)
+    var chassisEntries = [{ geom: boxGeom(0.9, 0.8, 0.62), x: 0, y: 0, z: 0 }];
+    if (cls.name === 'Assault') {
+      chassisEntries.push({ geom: boxGeom(0.2, 0.26, 0.36), x: -0.55, y: 0.22, z: 0 });
+      chassisEntries.push({ geom: boxGeom(0.2, 0.26, 0.36), x: 0.55, y: 0.22, z: 0 });
+    }
+    var chassis = new THREE.Mesh(mergePartGeoms(chassisEntries), armorMat);
     chassis.position.set(0, 0.1, 0);
     var chestLight = new THREE.Mesh(boxGeom(0.4, 0.18, 0.06), accentMat);
     chestLight.position.set(0, 0.12, 0.34);
     chassis.add(chestLight);
-    if (cls.name === 'Assault') {
-      var sidePodGeoA = boxGeom(0.2, 0.26, 0.36);
-      var sidePodLA = new THREE.Mesh(sidePodGeoA, armorMat);
-      sidePodLA.position.set(-0.55, 0.32, 0);
-      sidePodLA.castShadow = true;
-      chassis.add(sidePodLA);
-      var sidePodRA = new THREE.Mesh(sidePodGeoA, armorMat);
-      sidePodRA.position.set(0.55, 0.32, 0);
-      sidePodRA.castShadow = true;
-      chassis.add(sidePodRA);
-    }
 
-    // Part 1: visor head unit with emissive eye-bar + antenna (children ride along, raycast hits head)
-    var head = new THREE.Mesh(boxGeom(0.56, 0.52, 0.56), darkMat);
-    head.position.set(0, 0.85, 0);
-    var eyeBar = new THREE.Mesh(boxGeom(0.44, 0.11, 0.06), accentMat);
-    eyeBar.position.set(0, 0.05, 0.3);
-    head.add(eyeBar);
-    var antenna = new THREE.Mesh(cylGeom(0.03, 0.03, 0.5, 6), darkMat);
-    antenna.position.set(0.18, 0.48, -0.1);
-    head.add(antenna);
-    var antennaTip = new THREE.Mesh(sphereGeom(0.08, 8, 6), accentMat);
-    antennaTip.position.set(0.18, 0.74, -0.1);
-    head.add(antennaTip);
-    if (cls.name === 'Sniper') {
-      var finMesh = new THREE.Mesh(boxGeom(0.06, 0.5, 0.3), darkMat);
-      finMesh.position.set(0, 0.5, -0.05);
-      finMesh.castShadow = true;
-      head.add(finMesh);
+    // Part 1: visor head unit — dark shell + accent eye-bar/antenna-tip/horns
+    // merged into two meshes inside one group (one part for ragdoll physics).
+    var headGroup = new THREE.Group();
+    headGroup.position.set(0, 0.85, 0);
+    var headDarkEntries = [
+      { geom: boxGeom(0.56, 0.52, 0.56), x: 0, y: 0, z: 0 },
+      { geom: cylGeom(0.03, 0.03, 0.5, 6), x: 0.18, y: 0.48, z: -0.1 }
+    ];
+    if (cls.name === 'Sniper') headDarkEntries.push({ geom: boxGeom(0.06, 0.5, 0.3), x: 0, y: 0.5, z: -0.05 });
+    var headAccentEntries = [
+      { geom: boxGeom(0.44, 0.11, 0.06), x: 0, y: 0.05, z: 0.3 },
+      { geom: sphereGeom(0.08, 8, 6), x: 0.18, y: 0.74, z: -0.1 }
+    ];
+    if (cls.name === 'Boss') {
+      headAccentEntries.push({ geom: boxGeom(0.09, 0.55, 0.09), x: -0.34, y: 0.42, z: 0, rz: 0.5 });
+      headAccentEntries.push({ geom: boxGeom(0.09, 0.55, 0.09), x: 0.34, y: 0.42, z: 0, rz: -0.5 });
     }
+    var headDarkMesh = new THREE.Mesh(mergePartGeoms(headDarkEntries), darkMat);
+    var headAccentMesh = new THREE.Mesh(mergePartGeoms(headAccentEntries), accentMat);
+    headGroup.add(headDarkMesh);
+    headGroup.add(headAccentMesh);
 
     // Parts 2/3: identical mirrored robot arms (shared builder with the player
     // chassis); the right arm carries the class barrel under its forearm.
@@ -2934,20 +3085,9 @@
     treadGlowR.position.set(0, -0.2, 0);
     treadR.add(treadGlowR);
 
-    if (cls.name === 'Boss') {
-      var bossHornL = new THREE.Mesh(boxGeom(0.09, 0.55, 0.09), accentMat);
-      bossHornL.position.set(-0.34, 0.42, 0);
-      bossHornL.rotation.z = 0.5;
-      head.add(bossHornL);
-      var bossHornR = new THREE.Mesh(boxGeom(0.09, 0.55, 0.09), accentMat);
-      bossHornR.position.set(0.34, 0.42, 0);
-      bossHornR.rotation.z = -0.5;
-      head.add(bossHornR);
-    }
-
     var parts = [
       { mesh: chassis, restPos: chassis.position.clone(), vel: new THREE.Vector3(), ang: new THREE.Vector3() },
-      { mesh: head, restPos: head.position.clone(), vel: new THREE.Vector3(), ang: new THREE.Vector3() },
+      { mesh: headGroup, restPos: headGroup.position.clone(), vel: new THREE.Vector3(), ang: new THREE.Vector3(), grappleMeshes: [headDarkMesh, headAccentMesh] },
       { mesh: armL.group, restPos: armL.group.position.clone(), vel: new THREE.Vector3(), ang: new THREE.Vector3(), grappleMeshes: armL.meshes },
       { mesh: armR.group, restPos: armR.group.position.clone(), vel: new THREE.Vector3(), ang: new THREE.Vector3(), grappleMeshes: armR.meshes },
       { mesh: treadL, restPos: treadL.position.clone(), vel: new THREE.Vector3(), ang: new THREE.Vector3() },
@@ -3078,6 +3218,26 @@
   var bossBot = null;
   var botPoolBoss = null;
   var botAddPool = {};
+  // Pre-create the pooled boss + escorts parked off-scene so the first spawn and
+  // first phase change never pay geometry upload / material setup mid-fight.
+  (function prewarmBossPool() {
+    try {
+      var pwBoss = createBot(3, BOSS_CLASS, BOT_SPAWNS[0]);
+      parkBot(pwBoss);
+      botPoolBoss = pwBoss;
+      var pwLabels = ['ESCORT A', 'ESCORT B'];
+      for (var pwi = 0; pwi < pwLabels.length; pwi++) {
+        var pwAdd = createBot(100 + pwi, bossEscortClass(pwLabels[pwi], 0xffa54d, '#ffa54d'), BOT_SPAWNS[0]);
+        pwAdd.isBoss = false;
+        pwAdd.isAdd = true;
+        pwAdd.addOfBoss = true;
+        pwAdd.bossSpawn = null;
+        pwAdd.bossProfile = null;
+        parkBot(pwAdd);
+        botAddPool[pwLabels[pwi]] = pwAdd;
+      }
+    } catch (ePrewarm) { botPoolBoss = null; botAddPool = {}; }
+  })();
   var bossNextAt = 30 + Math.random() * 30;
   function scheduleBoss() {
     bossNextAt = simNow + 30 + Math.random() * 30;
@@ -9216,10 +9376,13 @@
         var govSteppedThisEval = false;
         // p95 frame time this window
         var govP95Ms = 0;
+        var govMedMs = 0;
         if (govWindowFrames.length >= 10) {
           var govSortedFrames = govWindowFrames.slice().sort(function (wa, wb) { return wa - wb; });
           govP95Ms = govSortedFrames[Math.floor(govSortedFrames.length * 0.95)] || 0;
+          govMedMs = govSortedFrames[Math.floor(govSortedFrames.length * 0.5)] || 0;
         }
+        if (govMedMs > 0) govMedianMs = govMedMs;
         govWindowFrames = [];
         // Session baseline: median fps over first 5s of play
         if (govPlayTime <= 5.5) baselineSamples.push(govFpsNow);
@@ -9332,19 +9495,25 @@
     if (now - dynLastEvalAt >= 1000) {
       dynLastEvalAt = now;
       var dynCap = Math.min(window.devicePixelRatio || 1, (QUALITY_TIERS[currentTier] || QUALITY_TIERS.high).pixelRatioCap);
-      if (govEmaMs > 26 && dynScale > 0.4) {
+      // Vote on the window's MEDIAN frame time, not the EMA: combat spikes do not
+      // drag the steady-state median, so resolution stops thrashing mid-fight.
+      var dynMetric = govMedianMs > 0 ? govMedianMs : govEmaMs;
+      var dynCanChange = (now - dynLastChangeAt) >= 1500;
+      if (dynMetric > 22 && dynScale > 0.4) {
         dynBadVotes += 1;
         dynGoodVotes = 0;
-        if (dynBadVotes >= 2) {
+        if (dynBadVotes >= 2 && dynCanChange) {
           dynBadVotes = 0;
-          dynScale = Math.max(0.4, dynScale - 0.08);
+          dynLastChangeAt = now;
+          dynScale = Math.max(0.4, dynScale - 0.06);
           applyDynamicScale();
         }
-      } else if (govEmaMs < 13 && dynScale < dynCap) {
+      } else if (dynMetric < 13 && dynScale < dynCap) {
         dynGoodVotes += 1;
         dynBadVotes = 0;
-        if (dynGoodVotes >= 3) {
+        if (dynGoodVotes >= 4 && dynCanChange) {
           dynGoodVotes = 0;
+          dynLastChangeAt = now;
           dynScale = Math.min(dynCap, dynScale + 0.04);
           applyDynamicScale();
         }

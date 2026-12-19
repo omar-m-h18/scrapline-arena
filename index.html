@@ -444,6 +444,7 @@
       <p class="overlay-kicker">Scrapline Arena // Patch Notes</p>
       <h2>Changelog</h2>
       <ul class="changelog-list">
+        <li><strong>v0.13</strong> — Performance pass 3: arena blocks/walls/trims and pickup icons are merged into shared meshes per material (far fewer draw calls), robots merge each articulated part per material, and dynamic resolution votes on median frame time with a cooldown so resolution stops thrashing during fights. The match report now only attributes a spike to the event it directly follows.</li>
         <li><strong>v0.12</strong> — Performance pass 2: low tiers now shade late-spawned bots (boss, escorts, respawns) with cheap materials immediately, boss/escort bots are pooled and share geometry/materials (no per-spawn allocation hitches), and the match report now names the worst frame's cause (boss-spawn, boss-phase, adds, player-death, …).</li>
         <li><strong>v0.11</strong> — The <kbd>F3</kbd> performance overlay moved out from under the header, gained a close <strong>×</strong>, and matches now record a compact performance report shown at match end with a <strong>COPY</strong> button (<kbd>F4</kbd> copies at any time).</li>
         <li><strong>v0.10</strong> — Performance pass: new <strong>Performance</strong> graphics tier (0.5× render scale), manual <strong>Low</strong> now actually renders scaled, tone mapping disabled on low tiers, dynamic resolution scaling inside every tier, calmer quality-governor steps, and an <kbd>F3</kbd> performance overlay (frame ms, draw calls, JS vs submit time).</li>

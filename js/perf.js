@@ -186,10 +186,12 @@
       lastMarkName = pendingMark.name;
       pendingMark = null;
     }
+    // Only a frame that directly follows a mark is attributed to it. An
+    // unrelated spike must not inherit the last event's name.
     if (dtMs > worstFrame.ms) {
       worstFrame = {
         ms: dtMs,
-        mark: frameMark || lastMarkName || 'combat',
+        mark: frameMark || 'unmarked',
         bots: bots,
         draws: drawCalls || lastDraw
       };
