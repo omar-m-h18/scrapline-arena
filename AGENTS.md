@@ -6,7 +6,8 @@ Player + 3 enemy robot units (Juggernaut/Sniper/Assault); no living creatures. F
 ## Run / deploy
 - Local: `python3 -m http.server 8000 --directory /home/omar/programming/scrapline-arena` → http://localhost:8000
 - GitHub Pages: deploy from branch `main`, root `/`. Push is manual (no remote configured yet).
-- Verify: `node --check js/main.js` (exit 0 = parses; no test suite — don't invent one).
+- Performance lab branch: `perf/smooth-arena` is a long-lived branch for performance instrumentation (F3 overlay, F4 match report, `js/perf.js`), dynamic-resolution tuning and risky perf experiments. Normal features land on `main`; validated lab work is fast-forwarded/merged into `main`, and after new `main` commits the lab branch is merged up to date (`git checkout perf/smooth-arena && git merge main`) so it stays easy to fast-forward again. Never force-push `main`. GitHub Pages deploys from `main`; re-pointing Pages at `perf/smooth-arena` is the emergency rollback.
+- Verify: `node --check js/main.js && node --check js/perf.js && node --check js/changelog.js` (exit 0 = parses; no test suite — don't invent one).
 
 ## Gotchas
 - **three.js is global UMD r160, not a module.** Classic script from jsDelivr; `js/main.js` uses global `THREE`. No `import`/`type="module"` — breaks. Past r160 requires ES modules + importmap (UMD removed).

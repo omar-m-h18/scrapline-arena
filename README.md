@@ -282,10 +282,20 @@ python3 -m http.server 8000   # run from the repo root
 No build step, no package manager. It also works from `file://` and GitHub Pages
 (push is manual; Pages serves the repo root from `main`).
 
+### Performance lab branch
+
+`perf/smooth-arena` is kept as a long-lived performance lab: profiling runs, the F3/F4
+overlay and match report (`js/perf.js`), dynamic-resolution tuning and risky perf
+experiments live there first. Normal features land on `main`; validated lab work is
+fast-forwarded/merged into `main`, and after new `main` commits the lab branch is
+merged up to date (`git checkout perf/smooth-arena && git merge main`). GitHub Pages
+deploys from `main`; re-pointing Pages at `perf/smooth-arena` is the emergency rollback.
+
 ## Verify
 
 ```bash
-node --check js/main.js   # exit 0 = parses (no test suite exists)
+node --check js/main.js && node --check js/perf.js && node --check js/changelog.js
+# exit 0 = parses (no test suite exists)
 ```
 
 Headless screenshot (WebGL needs SwiftShader flags or the canvas renders black):
