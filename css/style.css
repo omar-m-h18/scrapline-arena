@@ -3361,16 +3361,97 @@ body.touch-ui #controlHint { bottom: 12rem; }
 /* F3 performance overlay: frame budget breakdown for weak-GPU tuning. */
 .perf-overlay {
   position: fixed;
-  top: 8px;
-  right: 8px;
-  z-index: 80;
-  padding: 8px 10px;
+  bottom: 12px;
+  right: 12px;
+  z-index: 120;
+  padding: 8px 28px 8px 10px;
   border-radius: 8px;
-  background: rgba(4, 8, 16, 0.78);
+  background: rgba(4, 8, 16, 0.82);
   border: 1px solid rgba(120, 220, 255, 0.22);
   color: #9fe8ff;
   font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
   white-space: pre;
   pointer-events: none;
 }
+.perf-overlay pre {
+  margin: 0;
+  font: inherit;
+  white-space: pre;
+}
 .perf-overlay.hidden { display: none; }
+.perf-overlay-close {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #9fe8ff;
+  font-size: 12px;
+  line-height: 20px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.perf-overlay-close:hover { background: rgba(120, 220, 255, 0.18); color: #fff; }
+
+/* Match performance report shown at results screens. */
+.perf-report-card {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  z-index: 140;
+  width: min(460px, calc(100vw - 28px));
+  padding: 10px 12px 12px;
+  border-radius: 10px;
+  background: rgba(5, 9, 16, 0.94);
+  border: 1px solid rgba(120, 220, 255, 0.28);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  color: #9fe8ff;
+  font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.perf-report-card.hidden { display: none; }
+.perf-report-card.in-card {
+  position: static;
+  width: auto;
+  margin: 12px 0 0;
+  text-align: left;
+  box-shadow: none;
+  background: rgba(4, 8, 16, 0.72);
+}
+
+.perf-report-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: #7fd4ef;
+}
+.perf-report-head span { flex: 1; }
+.perf-report-btn {
+  padding: 3px 10px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+.perf-report-close {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #9fe8ff;
+  font-size: 12px;
+  cursor: pointer;
+}
+.perf-report-close:hover { background: rgba(120, 220, 255, 0.18); color: #fff; }
+.perf-report-card pre {
+  margin: 0;
+  font: inherit;
+  white-space: pre;
+  overflow-x: auto;
+}

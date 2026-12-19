@@ -20,7 +20,10 @@
       <div id="ui" class="hud-panel">
         <p id="status">Unit standby — awaiting deployment</p>
         <div id="fps" aria-label="Frames per second">— fps</div>
-        <div id="perfOverlay" class="perf-overlay hidden" aria-hidden="true"></div>
+        <div id="perfOverlay" class="perf-overlay hidden" aria-hidden="true">
+          <button id="perfOverlayClose" class="perf-overlay-close" type="button" aria-label="Close performance overlay">✕</button>
+          <pre id="perfOverlayText"></pre>
+        </div>
       </div>
 
       <div class="left-stack">
@@ -423,6 +426,15 @@
           </div>
         </div>
       </div>
+
+      <div id="perfReportCard" class="perf-report-card hidden" role="dialog" aria-label="Match performance report">
+        <div class="perf-report-head">
+          <span>MATCH PERFORMANCE</span>
+          <button id="perfReportCopyBtn" class="btn perf-report-btn" type="button">COPY</button>
+          <button id="perfReportCloseBtn" class="perf-report-close" type="button" aria-label="Close performance report">✕</button>
+        </div>
+        <pre id="perfReportText"></pre>
+      </div>
     </section>
   </main>
 
@@ -432,6 +444,7 @@
       <p class="overlay-kicker">Scrapline Arena // Patch Notes</p>
       <h2>Changelog</h2>
       <ul class="changelog-list">
+        <li><strong>v0.11</strong> — The <kbd>F3</kbd> performance overlay moved out from under the header, gained a close <strong>×</strong>, and matches now record a compact performance report shown at match end with a <strong>COPY</strong> button (<kbd>F4</kbd> copies at any time).</li>
         <li><strong>v0.10</strong> — Performance pass: new <strong>Performance</strong> graphics tier (0.5× render scale), manual <strong>Low</strong> now actually renders scaled, tone mapping disabled on low tiers, dynamic resolution scaling inside every tier, calmer quality-governor steps, and an <kbd>F3</kbd> performance overlay (frame ms, draw calls, JS vs submit time).</li>
         <li><strong>v0.9</strong> — Arena <strong>multi-kill callouts</strong>: chain kills within 3 s for DOUBLE/TRIPLE DOWN bonuses. Pursuit <strong>SURGE</strong>: scrapping spider drones grants a short stacking speed boost. Boss HUD stacks cleanly under the scrap race tracker, and the boss slam ring stays on the floor.</li>
         <li><strong>v0.8</strong> — <strong>Boss 2.0</strong>: bosses now have a dedicated HUD bar with phase ticks and incoming-slam warnings. Each arena variant defines its own boss profile (phases, telegraphed ground-slam, escort adds, enrage). Boss profiles live in <code>levels/arena-variants.json</code>.</li>
@@ -442,6 +455,7 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script src="js/perf.js"></script>
   <script src="js/changelog.js"></script>
   <script>
     (function () {
