@@ -153,3 +153,60 @@ end-of-match performance report).
 - Screenshots confirmed visually distinct silhouettes for Classic, Foundry, Spire, Crater and
   Shatter (horned brute / exhaust-stack hammer unit / antenna+halo twin-cannon / spiked pauldron
   colossus / crystal-shard monarch).
+
+---
+
+## Module 4 — Unique arena terrains (data-driven markings + backdrops)
+
+**Decision**
+- Add a `terrain` block to each variant in `levels/arena-variants.json`:
+  `{ floorStyle, markings[], backdrop[] }`.
+  - `floorStyle`: `grid` (Classic), `plates` (Foundry), `concentric` (Crater), `fracture`
+    (Shatter — no grid; islands have no floor), `none` (Spire — islands). Only `grid`
+    creates the `GridHelper`; everything else relies on floor colour + markings.
+  - `markings`: `[x, z, w, d, colorInt]` thin flat strips merged per colour into a single
+    unlit `MeshBasicMaterial` mesh (≤ 2 colours per arena → ≤ 2 draws). Non-colliding.
+    Classic: cyan slide-lane strips + amber hazard perimeter/pad rings.
+    Foundry: molten orange channels + centre vent ring + amber pad rings.
+    Crater: ember inner ring + radial cracks + dark outer ring.
+  - `backdrop`: `[x, y, z, w, h, d, colorInt]` boxes outside the perimeter walls merged per
+    colour into one `MeshStandardMaterial` mesh (registered for low-tier Lambert swap),
+    never added to colliders/LOS/grapple lists, no shadows. Classic: scrap-crane towers +
+    girders. Foundry: glowing-capped chimneys, furnace, silo, gantry. Spire: distant sky
+    spires + floating slabs. Crater: jagged rim mesas. Shatter: giant crystal shards +
+    floating crystal chunks.
+- `buildVariantTerrain(group, def)` builds both after `mergeStaticBoxes`; the old
+  hard-coded classic slide-strip block was removed and replaced by the markings data.
+- Menu arena descriptions updated to describe each theme (grid/hazard yard, molten
+  foundry, sky spires, impact crater, crystal deck).
+- Budget: ≤ +4 draw calls per arena (2 markings + 2 backdrop), ~300–500 extra triangles,
+  everything inside the existing variant group (only the active arena renders).
+
+**Why**
+- Research (Barclay level-design guidelines; Luban FPS map rules): give each level a
+  dominant theme, readable landmarks/hero props and a distinct visual language while
+  keeping collision geometry and routes identical so balance is preserved.
+- Keeping terrain in JSON matches the existing data-driven pattern and avoids touching
+  gameplay code for future variants.
+
+**Verification**
+- WebDriver: all 5 arenas load and render with zero runtime exceptions (only the
+  pre-existing favicon 404); arena switch applies correct `drawCalls`/`triangles` on
+  Performance tier (63–95 draws / 8.0–8.8k tris in the spawn view including bots).
+- Screenshots of all five arenas confirmed distinct floor treatments/markings and
+  backdrops (classic hazard yard, orange-channel foundry, purple sky spires, crater
+  mesas, magenta crystal shards).
+
+---
+
+## Final verification (all modules)
+
+- `node --check js/main.js`, `node --check js/changelog.js`, JSON parse of
+  `levels/arena-variants.json`, `weapons.json`.
+- Grep on `main`: no `perfOverlay|perfReport|ScraplinePerf|js/perf.js`; `js/perf.js`
+  absent from `main` (`git ls-files js/perf.js` empty) and present on
+  `perf/smooth-arena` (still at `139456f`).
+- End-to-end WebDriver run: initial menu (PLAY tab, DEPLOY, classic), tabs switch
+  help/settings panels, arena click switches to Crater, DEPLOY hides overlay, boss =
+  CRATER COLOSSUS (HUD name/phase/target `/200`, Lambert low-tier material), damage to
+  phase 2 spawns 1 escort, run/pursuit/arena mode switches work — zero errors.

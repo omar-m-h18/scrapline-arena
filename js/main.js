@@ -693,6 +693,56 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     collector.trimMeshes = [];
   }
 
+  // Terrain identity per arena variant (data-driven): non-colliding floor markings
+  // (unlit, merged per colour = 1-2 draws) + distant backdrop silhouettes outside
+  // the walls (Lambert-merged per colour, never in colliders/LOS/grapple lists).
+  function buildVariantTerrain(group, def) {
+    var terrain = def.terrain;
+    if (!terrain) return;
+    var marks = terrain.markings || [];
+    if (marks.length) {
+      var markBuckets = {};
+      for (var mi = 0; mi < marks.length; mi++) {
+        var m = marks[mi];
+        var mKey = 'c' + m[4];
+        if (!markBuckets[mKey]) markBuckets[mKey] = { color: m[4], entries: [] };
+        markBuckets[mKey].entries.push({ geom: boxGeom(m[2], 0.03, m[3]), x: m[0], y: 0.02, z: m[1] });
+      }
+      for (var mk in markBuckets) {
+        if (!Object.prototype.hasOwnProperty.call(markBuckets, mk)) continue;
+        var mBucket = markBuckets[mk];
+        var markMesh = new THREE.Mesh(mergePartGeoms(mBucket.entries), new THREE.MeshBasicMaterial({ color: mBucket.color }));
+        markMesh.matrixAutoUpdate = false;
+        markMesh.updateMatrix();
+        markMesh.frustumCulled = false;
+        group.add(markMesh);
+      }
+    }
+    var back = terrain.backdrop || [];
+    if (back.length) {
+      var backBuckets = {};
+      for (var bi = 0; bi < back.length; bi++) {
+        var b = back[bi];
+        var bKey = 'c' + b[6];
+        if (!backBuckets[bKey]) backBuckets[bKey] = { color: b[6], entries: [] };
+        backBuckets[bKey].entries.push({ geom: boxGeom(b[3], b[4], b[5]), x: b[0], y: b[1], z: b[2] });
+      }
+      for (var bk in backBuckets) {
+        if (!Object.prototype.hasOwnProperty.call(backBuckets, bk)) continue;
+        var bBucket = backBuckets[bk];
+        var backMat = new THREE.MeshStandardMaterial({ color: bBucket.color, roughness: 0.78, metalness: 0.08 });
+        var backMesh = new THREE.Mesh(mergePartGeoms(bBucket.entries), backMat);
+        backMesh.castShadow = false;
+        backMesh.receiveShadow = false;
+        backMesh.frustumCulled = false;
+        backMesh.matrixAutoUpdate = false;
+        backMesh.updateMatrix();
+        registerLambertMesh(backMesh, false);
+        group.add(backMesh);
+      }
+    }
+  }
+
   function buildArenaVariant(def) {
     var half = def.half;
     var pal = def.palette;
@@ -701,7 +751,12 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     scene.add(group);
     var collector = { colliders: [], losMeshes: [], grappleMeshes: [] };
 
-    // Floor & grid (island maps skip both: platforms float over the void)
+    // Floor & grid (island maps skip both: platforms float over the void).
+    // terrain.floorStyle controls the floor treatment: 'grid' = GridHelper,
+    // 'plates' / 'concentric' / 'fracture' = no grid (markings define the surface),
+    // 'none' = islands / bare floor.
+    var terrainDef = def.terrain || {};
+    var floorStyle = terrainDef.floorStyle || (def.islands ? 'none' : 'grid');
     if (!def.islands) {
       var floorMesh = new THREE.Mesh(
         new THREE.PlaneGeometry(half * 2, half * 2),
@@ -716,11 +771,13 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       collector.grappleMeshes.push(floorMesh);
       collector.losMeshes.push(floorMesh);
 
-      var grid = new THREE.GridHelper(half * 2, half, pal.gridCenter, pal.gridLine);
-      grid.position.y = 0.02;
-      grid.matrixAutoUpdate = false;
-      grid.updateMatrix();
-      group.add(grid);
+      if (floorStyle === 'grid') {
+        var grid = new THREE.GridHelper(half * 2, half, pal.gridCenter, pal.gridLine);
+        grid.position.y = 0.02;
+        grid.matrixAutoUpdate = false;
+        grid.updateMatrix();
+        group.add(grid);
+      }
     }
 
     // Perimeter walls with trim along the top edge
@@ -760,25 +817,12 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     }
 
     mergeStaticBoxes(group, collector);
+    buildVariantTerrain(group, def);
 
     var rings = [];
     for (var rgi = 0; rgi < def.rings.length; rgi++) {
       var rg = def.rings[rgi];
       createVariantHoloRing(group, rings, rg[0] * scaleXZ, rg[1], rg[2] * scaleXZ, rg[3], rg[4]);
-    }
-
-    // Classic-only slide-lane floor strips along z=13.5 (decals, no colliders;
-    // the kick-fin block itself is the last classic blocks entry above)
-    if (def.id === 'classic') {
-      var slideStripMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.35, depthWrite: false });
-      var slideStripGeom = new THREE.PlaneGeometry(8.5, 1.2);
-      var slideStripCenters = [-13.75, -5.25, 3.25];
-      for (var ssi = 0; ssi < slideStripCenters.length; ssi++) {
-        var stripMesh = new THREE.Mesh(slideStripGeom, slideStripMat);
-        stripMesh.rotation.x = -Math.PI / 2;
-        stripMesh.position.set(slideStripCenters[ssi] * scaleXZ, 0.03, 13.5 * scaleXZ);
-        group.add(stripMesh);
-      }
     }
 
     ARENA_VARIANTS[def.id] = {
