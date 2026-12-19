@@ -393,6 +393,36 @@
   var lambertSwapMeshes = [];
   var lambertCache = {};
   var trimBasicCache = {};
+  // Shared bot geometry/material caches: identical bots reuse one BufferGeometry
+  // and material instance instead of allocating a fresh set per bot.
+  var botGeomCache = {};
+  var botMatCache = {};
+  function boxGeom(w, h, d) {
+    var k = 'b:' + w + ':' + h + ':' + d;
+    var g = botGeomCache[k];
+    if (!g) { g = new THREE.BoxGeometry(w, h, d); botGeomCache[k] = g; }
+    return g;
+  }
+  function cylGeom(rt, rb, h, seg) {
+    var k = 'c:' + rt + ':' + rb + ':' + h + ':' + seg;
+    var g = botGeomCache[k];
+    if (!g) { g = new THREE.CylinderGeometry(rt, rb, h, seg); botGeomCache[k] = g; }
+    return g;
+  }
+  function sphereGeom(r, ws, hs) {
+    var k = 's:' + r + ':' + ws + ':' + hs;
+    var g = botGeomCache[k];
+    if (!g) { g = new THREE.SphereGeometry(r, ws, hs); botGeomCache[k] = g; }
+    return g;
+  }
+  function botMat(key, make) {
+    var m = botMatCache[key];
+    if (!m) { m = make(); botMatCache[key] = m; }
+    return m;
+  }
+  function tierUsesLambert(t) {
+    return t === 'low' || t === 'low075' || t === 'performance';
+  }
   var govEmaMs = 16.7;
   var fpsHudTimer = 0;
   var pingTimerId = null;
@@ -1311,25 +1341,25 @@
     }
     // All-cubic construction to match the blocky chassis: cube joints, boxy
     // segments, and a big cube hand with blocky gripper prongs.
-    ab(new THREE.BoxGeometry(0.3, 0.3, 0.3), darkMat, 0, 0, 0);
-    if (opts.heavy) ab(new THREE.BoxGeometry(0.36, 0.22, 0.52), armorMat, side * 0.03, 0.17, -0.02);
-    ab(new THREE.BoxGeometry(0.22, 0.5, 0.22), armorMat, side * 0.07, -0.27, 0, 0, 0, side * 0.14);
-    ab(new THREE.BoxGeometry(0.24, 0.24, 0.24), darkMat, side * 0.11, -0.5, 0.02);
-    var forearm = ab(new THREE.BoxGeometry(0.22, 0.44, 0.26), darkMat, side * 0.13, -0.72, 0.08, -0.18, 0, 0);
-    ab(new THREE.BoxGeometry(0.24, 0.08, 0.28), glowMat, side * 0.13, -0.58, 0.06, -0.18, 0, 0);
-    var palm = ab(new THREE.BoxGeometry(0.34, 0.34, 0.34), armorMat, side * 0.13, -1.0, 0.18);
-    ab(new THREE.BoxGeometry(0.1, 0.13, 0.3), darkMat, side * 0.13 - 0.11, -1.0, 0.48);
-    ab(new THREE.BoxGeometry(0.1, 0.13, 0.3), darkMat, side * 0.13 + 0.11, -1.0, 0.48);
-    ab(new THREE.BoxGeometry(0.12, 0.12, 0.22), darkMat, side * 0.13 - side * 0.22, -0.92, 0.3);
-    ab(new THREE.BoxGeometry(0.36, 0.08, 0.1), glowMat, side * 0.13, -0.82, 0.34);
+    ab(boxGeom(0.3, 0.3, 0.3), darkMat, 0, 0, 0);
+    if (opts.heavy) ab(boxGeom(0.36, 0.22, 0.52), armorMat, side * 0.03, 0.17, -0.02);
+    ab(boxGeom(0.22, 0.5, 0.22), armorMat, side * 0.07, -0.27, 0, 0, 0, side * 0.14);
+    ab(boxGeom(0.24, 0.24, 0.24), darkMat, side * 0.11, -0.5, 0.02);
+    var forearm = ab(boxGeom(0.22, 0.44, 0.26), darkMat, side * 0.13, -0.72, 0.08, -0.18, 0, 0);
+    ab(boxGeom(0.24, 0.08, 0.28), glowMat, side * 0.13, -0.58, 0.06, -0.18, 0, 0);
+    var palm = ab(boxGeom(0.34, 0.34, 0.34), armorMat, side * 0.13, -1.0, 0.18);
+    ab(boxGeom(0.1, 0.13, 0.3), darkMat, side * 0.13 - 0.11, -1.0, 0.48);
+    ab(boxGeom(0.1, 0.13, 0.3), darkMat, side * 0.13 + 0.11, -1.0, 0.48);
+    ab(boxGeom(0.12, 0.12, 0.22), darkMat, side * 0.13 - side * 0.22, -0.92, 0.3);
+    ab(boxGeom(0.36, 0.08, 0.1), glowMat, side * 0.13, -0.82, 0.34);
     meshes.push(forearm);
     meshes.push(palm);
     var muzzleObj = null;
     if (opts.barrelR) {
       var bLen = opts.barrelLen || 0.75;
-      var barrelM = ab(new THREE.BoxGeometry(opts.barrelR * 2.1, opts.barrelR * 2.1, bLen), opts.cannonMat || darkMat, side * 0.13, -0.8, 0.18 + bLen / 2);
+      var barrelM = ab(boxGeom(opts.barrelR * 2.1, opts.barrelR * 2.1, bLen), opts.cannonMat || darkMat, side * 0.13, -0.8, 0.18 + bLen / 2);
       meshes.push(barrelM);
-      ab(new THREE.BoxGeometry(opts.barrelR * 1.9, opts.barrelR * 1.9, 0.12), glowMat, side * 0.13, -0.8, 0.18 + bLen + 0.04);
+      ab(boxGeom(opts.barrelR * 1.9, opts.barrelR * 1.9, 0.12), glowMat, side * 0.13, -0.8, 0.18 + bLen + 0.04);
       muzzleObj = new THREE.Object3D();
       muzzleObj.position.set(side * 0.13, -0.8, 0.24 + bLen);
       grp.add(muzzleObj);
@@ -2388,6 +2418,7 @@
       playerHealth = 0;
       deathCause = (sourceLabel || 'UNIT').toUpperCase();
       playerDead = true;
+      perfMark('player-death');
       pendingRunRespawn = false;
       deathTimer = ARENA_DEATH_COOLDOWN;
       deathAnimT = 0;
@@ -2835,19 +2866,19 @@
     group.position.copy(spawnPos);
     group.scale.setScalar(cls.scale);
 
-    var armorMat = new THREE.MeshStandardMaterial({ color: cls.color, roughness: 0.4, metalness: 0.35 });
-    var darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.4 });
-    var accentMat = new THREE.MeshStandardMaterial({ color: 0x111827, emissive: cls.color, emissiveIntensity: 0.9, roughness: 0.4 });
-    var cannonMat = new THREE.MeshStandardMaterial({ color: 0x334155, emissive: cls.color, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.5 });
+    var armorMat = botMat('armor:' + cls.color, function () { return new THREE.MeshStandardMaterial({ color: cls.color, roughness: 0.4, metalness: 0.35 }); });
+    var darkMat = botMat('dark', function () { return new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.4 }); });
+    var accentMat = botMat('accent:' + cls.color, function () { return new THREE.MeshStandardMaterial({ color: 0x111827, emissive: cls.color, emissiveIntensity: 0.9, roughness: 0.4 }); });
+    var cannonMat = botMat('cannon:' + cls.color, function () { return new THREE.MeshStandardMaterial({ color: 0x334155, emissive: cls.color, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.5 }); });
 
     // Part 0: chassis torso
-    var chassis = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.8, 0.62), armorMat);
+    var chassis = new THREE.Mesh(boxGeom(0.9, 0.8, 0.62), armorMat);
     chassis.position.set(0, 0.1, 0);
-    var chestLight = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.18, 0.06), accentMat);
+    var chestLight = new THREE.Mesh(boxGeom(0.4, 0.18, 0.06), accentMat);
     chestLight.position.set(0, 0.12, 0.34);
     chassis.add(chestLight);
     if (cls.name === 'Assault') {
-      var sidePodGeoA = new THREE.BoxGeometry(0.2, 0.26, 0.36);
+      var sidePodGeoA = boxGeom(0.2, 0.26, 0.36);
       var sidePodLA = new THREE.Mesh(sidePodGeoA, armorMat);
       sidePodLA.position.set(-0.55, 0.32, 0);
       sidePodLA.castShadow = true;
@@ -2859,19 +2890,19 @@
     }
 
     // Part 1: visor head unit with emissive eye-bar + antenna (children ride along, raycast hits head)
-    var head = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.52, 0.56), darkMat);
+    var head = new THREE.Mesh(boxGeom(0.56, 0.52, 0.56), darkMat);
     head.position.set(0, 0.85, 0);
-    var eyeBar = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.11, 0.06), accentMat);
+    var eyeBar = new THREE.Mesh(boxGeom(0.44, 0.11, 0.06), accentMat);
     eyeBar.position.set(0, 0.05, 0.3);
     head.add(eyeBar);
-    var antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.5, 6), darkMat);
+    var antenna = new THREE.Mesh(cylGeom(0.03, 0.03, 0.5, 6), darkMat);
     antenna.position.set(0.18, 0.48, -0.1);
     head.add(antenna);
-    var antennaTip = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), accentMat);
+    var antennaTip = new THREE.Mesh(sphereGeom(0.08, 8, 6), accentMat);
     antennaTip.position.set(0.18, 0.74, -0.1);
     head.add(antennaTip);
     if (cls.name === 'Sniper') {
-      var finMesh = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.5, 0.3), darkMat);
+      var finMesh = new THREE.Mesh(boxGeom(0.06, 0.5, 0.3), darkMat);
       finMesh.position.set(0, 0.5, -0.05);
       finMesh.castShadow = true;
       head.add(finMesh);
@@ -2891,24 +2922,24 @@
     armR.group.position.set(0.56, 0.42, 0);
 
     // Parts 4/5: hover tread bases (instead of legs)
-    var treadL = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.34, 0.95), darkMat);
+    var treadL = new THREE.Mesh(boxGeom(0.36, 0.34, 0.95), darkMat);
     treadL.position.set(-0.3, -0.72, 0);
-    var treadGlowL = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.1, 0.7), accentMat);
+    var treadGlowL = new THREE.Mesh(boxGeom(0.3, 0.1, 0.7), accentMat);
     treadGlowL.position.set(0, -0.2, 0);
     treadL.add(treadGlowL);
 
-    var treadR = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.34, 0.95), darkMat);
+    var treadR = new THREE.Mesh(boxGeom(0.36, 0.34, 0.95), darkMat);
     treadR.position.set(0.3, -0.72, 0);
-    var treadGlowR = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.1, 0.7), accentMat);
+    var treadGlowR = new THREE.Mesh(boxGeom(0.3, 0.1, 0.7), accentMat);
     treadGlowR.position.set(0, -0.2, 0);
     treadR.add(treadGlowR);
 
     if (cls.name === 'Boss') {
-      var bossHornL = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.55, 0.09), accentMat);
+      var bossHornL = new THREE.Mesh(boxGeom(0.09, 0.55, 0.09), accentMat);
       bossHornL.position.set(-0.34, 0.42, 0);
       bossHornL.rotation.z = 0.5;
       head.add(bossHornL);
-      var bossHornR = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.55, 0.09), accentMat);
+      var bossHornR = new THREE.Mesh(boxGeom(0.09, 0.55, 0.09), accentMat);
       bossHornR.position.set(0.34, 0.42, 0);
       bossHornR.rotation.z = -0.5;
       head.add(bossHornR);
@@ -2924,7 +2955,7 @@
     ];
 
     // Grapple rope for this unit (shown while it grapples)
-    var ropeMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 6), new THREE.MeshBasicMaterial({ color: cls.color }));
+    var ropeMesh = new THREE.Mesh(cylGeom(0.035, 0.035, 1, 6), botMat('rope:' + cls.color, function () { return new THREE.MeshBasicMaterial({ color: cls.color }); }));
     ropeMesh.visible = false;
     scene.add(ropeMesh);
 
@@ -2932,7 +2963,7 @@
     var teleMesh = null;
     if (cls.name === 'Sniper') {
       teleMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.09, 0.09, 1, 6),
+        cylGeom(0.09, 0.09, 1, 6),
         new THREE.MeshBasicMaterial({ color: 0xff3355, transparent: true, opacity: 0.75 })
       );
       teleMesh.visible = false;
@@ -2943,7 +2974,7 @@
     hullHolder.position.set(spawnPos.x, spawnPos.y + 2.3 * cls.scale, spawnPos.z);
     var hullBgMesh = new THREE.Mesh(hullBgGeom, hullBgMat);
     hullBgMesh.renderOrder = 10;
-    var hullFgMesh = new THREE.Mesh(hullFgGeom, new THREE.MeshBasicMaterial({ color: cls.color, depthTest: false, transparent: true, opacity: 0.95 }));
+    var hullFgMesh = new THREE.Mesh(hullFgGeom, botMat('hullfg:' + cls.color, function () { return new THREE.MeshBasicMaterial({ color: cls.color, depthTest: false, transparent: true, opacity: 0.95 }); }));
     hullFgMesh.position.x = -0.55;
     hullFgMesh.renderOrder = 11;
     hullHolder.add(hullBgMesh);
@@ -3045,6 +3076,8 @@
 
   // Boss lifecycle: one boss at a time in Arena Combat, every 30-60s.
   var bossBot = null;
+  var botPoolBoss = null;
+  var botAddPool = {};
   var bossNextAt = 30 + Math.random() * 30;
   function scheduleBoss() {
     bossNextAt = simNow + 30 + Math.random() * 30;
@@ -3105,7 +3138,13 @@
       if (bestIsland) best = bestIsland;
     }
     if (!best) best = new THREE.Vector3(0, 1.5, -(ARENA_HALF - 6));
-    bossBot = createBot(3, BOSS_CLASS, best);
+    if (botPoolBoss) {
+      bossBot = botPoolBoss;
+      botPoolBoss = null;
+      reactivatePooledBot(bossBot, computeBotStats(BOSS_CLASS, difficultyPref), best, true);
+    } else {
+      bossBot = createBot(3, BOSS_CLASS, best);
+    }
     var bossVariant = ARENA_VARIANTS[activeArenaVariantId];
     bossBot.bossProfile = (bossVariant && bossVariant.boss) ? bossVariant.boss : BOSS_DEFAULT_PROFILE;
     bossBot.bossPhase = 1;
@@ -3130,6 +3169,7 @@
     setBossCutsceneVisuals(true);
     spawnExplosion(best, 0xff3355, 2.5);
     addKillfeed('BOSS INCOMING');
+    perfMark('boss-spawn');
   }
   var BOSS_CUTSCENE_LEN = 3.4;
   var bossCutsceneT = 0;
@@ -3297,7 +3337,13 @@
       var ay = boss.pos.y + 0.6;
       var addPos = new THREE.Vector3(ax, ay, az);
       var addCls = bossEscortClass(labels[bai % labels.length], 0xffa54d, '#ffa54d');
-      var add = createBot(100 + (bossAddSerial++), addCls, addPos);
+      var add = botAddPool[addCls.name] || null;
+      if (add) {
+        delete botAddPool[addCls.name];
+        reactivatePooledBot(add, computeBotStats(addCls, difficultyPref), addPos, false);
+      } else {
+        add = createBot(100 + (bossAddSerial++), addCls, addPos);
+      }
       add.isBoss = false;
       add.bossSpawn = null;
       add.isAdd = true;
@@ -3309,6 +3355,7 @@
     }
     refreshWeaponTargets();
     addKillfeed('BOSS DEPLOYS ' + count + ' ESCORT' + (count > 1 ? 'S' : ''));
+    perfMark('adds');
   }
 
   function stripMeshRefs(arr, meshes) {
@@ -3323,50 +3370,134 @@
     return out;
   }
 
-  function disposeBotAssets(bot) {
+  function botSurfaceMeshes(bot) {
+    var meshes = [];
+    for (var bsm = 0; bsm < bot.parts.length; bsm++) {
+      meshes.push(bot.parts[bsm].mesh);
+      var bss = bot.parts[bsm].grappleMeshes || [];
+      for (var bsj = 0; bsj < bss.length; bsj++) meshes.push(bss[bsj]);
+    }
+    return meshes;
+  }
+
+  // Detach a pooled bot from the scene and hit-testing lists. Its geometry and
+  // materials live in shared caches, so nothing is disposed.
+  function parkBot(bot) {
     if (!bot) return;
-    if (bot.group) {
-      bot.group.traverse(function (o) {
-        if (o.geometry && o.geometry.dispose) o.geometry.dispose();
-        // On low tiers a bot mesh's material is swapped to a shared cached
-        // Lambert/Basic material: dispose the per-bot original, never the cache.
-        var mat = (o.userData && o.userData.stdMat) ? o.userData.stdMat : o.material;
-        if (mat && mat.dispose) mat.dispose();
-      });
+    var meshes = botSurfaceMeshes(bot);
+    botPartMeshes = stripMeshRefs(botPartMeshes, meshes);
+    grappleTargets = stripMeshRefs(grappleTargets, meshes);
+    botGrappleMeshes = stripMeshRefs(botGrappleMeshes, meshes);
+    for (var phk = 0; phk < hooks.length; phk++) {
+      if (hooks[phk].attachedBot === bot) releaseHook(phk);
     }
-    if (bot.ropeMesh) {
-      if (bot.ropeMesh.geometry && bot.ropeMesh.geometry.dispose) bot.ropeMesh.geometry.dispose();
-      if (bot.ropeMesh.material && bot.ropeMesh.material.dispose) bot.ropeMesh.material.dispose();
+    if (bot.ropeMesh) bot.ropeMesh.visible = false;
+    if (bot.teleMesh) bot.teleMesh.visible = false;
+    if (bot.hullHolder) bot.hullHolder.visible = false;
+    if (bot.group) scene.remove(bot.group);
+    if (bot.ropeMesh) scene.remove(bot.ropeMesh);
+    if (bot.teleMesh) scene.remove(bot.teleMesh);
+    if (bot.hullHolder) scene.remove(bot.hullHolder);
+  }
+
+  // Reset a previously parked boss/escort bot into a fresh active state.
+  function reactivatePooledBot(bot, cls, spawnPos, isBoss) {
+    bot.cls = cls;
+    bot.className = cls.name;
+    bot.classColor = cls.color;
+    bot.classCss = cls.css;
+    bot.baseColor = cls.color;
+    bot.classScale = cls.scale;
+    bot.isBoss = !!isBoss;
+    bot.isAdd = !isBoss;
+    bot.addOfBoss = !isBoss;
+    bot.pendingBossRemoval = false;
+    bot.pendingAddRemoval = false;
+    bot.bossProfile = null;
+    bot.bossPhase = 1;
+    bot.bossSlamState = 0;
+    bot.bossSlamTimer = 0;
+    bot.bossSlamCd = 0;
+    bot.bossSlamRadius = 0;
+    bot.bossAddsSpawned = 0;
+    bot.hp = cls.hp;
+    bot.maxHp = cls.hp;
+    bot.alive = true;
+    bot.ragdollTimer = 0;
+    bot.flashTimer = 0;
+    bot.burstLeft = 0;
+    bot.burstTimer = 0;
+    bot.burstPause = 0.8 + Math.random() * 1.2;
+    bot.strafeDir = Math.random() < 0.5 ? -1 : 1;
+    bot.strafeFlipAt = simNow + 1.2 + Math.random() * 1.2;
+    bot.lastSeenAt = -9999;
+    bot.jumpTimer = 1.0 + Math.random() * 3;
+    bot.evadeCooldown = 0;
+    bot.stuckTimer = 0;
+    bot.healTimer = 3 + Math.random() * 3;
+    bot.grappleTimer = 4 + Math.random() * 5;
+    bot.grappleActive = false;
+    bot.grappleTime = 0;
+    bot.sniperState = 0;
+    bot.sniperTimer = 0;
+    bot.sniperCooldown = (cls.name === 'Sniper' ? 6 : 1.5);
+    bot.losCacheAt = -9999;
+    bot.losCacheOk = false;
+    bot.aimLosCacheAt = -9999;
+    bot.aimLosCacheOk = false;
+    bot.grounded = false;
+    bot.pos.copy(spawnPos);
+    bot.vel.set(0, 0, 0);
+    if (bot.lastKnownPlayerPos) bot.lastKnownPlayerPos.copy(spawnPos);
+    bot.moveGoalUntil = -9999;
+    if (bot.moveGoal) bot.moveGoal.set(spawnPos.x, 1.5, spawnPos.z);
+    if (isBoss) {
+      if (bot.bossSpawn) bot.bossSpawn.copy(spawnPos); else bot.bossSpawn = spawnPos.clone();
+    } else {
+      bot.bossSpawn = null;
     }
-    if (bot.teleMesh) {
-      if (bot.teleMesh.geometry && bot.teleMesh.geometry.dispose) bot.teleMesh.geometry.dispose();
-      if (bot.teleMesh.material && bot.teleMesh.material.dispose) bot.teleMesh.material.dispose();
+    bot.group.position.copy(spawnPos);
+    bot.group.rotation.set(0, 0, 0);
+    bot.group.scale.setScalar(cls.scale);
+    bot.group.visible = true;
+    for (var pi = 0; pi < bot.parts.length; pi++) {
+      var p = bot.parts[pi];
+      p.mesh.position.copy(p.restPos);
+      p.mesh.rotation.set(0, 0, 0);
+      p.vel.set(0, 0, 0);
+      p.ang.set(0, 0, 0);
     }
-    // hullBgMesh uses shared global geometry/material: only the per-bot fg material.
-    if (bot.hullFg && bot.hullFg.material && bot.hullFg.material.dispose) bot.hullFg.material.dispose();
+    if (bot.hullHolder) {
+      bot.hullHolder.position.set(spawnPos.x, spawnPos.y + 2.3 * cls.scale, spawnPos.z);
+      bot.hullHolder.visible = false;
+    }
+    if (bot.ropeMesh) bot.ropeMesh.visible = false;
+    if (bot.teleMesh) bot.teleMesh.visible = false;
+    var meshes = botSurfaceMeshes(bot);
+    var cast = (QUALITY_TIERS[currentTier] || QUALITY_TIERS.high).botPartsCastShadow;
+    var lowNow = tierUsesLambert(currentTier);
+    for (var mi = 0; mi < meshes.length; mi++) {
+      var mm = meshes[mi];
+      if (mm.userData.stdMat) {
+        mm.material = lowNow ? lambertForMat(mm.userData.stdMat, mm.userData.isTrim) : mm.userData.stdMat;
+      }
+      mm.castShadow = cast;
+      if (botPartMeshes.indexOf(mm) < 0) botPartMeshes.push(mm);
+      if (grappleTargets.indexOf(mm) < 0) grappleTargets.push(mm);
+      if (botGrappleMeshes.indexOf(mm) < 0) botGrappleMeshes.push(mm);
+    }
+    scene.add(bot.group);
+    if (bot.ropeMesh) scene.add(bot.ropeMesh);
+    if (bot.teleMesh) scene.add(bot.teleMesh);
+    if (bot.hullHolder) scene.add(bot.hullHolder);
   }
 
   function removeAddBot(bot) {
     if (!bot) return;
     var idx = bots.indexOf(bot);
     if (idx >= 0) bots.splice(idx, 1);
-    var meshes = [];
-    for (var rpi = 0; rpi < bot.parts.length; rpi++) {
-      meshes.push(bot.parts[rpi].mesh);
-      var surfs = bot.parts[rpi].grappleMeshes || [];
-      for (var rpj = 0; rpj < surfs.length; rpj++) meshes.push(surfs[rpj]);
-    }
-    botPartMeshes = stripMeshRefs(botPartMeshes, meshes);
-    grappleTargets = stripMeshRefs(grappleTargets, meshes);
-    botGrappleMeshes = stripMeshRefs(botGrappleMeshes, meshes);
-    lambertSwapMeshes = stripMeshRefs(lambertSwapMeshes, meshes);
-    for (var rhk = 0; rhk < hooks.length; rhk++) {
-      if (hooks[rhk].attachedBot === bot) releaseHook(rhk);
-    }
-    if (bot.group) { disposeBotAssets(bot); scene.remove(bot.group); }
-    if (bot.ropeMesh) scene.remove(bot.ropeMesh);
-    if (bot.teleMesh) scene.remove(bot.teleMesh);
-    if (bot.hullHolder) scene.remove(bot.hullHolder);
+    parkBot(bot);
+    if (bot.className && !botAddPool[bot.className]) botAddPool[bot.className] = bot;
     refreshWeaponTargets();
   }
 
@@ -3386,6 +3517,7 @@
       if (typeof th !== 'number') break;
       if ((bot.hp / bot.maxHp) > th) break;
       bot.bossPhase += 1;
+      perfMark('boss-phase');
       var atk = prof.attack || BOSS_DEFAULT_PROFILE.attack;
       bossShockMesh.position.set(bot.pos.x, bot.pos.y - bot.classScale + 0.2, bot.pos.z);
       bossShockMesh.scale.setScalar(1);
@@ -3471,35 +3603,10 @@
     for (var rbi4 = bots.length - 1; rbi4 >= 0; rbi4--) {
       if (bots[rbi4] === b) bots.splice(rbi4, 1);
     }
-    var partMeshes = [];
-    for (var pmi = 0; pmi < b.parts.length; pmi++) {
-      partMeshes.push(b.parts[pmi].mesh);
-      var pSurfaces = b.parts[pmi].grappleMeshes || [];
-      for (var pmj2 = 0; pmj2 < pSurfaces.length; pmj2++) partMeshes.push(pSurfaces[pmj2]);
-    }
-    function withoutBossMeshes(arr) {
-      var out = [];
-      for (var wmi = 0; wmi < arr.length; wmi++) {
-        var keep = true;
-        for (var pmj = 0; pmj < partMeshes.length; pmj++) {
-          if (arr[wmi] === partMeshes[pmj]) { keep = false; break; }
-        }
-        if (keep) out.push(arr[wmi]);
-      }
-      return out;
-    }
-    botPartMeshes = withoutBossMeshes(botPartMeshes);
-    grappleTargets = withoutBossMeshes(grappleTargets);
-    botGrappleMeshes = withoutBossMeshes(botGrappleMeshes);
-    lambertSwapMeshes = withoutBossMeshes(lambertSwapMeshes);
-    for (var hki = 0; hki < hooks.length; hki++) {
-      if (hooks[hki].attachedBot === b) releaseHook(hki);
-    }
-    if (b.group) { disposeBotAssets(b); scene.remove(b.group); }
-    if (b.ropeMesh) scene.remove(b.ropeMesh);
-    if (b.teleMesh) scene.remove(b.teleMesh);
-    if (b.hullHolder) scene.remove(b.hullHolder);
+    parkBot(b);
+    if (!botPoolBoss) botPoolBoss = b;
     refreshWeaponTargets();
+    perfMark('boss-remove');
     scheduleBoss();
   }
 
@@ -4289,6 +4396,9 @@
     if (bot.isBoss) {
       setBossHudVisible(false);
       if (bossSlamRing) bossSlamRing.visible = false;
+      perfMark('boss-down');
+    } else if (bot.isAdd) {
+      perfMark('add-down');
     }
     if (bot.ropeMesh) bot.ropeMesh.visible = false;
     bot.grappleActive = false;
@@ -6893,6 +7003,11 @@
     mesh.userData._lamReg = true;
     mesh.userData.stdMat = mesh.material;
     mesh.userData.isTrim = !!isTrim;
+    // On low tiers swap immediately so late-spawned bots (boss/escorts/respawns)
+    // never render with PBR materials until the next manual tier change.
+    if (tierUsesLambert(currentTier)) {
+      mesh.material = lambertForMat(mesh.userData.stdMat, mesh.userData.isTrim);
+    }
     lambertSwapMeshes.push(mesh);
   }
 
@@ -8915,6 +9030,10 @@
     perfOverlayEl.setAttribute('aria-hidden', perfOverlayVisible ? 'false' : 'true');
   }
 
+  function perfMark(name) {
+    if (window.ScraplinePerf && window.ScraplinePerf.mark) window.ScraplinePerf.mark(name);
+  }
+
   function resetPerfTracker() {
     if (!window.ScraplinePerf) return;
     window.ScraplinePerf.reset({
@@ -10356,7 +10475,10 @@
         profile: bossBot.bossProfile ? bossBot.bossProfile.phases : 0,
         pos: bossBot.pos.toArray(),
         playerDist: Math.sqrt(Math.pow(playerPos.x - bossBot.pos.x, 2) + Math.pow(playerPos.z - bossBot.pos.z, 2)),
-        hudShown: !!(bossHudEl && bossHudEl.classList && bossHudEl.classList.contains('show'))
+        hudShown: !!(bossHudEl && bossHudEl.classList && bossHudEl.classList.contains('show')),
+        uid: bossBot.group.uuid,
+        mat: bossBot.parts[0] && bossBot.parts[0].mesh && bossBot.parts[0].mesh.material ? bossBot.parts[0].mesh.material.type : '',
+        addUids: (function () { var au = []; for (var ai = 0; ai < bots.length; ai++) if (bots[ai] && bots[ai].isAdd) au.push(bots[ai].group.uuid); return au; })()
       };
     },
     bossSlamNow: function () {

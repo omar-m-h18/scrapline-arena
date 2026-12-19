@@ -1,11 +1,13 @@
 // Scrapline Arena — match performance tracker.
 // Samples one row per simulated frame (no allocations, fixed-size reservoirs),
-// then produces a compact copy-pasteable report at match end.
+// records event markers (boss spawn/phase/adds/etc.) so the worst frame can be
+// attributed, then produces a compact copy-pasteable report at match end.
 // Exposed as window.ScraplinePerf.
 (function () {
   'use strict';
 
   var RESERVOIR = 512;
+  var MAX_MARKS = 40;
 
   var active = false;
   var frames = 0;
@@ -32,6 +34,14 @@
   var scaleChanges = 0;
   var tierChanges = 0;
   var ctx = null;
+
+  // Hitch attribution: the frame right after a mark carries the stall it caused.
+  var marks = [];
+  var pendingMark = null;
+  var lastMarkName = '';
+  var lastBots = 0;
+  var lastDraw = 0;
+  var worstFrame = { ms: 0, mark: '', bots: 0, draws: 0 };
 
   function emptyCtx() {
     return {
@@ -92,6 +102,12 @@
     stutter100 = 0;
     scaleChanges = 0;
     tierChanges = 0;
+    marks.length = 0;
+    pendingMark = null;
+    lastMarkName = '';
+    lastBots = 0;
+    lastDraw = 0;
+    worstFrame = { ms: 0, mark: '', bots: 0, draws: 0 };
     ctx = emptyCtx();
     c = c || {};
     ctx.mode = c.mode || '';
@@ -107,6 +123,29 @@
     ctx.cores = (window.navigator && window.navigator.hardwareConcurrency) || 0;
     ctx.mem = (window.navigator && window.navigator.deviceMemory) || 0;
     active = true;
+  }
+
+  function pushMark(m) {
+    marks.push(m);
+    if (marks.length > MAX_MARKS) marks.shift();
+  }
+
+  // Called right before the expensive work of a spawn/phase/kill happens.
+  // The next sampled frame is attributed to this mark.
+  function mark(name) {
+    if (!active || !ctx) return;
+    if (pendingMark) {
+      pendingMark.nextFrameMs = 0;
+      pushMark(pendingMark);
+    }
+    pendingMark = {
+      name: String(name || 'event').slice(0, 16),
+      frame: frames,
+      atMs: totalMs,
+      nextFrameMs: 0,
+      bots: lastBots,
+      draws: lastDraw
+    };
   }
 
   function sample(dtMs, jsMs, submitMs, drawCalls, triangles, bots, tier, scale) {
@@ -136,6 +175,27 @@
     if (dtMs > 100) stutter100++;
     if (tier) ctx.tierEnd = tier;
     if (scale) ctx.scaleEnd = scale;
+
+    var frameMark = '';
+    if (pendingMark) {
+      pendingMark.nextFrameMs = dtMs;
+      pendingMark.bots = bots;
+      pendingMark.draws = drawCalls || lastDraw;
+      pushMark(pendingMark);
+      frameMark = pendingMark.name;
+      lastMarkName = pendingMark.name;
+      pendingMark = null;
+    }
+    if (dtMs > worstFrame.ms) {
+      worstFrame = {
+        ms: dtMs,
+        mark: frameMark || lastMarkName || 'combat',
+        bots: bots,
+        draws: drawCalls || lastDraw
+      };
+    }
+    lastBots = bots;
+    if (drawCalls > 0) lastDraw = drawCalls;
     frameResN = Math.min(frames, RESERVOIR);
     jsResN = Math.min(frames, RESERVOIR);
   }
@@ -150,6 +210,22 @@
     if (!ctx) return;
     tierChanges++;
     if (tier) ctx.tierEnd = tier;
+  }
+
+  // Top marks by the frame they caused (deduped by name).
+  function topMarks(n) {
+    var worstByName = {};
+    for (var i = 0; i < marks.length; i++) {
+      var m = marks[i];
+      if (!(m.nextFrameMs > 0)) continue;
+      if (!worstByName[m.name] || m.nextFrameMs > worstByName[m.name].nextFrameMs) worstByName[m.name] = m;
+    }
+    var arr = [];
+    for (var k in worstByName) if (Object.prototype.hasOwnProperty.call(worstByName, k)) arr.push(worstByName[k]);
+    arr.sort(function (a, b) { return b.nextFrameMs - a.nextFrameMs; });
+    var parts = [];
+    for (var j = 0; j < arr.length && j < n; j++) parts.push(arr[j].name + ' ' + Math.round(arr[j].nextFrameMs));
+    return parts.join(' · ');
   }
 
   function format() {
@@ -170,6 +246,11 @@
     var s33 = Math.round(100 * stutter33 / frames);
     var s50 = Math.round(100 * stutter50 / frames);
     var s100 = Math.round(100 * stutter100 / frames);
+    var top = topMarks(3);
+    var hitch = 'worst ' + f1(worstFrame.ms) + 'ms @' + worstFrame.mark +
+      (worstFrame.bots ? ' (bots' + worstFrame.bots : '') +
+      (worstFrame.draws ? (worstFrame.bots ? ' draw' : ' (draw') + worstFrame.draws + ')' : (worstFrame.bots ? ')' : ''));
+    if (top) hitch += ' | marks ' + top;
     var lines = [
       'SCRAPLINE PERF v1',
       ctx.mode + '/' + ctx.variant + ' | ' + ctx.tierStart + ' ' + f1(ctx.scaleStart) + 'x->' + f1(ctx.scaleEnd) + 'x | dpr' + ctx.dpr + ' ' + ctx.w + 'x' + ctx.h,
@@ -180,6 +261,7 @@
       'js     avg' + f1(jsAvg) + ' p95 ' + f1(jsP95) + ' max' + f1(jsMax),
       'submit avg' + f1(subAvg) + ' max' + f1(submitMax) + ' | draw avg' + f1(drawAvg) + ' max' + drawMax + ' | tri ' + f1(triAvg / 1000) + 'k',
       'stutter >33ms ' + s33 + '% >50ms ' + s50 + '% >100ms ' + s100 + '%',
+      hitch,
       'changes scale' + scaleChanges + ' tier' + tierChanges
     ];
     return lines.join('\n');
@@ -193,7 +275,10 @@
       tier: ctx ? ctx.tierEnd : '',
       scale: ctx ? ctx.scaleEnd : 0,
       scaleChanges: scaleChanges,
-      tierChanges: tierChanges
+      tierChanges: tierChanges,
+      worstMs: worstFrame.ms,
+      worstMark: worstFrame.mark,
+      marks: marks.length
     };
   }
 
@@ -226,6 +311,7 @@
   window.ScraplinePerf = {
     reset: reset,
     sample: sample,
+    mark: mark,
     noteScaleChange: noteScaleChange,
     noteTierChange: noteTierChange,
     format: format,
