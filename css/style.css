@@ -3499,3 +3499,50 @@ body.pursuit-mode #overlayHelpPanel #runGoalBox { display: block; }
   #arenaSelect .arena-size { grid-column: 3; grid-row: 1 / 3; justify-self: end; margin-top: 0; }
   .play-hint { display: none; }
 }
+
+/* ===== Module 2: compact top-centre HUD (single-line scrap strip + slim boss bar) ===== */
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+#topCentreStack { width: min(390px, 94vw); gap: 0.3rem; }
+#matchHud {
+  width: min(360px, 100%);
+  padding: 0.24rem 0.55rem 0.3rem;
+  background: rgba(9, 15, 24, 0.82);
+  border-radius: 7px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+.race-strip { display: flex; align-items: center; gap: 0.45rem; }
+.race-side { display: flex; align-items: center; gap: 0.3rem; flex: 0 0 auto; }
+.race-label { flex: none; font-size: 0.56rem; letter-spacing: 0.1em; }
+.race-score {
+  flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.08em;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  white-space: nowrap;
+}
+.race-sep { opacity: 0.55; }
+.race-target { opacity: 0.78; font-weight: 700; }
+.race-tracks { flex: 1 1 auto; min-width: 56px; display: flex; flex-direction: column; gap: 3px; }
+.race-tracks .race-track { height: 5px; border-radius: 2px; }
+#bossHud { padding: 0.28rem 0.6rem 0.32rem; border-top-width: 2px; border-radius: 7px; }
+.boss-hud-head { font-size: 0.64rem; letter-spacing: 0.12em; }
+.boss-hud-track { height: 7px; margin-top: 0.25rem; }
+.boss-hud-ticks { margin-top: 3px; gap: 3px; }
+.boss-hud-tick { height: 2px; }
+.boss-hud-hint { min-height: 0; margin-top: 0.15rem; font-size: 0.58rem; line-height: 1.25; }
+.boss-hud-hint:empty { display: none; }

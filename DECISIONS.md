@@ -75,3 +75,33 @@ end-of-match performance report).
   other settings visible; `modeRunBtn`/`modePursuitBtn` switch pickers correctly and back.
 - Clicking `DEPLOY` hides the overlay (headless falls back to drag-look); no runtime errors
   beyond the pre-existing favicon 404.
+
+---
+
+## Module 2 — Compact top-centre HUD (scrap race + boss bar)
+
+**Decision**
+- Turn `#matchHud` into a single-line strip (26 px tall): `YOU 0/200` · two thin 5 px
+  tracks stacked · `0/200 UNITS`. Remove the always-visible title row and the sentence
+  sub-row from the visual stack; keep `#matchTitle` / `#matchSub` in the DOM as `.sr-only`
+  so existing JS updates and screen readers still work.
+- Add `#matchYouTarget` / `#matchUnitsTarget` spans filled from `matchProfile.target`
+  (100 on Casual, 200 on Normal/Expert) so the target is visible at a glance.
+- Slim the boss bar: 7 px HP track, 2 px phase ticks, tighter header, and `#bossHudHint`
+  only takes height when it has text (`:empty { display:none }`) — the bar is 41 px tall
+  normally and grows by just 12 px for "SLAM INCOMING — MOVE".
+- `#topCentreStack` width is 390 px; the stack sits 5 px under the compass.
+
+**Why**
+- Research (UI Peeps HUD guide): rank cues P1/P2/P3 and keep the central play area clear;
+  persistent info belongs in compact reliable spots. The old stack was ~190 px of opaque
+  cards across the top centre during boss fights, hurting visibility. The scrap race is a
+  P2/P3 cue; boss HP + slam warning is P1.
+- Keeping the DOM nodes for title/sub preserves all existing update paths without code
+  churn.
+
+**Verification**
+- WebDriver (1366×625 viewport): compass bottom 113 px, stack top 118 px → no overlap;
+  stack height 26 px without boss, 71 px with boss, 85 px during the slam warning.
+- `#matchYouTarget` shows 200 (Normal); hint is `display:none` at 0 px when empty and
+  12 px tall with `danger` class during the telegraph. No runtime errors.

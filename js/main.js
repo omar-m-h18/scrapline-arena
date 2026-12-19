@@ -119,6 +119,8 @@
   var matchYouFillEl = document.getElementById('matchYouFill');
   var matchUnitsFillEl = document.getElementById('matchUnitsFill');
   var matchYouScoreEl = document.getElementById('matchYouScore');
+  var matchYouTargetEl = document.getElementById('matchYouTarget');
+  var matchUnitsTargetEl = document.getElementById('matchUnitsTarget');
   var matchUnitsScoreEl = document.getElementById('matchUnitsScore');
   var compassEl = document.getElementById('compass');
   var compassCtx = null;
@@ -1700,6 +1702,8 @@
     matchProfile = { target: prof.target, down: prof.down };
     setText(matchTitleEl, 'SCRAP RACE · FIRST TO ' + matchProfile.target);
     setText(matchSubEl, 'Destroy rival units +10 scrap · they earn scrap by scrapping you · reach ' + matchProfile.target + ' first');
+    setText(matchYouTargetEl, String(matchProfile.target));
+    setText(matchUnitsTargetEl, String(matchProfile.target));
     if (typeof TUTORIAL_STEPS !== 'undefined' && TUTORIAL_STEPS[8]) {
       TUTORIAL_STEPS[8].text = 'Training complete! SCRAP RACE: first to ' + matchProfile.target + ' scrap wins the match — destroy rival units (+10).';
     }

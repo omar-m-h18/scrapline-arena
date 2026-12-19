@@ -52,10 +52,22 @@
 
       <div id="topCentreStack">
       <div id="matchHud" aria-label="Scrap race progress">
-        <div id="matchTitle">SCRAP RACE · FIRST TO 100</div>
-        <div class="race-row"><span class="race-label you">YOU</span><div class="race-track"><div id="matchYouFill" class="race-fill you"></div></div><span id="matchYouScore" class="race-score">0</span></div>
-        <div class="race-row"><span class="race-label units">UNITS</span><div class="race-track"><div id="matchUnitsFill" class="race-fill units"></div></div><span id="matchUnitsScore" class="race-score">0</span></div>
-        <div id="matchSub">Destroy rival units +10 scrap · they earn scrap by scrapping you · reach 100 first</div>
+        <div id="matchTitle" class="sr-only">SCRAP RACE · FIRST TO 100</div>
+        <div id="matchSub" class="sr-only">Destroy rival units +10 scrap · they earn scrap by scrapping you · reach 100 first</div>
+        <div class="race-strip">
+          <div class="race-side race-side-you">
+            <span class="race-label you">YOU</span>
+            <span class="race-score"><span id="matchYouScore">0</span><span class="race-sep">/</span><span id="matchYouTarget" class="race-target">200</span></span>
+          </div>
+          <div class="race-tracks">
+            <div class="race-track"><div id="matchYouFill" class="race-fill you"></div></div>
+            <div class="race-track"><div id="matchUnitsFill" class="race-fill units"></div></div>
+          </div>
+          <div class="race-side race-side-units">
+            <span class="race-score"><span id="matchUnitsScore">0</span><span class="race-sep">/</span><span id="matchUnitsTarget" class="race-target">200</span></span>
+            <span class="race-label units">UNITS</span>
+          </div>
+        </div>
       </div>
 
       <div id="bossHud" aria-label="Boss status">
