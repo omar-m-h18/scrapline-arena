@@ -4736,6 +4736,44 @@
     }, 650);
   }
 
+  // Menu tabs: PLAY (default), HOW TO PLAY, SETTINGS. The start screen keeps one
+  // obvious primary action (DEPLOY); reference material and settings are one click away.
+  var overlayTabBtns = {
+    play: document.getElementById('tabPlayBtn'),
+    help: document.getElementById('tabHelpBtn'),
+    settings: document.getElementById('tabSettingsBtn')
+  };
+  var overlayTabPanels = {
+    play: document.getElementById('overlayPlayPanel'),
+    help: document.getElementById('overlayHelpPanel'),
+    settings: document.getElementById('overlaySettingsPanel')
+  };
+  function showOverlayTab(name) {
+    if (!overlayTabPanels.play) return;
+    if (!overlayTabPanels[name]) name = 'play';
+    for (var otb in overlayTabBtns) {
+      var ob = overlayTabBtns[otb];
+      if (!ob) continue;
+      var on = (otb === name);
+      ob.classList.toggle('active', on);
+      ob.setAttribute('aria-selected', on ? 'true' : 'false');
+      ob.tabIndex = on ? 0 : -1;
+    }
+    for (var otp in overlayTabPanels) {
+      var op = overlayTabPanels[otp];
+      if (op) op.hidden = (otp !== name);
+    }
+  }
+  (function bindOverlayTabs() {
+    var tabNames = ['play', 'help', 'settings'];
+    for (var tni = 0; tni < tabNames.length; tni++) {
+      (function (nm) {
+        var tb = overlayTabBtns[nm];
+        if (tb) tb.addEventListener('click', function () { showOverlayTab(nm); });
+      })(tabNames[tni]);
+    }
+  })();
+
   // Focus regain recovery: drop stuck keys, and if we somehow ended up unlocked
   // with the sim running (no lock, no fallback, no results card), force the pause
   // overlay back so steering/pause state can never silently desync.
@@ -4746,6 +4784,7 @@
       var resOpen = (runResultsEl && runResultsEl.classList && runResultsEl.classList.contains('show')) || (winResultsEl && winResultsEl.classList && winResultsEl.classList.contains('show'));
       if (!resOpen) {
         if (playBtn) playBtn.textContent = 'RESUME';
+        showOverlayTab('play');
         overlayEl.classList.remove('hidden');
         paused = true;
         releaseAllHooks();
@@ -4788,6 +4827,7 @@
       var winResultsOpen = (winResultsEl && winResultsEl.classList && winResultsEl.classList.contains('show'));
       if (!runResultsOpen && !winResultsOpen && !lockFallback) {
         if (playBtn) playBtn.textContent = 'RESUME';
+        showOverlayTab('play');
         if (gameMode === 'arena' && overlaySubEl) {
           var pauseSummary = overlayArenaSub || ('Score ' + score);
           if (!tutorialActive) pauseSummary += ' · You ' + playerScrap + '/' + matchProfile.target + ' · Units ' + unitsScrap;
@@ -4882,7 +4922,7 @@
     matchStartSimNow = simNow;
     exitTutorialState();
     if (winResultsEl && winResultsEl.classList) winResultsEl.classList.remove('show');
-    if (playBtn) { playBtn.textContent = 'Click to Play'; playBtn.style.display = 'block'; }
+    if (playBtn) { playBtn.textContent = 'DEPLOY'; playBtn.style.display = 'block'; }
     if (gameMode === 'arena' && overlaySubEl && overlayArenaSub) {
       overlaySubEl.textContent = overlayArenaSub;
     }
@@ -4921,7 +4961,7 @@
     }
     resetPools();
 
-    setStatus('Game reset! Click Play or canvas to grapple.');
+    setStatus('Game reset! Click DEPLOY or canvas to grapple.');
     updateHUD();
   }
 
@@ -8008,7 +8048,7 @@
   if (winMenuBtnEl) {
     winMenuBtnEl.addEventListener('click', function () {
       if (winResultsEl && winResultsEl.classList) winResultsEl.classList.remove('show');
-      if (playBtn) { playBtn.textContent = 'Click to Play'; playBtn.style.display = 'block'; }
+      if (playBtn) { playBtn.textContent = 'DEPLOY'; playBtn.style.display = 'block'; }
       if (overlayEl) overlayEl.classList.remove('hidden');
     });
   }
@@ -10588,6 +10628,6 @@
   selectedArenaVariantId = loadArenaVariantId();
   if (applyArenaVariant(selectedArenaVariantId)) resetGame();
   updateHUD();
-  setStatus('Click Play or canvas to grapple!');
+  setStatus('Click DEPLOY or canvas to grapple!');
   rafId = requestAnimationFrame(animate);
 })();

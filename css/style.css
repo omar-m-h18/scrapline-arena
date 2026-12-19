@@ -3358,3 +3358,144 @@ body.touch-ui #controlHint { bottom: 12rem; }
 }
 .changelog-close:hover { color: #fff; }
 
+
+/* ===== Module 1: Menu UX pass — tabbed overlay (PLAY / HOW TO PLAY / SETTINGS) ===== */
+.overlay-card {
+  width: min(640px, 100%);
+  padding: 1.05rem 1.25rem 0.85rem;
+}
+.overlay-card h2 { font-size: 1.65rem; }
+.overlay-sub { margin-top: 0.3rem; max-width: 500px; font-size: 0.82rem; }
+
+.overlay-tabs {
+  display: flex;
+  gap: 0.3rem;
+  margin: 0.75rem 0 0;
+  padding: 0.25rem;
+  background: rgba(4, 8, 14, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 9px;
+}
+.overlay-tab {
+  flex: 1;
+  min-height: 38px;
+  padding: 0.45rem 0.4rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.overlay-tab:hover { color: #fff; background: rgba(255, 255, 255, 0.05); }
+.overlay-tab:focus-visible { outline: 2px solid var(--hook-left); outline-offset: 2px; }
+.overlay-tab.active {
+  color: #fff;
+  background: rgba(0, 229, 255, 0.12);
+  border-color: rgba(0, 229, 255, 0.55);
+  box-shadow: 0 0 12px rgba(0, 229, 255, 0.18);
+}
+.overlay-panel { margin-top: 0.65rem; }
+.overlay-panel[hidden] { display: none !important; }
+
+/* PLAY panel: compact mode cards */
+#overlayPlayPanel .mode-select { margin-top: 0; gap: 0.45rem; }
+#overlayPlayPanel .mode-card { padding: 0.5rem 0.65rem; font-size: 0.76rem; letter-spacing: 0.07em; }
+#overlayPlayPanel .mode-card span { margin-top: 0.2rem; font-size: 0.62rem; line-height: 1.35; }
+
+/* Arena picker: 2-column card grid, no pseudo-heading */
+#arenaSelect {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+  margin-top: 0.6rem;
+  text-align: left;
+}
+#arenaSelect::before { content: none; display: none; }
+#arenaSelect .arena-row {
+  margin-top: 0;
+  padding: 0.45rem 0.6rem;
+  min-height: 44px;
+  grid-template-columns: 1.9rem minmax(0, 1fr) auto;
+  column-gap: 0.5rem;
+}
+#arenaSelect .arena-num { font-size: 0.82rem; }
+#arenaSelect .arena-name { font-size: 0.76rem; letter-spacing: 0.06em; }
+#arenaSelect .arena-idea { font-size: 0.66rem; line-height: 1.35; }
+#arenaSelect .arena-size { font-size: 0.6rem; padding: 0.12rem 0.4rem; }
+body.run-mode #arenaSelect,
+body.pursuit-mode #arenaSelect { display: none; }
+
+/* Course picker: no building header / strips */
+#courseSelect { margin-top: 0; padding-left: 1.15rem; }
+#courseSelect::before { top: 0.35rem; bottom: 2.2rem; }
+#courseSelect .course-row { margin-top: 0.35rem; padding: 0.45rem 0.65rem; min-height: 46px; }
+#courseSelect .course-name { font-size: 0.78rem; }
+#courseSelect .course-idea { font-size: 0.68rem; }
+#runTotalStrip, #runLegacyBest { display: none !important; }
+
+/* Primary action + hint + compact secondary row */
+.play-bar {
+  margin-top: 0.6rem;
+  padding: 0.5rem 0 0.15rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(11, 17, 27, 0.96);
+}
+#playBtn { min-height: 46px; padding: 0.55rem 1.2rem; font-size: 0.94rem; }
+.play-hint {
+  margin: 0.35rem 0 0;
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.03em;
+  line-height: 1.45;
+  color: var(--text-muted);
+  text-align: center;
+}
+.overlay-secondary-row { margin-top: 0.5rem; gap: 0.4rem 0.55rem; }
+#pauseRestartBtn, #tutorialBtn {
+  width: auto;
+  min-height: 34px;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.66rem;
+  letter-spacing: 0.06em;
+}
+.btn.tutorial-entry-btn { min-height: 34px; padding: 0.35rem 0.75rem; font-size: 0.66rem; }
+
+/* HOW TO PLAY panel */
+.help-section { text-align: left; margin-top: 0.65rem; }
+.help-section:first-child { margin-top: 0; }
+.panel-section-title {
+  margin: 0 0 0.45rem;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--hook-right);
+}
+.overlay-panel .controls-list { margin: 0 0 0.6rem; }
+.overlay-panel .controls-advanced { margin: 0; }
+.overlay-panel .controls-training { margin: 0.3rem 0 0.5rem; }
+.overlay-panel #touchHelp { margin: 0; }
+#overlayHelpPanel #arenaGoalBox,
+#overlayHelpPanel #runGoalBox { display: none; margin-top: 0; }
+body:not(.run-mode):not(.pursuit-mode) #overlayHelpPanel #arenaGoalBox { display: block; }
+body.run-mode #overlayHelpPanel #runGoalBox,
+body.pursuit-mode #overlayHelpPanel #runGoalBox { display: block; }
+#overlayHelpPanel #runGoalBox { margin-bottom: 0.55rem; }
+
+/* SETTINGS panel */
+#overlaySettingsPanel .settings-group { margin: 0; padding: 0; background: transparent; border: 0; }
+#overlaySettingsPanel .settings-note { margin-top: 0.25rem; }
+
+@media (max-width: 560px) {
+  #arenaSelect { grid-template-columns: 1fr; }
+  #arenaSelect .arena-row { grid-template-columns: 1.9rem minmax(0, 1fr) auto; grid-template-rows: auto auto; padding: 0.45rem 0.6rem; }
+  #arenaSelect .arena-size { grid-column: 3; grid-row: 1 / 3; justify-self: end; margin-top: 0; }
+  .play-hint { display: none; }
+}
