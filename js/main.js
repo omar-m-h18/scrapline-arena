@@ -329,7 +329,7 @@
   var HOOK_BOT_TUG = 14;            // Arena tug on attached rival unit (was 18)
   var HOOK_ATTACH_SLACK = 0.92;     // Arena attach restLength ratio (was 0.88)
   var HOOK_MAX_HSPEED = 22;         // Soft horizontal speed cap while hooked (m/s)
-  var MAX_HSPEED_ARENA = 12;        // Non-hook horizontal speed cap in arena (m/s)
+  var MAX_HSPEED_ARENA = 12;        // Non-hook horizontal soft cap in arena (m/s)
   var MAX_HSPEED_RUN = 22;          // Non-hook horizontal speed cap in gauntlet/pursuit (m/s)
   var MAX_VSPEED_PLAYER = 30;       // Vertical speed cap for the player (m/s)
   // Gauntlet/pursuit now share the arena grapple constants above (one tuning for all modes).
@@ -4352,6 +4352,7 @@
 
   // Input & Pointer Lock
   var keys = Object.create(null);
+  var actionCodeDown = Object.create(null);
   var isPointerLocked = false;
   var middleDragging = false;
   var lastMouseX = 0;
@@ -4359,6 +4360,7 @@
 
   function clearKeys() {
     keys = Object.create(null);
+    actionCodeDown = Object.create(null);
     middleDragging = false;
     heldFiring = false;
     mouseFiring = false;
@@ -5543,7 +5545,10 @@
       setSfxEnabled(!sfxEnabled, true);
       return;
     }
-    if (actDown) actionsDown[actDown] = true;
+    if (actDown) {
+      if (e.code) actionCodeDown[e.code] = true;
+      actionsDown[actDown] = true;
+    }
     if (k === ' ' || k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright') {
       e.preventDefault();
     }
@@ -5587,7 +5592,7 @@
     }
 
     if (actDown === 'jump') {
-      doJumpOrBoost();
+      if (!e.repeat) doJumpOrBoost();
     } else if (k === 'r') {
       releaseAllHooks();
     } else if (actDown === 'fire') {
@@ -5633,7 +5638,14 @@
     var k = codeToKey(e);
     var actUp = actionForCode(e.code);
     keys[k] = false;
-    if (actUp) actionsDown[actUp] = false;
+    if (actUp) {
+      if (e.code) delete actionCodeDown[e.code];
+      var actStillHeld = false;
+      for (var acCode in actionCodeDown) {
+        if (actionForCode(acCode) === actUp) { actStillHeld = true; break; }
+      }
+      actionsDown[actUp] = actStillHeld;
+    }
     if (actUp === 'jump') spaceHeld = !!actionsDown.jump;
     if (actUp === 'fire' && !actionsDown.fire) heldFiring = false;
     if (actUp === 'grappleL') {
@@ -5928,8 +5940,8 @@
   function resolveEntityAABB(pos, vel, halfW, halfH, halfD, recordWall) {
     var isGrounded = false;
 
-    // Floor clamp
-    if (pos.y - halfH < 0) {
+    // Floor clamp (island arena variants have no global floor — only authored slabs)
+    if (!currentVariantIslands && pos.y - halfH < 0) {
       pos.y = halfH;
       if (vel.y < 0) vel.y = 0;
       isGrounded = true;
@@ -9070,8 +9082,8 @@
 
     // Arrow-key look when unlocked (harmless fallback, drag-look is primary unlocked mode)
     if (!isPointerLocked) {
-      if (actionsDown.left) yaw += 1.8 * dt;
-      if (actionsDown.right) yaw -= 1.8 * dt;
+      if (keys['arrowleft']) yaw += 1.8 * dt;
+      if (keys['arrowright']) yaw -= 1.8 * dt;
     }
 
     // Player movement input
@@ -9086,7 +9098,7 @@
     if (actionsDown.back) { moveX -= fwdX; moveZ -= fwdZ; }
     if (actionsDown.right) { moveX += rightX; moveZ += rightZ; }
     if (actionsDown.left) { moveX -= rightX; moveZ -= rightZ; }
-    // Touch stick blends in here (up on stick = forward), normalized below with keys
+    // Touch stick blends in here (up on stick = forward); analog magnitude <= 1 is preserved
     if (touchMoveX !== 0 || touchMoveY !== 0) {
       moveX += -fwdX * touchMoveY + rightX * touchMoveX;
       moveZ += -fwdZ * touchMoveY + rightZ * touchMoveX;
@@ -9098,7 +9110,7 @@
 
     if (playerDead || bossCutsceneT > 0) { moveX = 0; moveZ = 0; }
     var moveLen = Math.sqrt(moveX * moveX + moveZ * moveZ);
-    if (moveLen > 0) {
+    if (moveLen > 1) {
       moveX /= moveLen;
       moveZ /= moveLen;
     }
@@ -9242,14 +9254,22 @@
     velocity.x *= xzDamp;
     velocity.z *= xzDamp;
 
-    // Hard horizontal speed cap for non-hook movement (prevents runaway air/slide speed)
+    // Horizontal speed cap for non-hook movement (prevents runaway air/slide speed):
+    // run/pursuit clamp hard; arena decays excess toward 12 (~0.25s) to keep swing momentum.
     if (!anyHooked) {
-      var capH = ((gameMode === 'run' || gameMode === 'pursuit') ? MAX_HSPEED_RUN : MAX_HSPEED_ARENA) * surgeMul;
       var spdH = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
-      if (spdH > capH) {
-        var capScale = capH / spdH;
-        velocity.x *= capScale;
-        velocity.z *= capScale;
+      if (gameMode === 'run' || gameMode === 'pursuit') {
+        var capH = MAX_HSPEED_RUN * surgeMul;
+        if (spdH > capH) {
+          var capScale = capH / spdH;
+          velocity.x *= capScale;
+          velocity.z *= capScale;
+        }
+      } else if (spdH > MAX_HSPEED_ARENA) {
+        var softTargetArena = MAX_HSPEED_ARENA + (spdH - MAX_HSPEED_ARENA) * Math.exp(-8 * dt);
+        var softScaleArena = softTargetArena / spdH;
+        velocity.x *= softScaleArena;
+        velocity.z *= softScaleArena;
       }
     }
     if (velocity.y > MAX_VSPEED_PLAYER) velocity.y = MAX_VSPEED_PLAYER;
