@@ -20,6 +20,7 @@
       <div id="ui" class="hud-panel">
         <p id="status">Unit standby — awaiting deployment</p>
         <div id="fps" aria-label="Frames per second">— fps</div>
+        <div id="perfOverlay" class="perf-overlay hidden" aria-hidden="true"></div>
       </div>
 
       <div class="left-stack">
@@ -335,7 +336,7 @@
           <div class="settings-group">
             <label class="setting-check"><input type="checkbox" id="easyControlsToggle" checked> Easy controls — smart click (fires when no grapple in range)</label>
             <label class="setting-check"><input type="checkbox" id="sfxToggle" checked> Sound effects — weapons, grapple &amp; damage (M to mute)</label>
-            <label class="setting-check">Graphics quality <select id="qualitySelect"><option value="auto" selected>Auto (recommended)</option><option value="high">High</option><option value="balanced">Balanced</option><option value="low">Low</option></select></label>
+            <label class="setting-check">Graphics quality <select id="qualitySelect"><option value="auto" selected>Auto (recommended)</option><option value="high">High</option><option value="balanced">Balanced</option><option value="low">Low</option><option value="performance">Performance (0.5×)</option></select></label>
             <p class="settings-note">Low-end devices: Auto recommended — may adjust resolution/shadows live.</p>
             <span id="qualityStatus"></span>
             <button id="resetLearningBtn" class="btn secondary">Reset Auto learning</button>
@@ -431,6 +432,7 @@
       <p class="overlay-kicker">Scrapline Arena // Patch Notes</p>
       <h2>Changelog</h2>
       <ul class="changelog-list">
+        <li><strong>v0.10</strong> — Performance pass: new <strong>Performance</strong> graphics tier (0.5× render scale), manual <strong>Low</strong> now actually renders scaled, tone mapping disabled on low tiers, dynamic resolution scaling inside every tier, calmer quality-governor steps, and an <kbd>F3</kbd> performance overlay (frame ms, draw calls, JS vs submit time).</li>
         <li><strong>v0.9</strong> — Arena <strong>multi-kill callouts</strong>: chain kills within 3 s for DOUBLE/TRIPLE DOWN bonuses. Pursuit <strong>SURGE</strong>: scrapping spider drones grants a short stacking speed boost. Boss HUD stacks cleanly under the scrap race tracker, and the boss slam ring stays on the floor.</li>
         <li><strong>v0.8</strong> — <strong>Boss 2.0</strong>: bosses now have a dedicated HUD bar with phase ticks and incoming-slam warnings. Each arena variant defines its own boss profile (phases, telegraphed ground-slam, escort adds, enrage). Boss profiles live in <code>levels/arena-variants.json</code>.</li>
         <li><strong>v0.7</strong> — New <strong>Shotgun Choke</strong> alt-mode (press <kbd>B</kbd> while holding the Shotgun): tighter spread, lower per-pellet damage. Arena variants and weapon config are now loaded from static JSON. Collision queries use a uniform 8 m cell grid.</li>

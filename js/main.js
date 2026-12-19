@@ -344,12 +344,23 @@
   // --- Adaptive quality tiers (low-end performance) ---
   var QUALITY_STORAGE_KEY = 'scraplineQuality.v1';
   var QUALITY_TIERS = {
-    high: { pixelRatioCap: 1.5, shadows: true, shadowSize: 1024, botPartsCastShadow: true, fogFar: 165, far: 260, crosshairRate: 0.08, minimapRate: 0.10, label: 'High' },
-    balanced: { pixelRatioCap: 1.25, shadows: true, shadowSize: 512, botPartsCastShadow: false, fogFar: 140, far: 220, crosshairRate: 0.12, minimapRate: 0.14, label: 'Balanced' },
-    low: { pixelRatioCap: 1.0, shadows: false, shadowSize: 0, botPartsCastShadow: false, fogFar: 115, far: 180, crosshairRate: 0.16, minimapRate: 0.20, label: 'Low' },
-    low075: { pixelRatioCap: 0.75, shadows: false, shadowSize: 0, botPartsCastShadow: false, fogFar: 115, far: 180, crosshairRate: 0.20, minimapRate: 0.25, label: 'Low emergency' }
+    high: { pixelRatioCap: 1.5, shadows: true, shadowSize: 1024, botPartsCastShadow: true, fogFar: 165, far: 260, crosshairRate: 0.08, minimapRate: 0.10, toneMapping: true, label: 'High' },
+    balanced: { pixelRatioCap: 1.25, shadows: true, shadowSize: 512, botPartsCastShadow: false, fogFar: 140, far: 220, crosshairRate: 0.12, minimapRate: 0.14, toneMapping: true, label: 'Balanced' },
+    // Manual "Low" now actually reaches a sub-native render scale. Previously it
+    // rendered at 1.0x and only the Auto governor could drop to 0.75x, so players
+    // who picked Low by hand got the weakest possible result on weak GPUs.
+    low: { pixelRatioCap: 0.8, shadows: false, shadowSize: 0, botPartsCastShadow: false, fogFar: 110, far: 180, crosshairRate: 0.16, minimapRate: 0.20, toneMapping: false, label: 'Low' },
+    low075: { pixelRatioCap: 0.65, shadows: false, shadowSize: 0, botPartsCastShadow: false, fogFar: 100, far: 165, crosshairRate: 0.20, minimapRate: 0.25, toneMapping: false, label: 'Low 0.65x' },
+    performance: { pixelRatioCap: 0.5, shadows: false, shadowSize: 0, botPartsCastShadow: false, fogFar: 90, far: 150, crosshairRate: 0.25, minimapRate: 0.30, toneMapping: false, label: 'Performance' }
   };
-  var QUALITY_LADDER = ['high', 'balanced', 'low', 'low075'];
+  var QUALITY_LADDER = ['high', 'balanced', 'low', 'low075', 'performance'];
+  // Dynamic resolution: render scale floats inside [0.4, tier cap] based on the
+  // measured frame time, so combat spikes recover without a tier change.
+  var dynScale = 1;
+  var dynLastEvalAt = 0;
+  var dynBadVotes = 0;
+  var dynGoodVotes = 0;
+  var govDownVotes = 0;
   var currentTier = 'high';
   var qualityMode = 'auto'; // 'auto' | 'high' | 'balanced' | 'low' (from #qualitySelect)
   var detectedTier = 'high';
@@ -6681,6 +6692,19 @@
       setText(hudFpsEl, String(fpsNow));
       setPerfClass(hudFpsEl, fpsNow >= 55 ? 'perf-good' : (fpsNow >= 30 ? 'perf-mid' : 'perf-bad'));
     }
+    if (perfOverlayEl && perfOverlayVisible) {
+      var tierDef = QUALITY_TIERS[currentTier] || QUALITY_TIERS.high;
+      var info = renderer.info && renderer.info.render ? renderer.info.render : null;
+      var calls = info ? info.calls : 0;
+      var tris = info ? info.triangles : 0;
+      var fpsTxt = Math.round(1000 / Math.max(1, govEmaMs));
+      perfOverlayEl.textContent =
+        'FPS ' + fpsTxt + '  frame ' + govEmaMs.toFixed(1) + ' ms\n' +
+        'tier ' + tierDef.label + '  scale ' + dynScale.toFixed(2) + 'x\n' +
+        'draw ' + calls + '  tri ' + (Math.round(tris / 100) / 10) + 'k\n' +
+        'js ' + perfJsMs.toFixed(1) + ' ms  submit ' + perfRenderMs.toFixed(1) + ' ms\n' +
+        'mode ' + gameMode + '  bots ' + bots.length;
+    }
   }
 
   // Ping v2: initiated from setInterval OUTSIDE animate() (no sim-dt distortion, no
@@ -6870,12 +6894,45 @@
     return lambertCache[key];
   }
 
+  var toneMappingEnabled = true;
+  function setToneMappingEnabled(on) {
+    if (on === toneMappingEnabled) return;
+    toneMappingEnabled = on;
+    renderer.toneMapping = on ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    // Tone mapping is compiled into every material's shader, so flag them for recompile.
+    var seenMats = [];
+    scene.traverse(function (o) {
+      if (!o.material) return;
+      var mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (var mi = 0; mi < mats.length; mi++) {
+        var m = mats[mi];
+        if (!m || seenMats.indexOf(m) >= 0) continue;
+        seenMats.push(m);
+        m.needsUpdate = true;
+      }
+    });
+  }
+
+  function applyDynamicScale() {
+    var cap = (QUALITY_TIERS[currentTier] || QUALITY_TIERS.high).pixelRatioCap;
+    var dpr = window.devicePixelRatio || 1;
+    var maxScale = Math.min(dpr, cap);
+    if (dynScale > maxScale) dynScale = maxScale;
+    if (dynScale < 0.4) dynScale = 0.4;
+    renderer.setPixelRatio(dynScale);
+    resize();
+  }
+
   function applyTier(tierName, reason) {
     var def = QUALITY_TIERS[tierName] || QUALITY_TIERS.high;
     if (!QUALITY_TIERS[tierName]) tierName = 'high';
     currentTier = tierName;
     var scale = Math.min(window.devicePixelRatio || 1, def.pixelRatioCap);
     renderer.setPixelRatio(scale);
+    dynScale = scale;
+    dynBadVotes = 0;
+    dynGoodVotes = 0;
+    setToneMappingEnabled(def.toneMapping !== false);
     var shadowsOn = def.shadows;
     if (qualityMode === 'auto' && qualityToggleEl && !qualityToggleEl.checked) shadowsOn = false;
     dirLight.castShadow = shadowsOn;
@@ -6894,7 +6951,7 @@
     for (var bpi = 0; bpi < botPartMeshes.length; bpi++) {
       botPartMeshes[bpi].castShadow = def.botPartsCastShadow;
     }
-    var isLowTier = (tierName === 'low' || tierName === 'low075');
+    var isLowTier = (tierName === 'low' || tierName === 'low075' || tierName === 'performance');
     if (isLowTier) {
       for (var lmi = 0; lmi < lambertSwapMeshes.length; lmi++) {
         var lmMesh = lambertSwapMeshes[lmi];
@@ -6912,7 +6969,7 @@
     resize();
     var statusTxt = def.label + ' · ' + scale.toFixed(2) + 'x';
     if (def.shadows && !shadowsOn) statusTxt += ' · shadows off';
-    if (rendererAntialiasCreated && (tierName === 'low' || tierName === 'low075')) statusTxt += ' · restart for full Low';
+    if (rendererAntialiasCreated && isLowTier) statusTxt += ' · restart for full Low';
     if (qualityStatusReason) statusTxt += ' · ' + qualityStatusReason;
     setText(qualityStatusEl, statusTxt);
     if (hudQualityEl) {
@@ -7116,7 +7173,7 @@
       if (rawSaved) {
         var parsedSaved = JSON.parse(rawSaved);
         if (parsedSaved) {
-          if (parsedSaved.mode === 'auto' || parsedSaved.mode === 'high' || parsedSaved.mode === 'balanced' || parsedSaved.mode === 'low') {
+          if (parsedSaved.mode === 'auto' || parsedSaved.mode === 'high' || parsedSaved.mode === 'balanced' || parsedSaved.mode === 'low' || parsedSaved.mode === 'performance') {
             savedMode = parsedSaved.mode;
           }
           if (parsedSaved.resolved && QUALITY_TIERS[parsedSaved.resolved]) savedResolved = parsedSaved.resolved;
@@ -7125,7 +7182,7 @@
     } catch (eLoadQ) { /* cosmetic */ }
     // Storage wins over the DOM default; the select is then synced FROM storage.
     var modeVal = savedMode || (qualitySelectEl && qualitySelectEl.value) || 'auto';
-    if (modeVal !== 'auto' && modeVal !== 'high' && modeVal !== 'balanced' && modeVal !== 'low') modeVal = 'auto';
+    if (modeVal !== 'auto' && modeVal !== 'high' && modeVal !== 'balanced' && modeVal !== 'low' && modeVal !== 'performance') modeVal = 'auto';
     qualityMode = modeVal;
     if (qualitySelectEl) qualitySelectEl.value = modeVal;
     loadDirector();
@@ -7153,7 +7210,7 @@
   if (qualitySelectEl) {
     qualitySelectEl.addEventListener('change', function () {
       qualityMode = qualitySelectEl.value || 'auto';
-      if (qualityMode !== 'auto' && qualityMode !== 'high' && qualityMode !== 'balanced' && qualityMode !== 'low') qualityMode = 'auto';
+      if (qualityMode !== 'auto' && qualityMode !== 'high' && qualityMode !== 'balanced' && qualityMode !== 'low' && qualityMode !== 'performance') qualityMode = 'auto';
       resetGovernor();
       applyTier(qualityMode === 'auto' ? QUALITY_LADDER[Math.max(qualityAutoCapIndex(), Math.max(0, sessionTierFloorIdx - 1))] : qualityMode, 'select');
     });
@@ -8808,7 +8865,19 @@
   var hudTick = 0;
   var minimapTick = 0;
   var fpsEl = document.getElementById('fps');
+  var perfOverlayEl = document.getElementById('perfOverlay');
+  var perfOverlayVisible = false;
+  var perfJsMs = 0;
+  var perfRenderMs = 0;
   var fpsSamples = [];
+  if (perfOverlayEl) {
+    window.addEventListener('keydown', function (ePerf) {
+      if (ePerf.code !== 'F3' && ePerf.key !== 'F3') return;
+      ePerf.preventDefault();
+      perfOverlayVisible = !perfOverlayVisible;
+      perfOverlayEl.classList.toggle('hidden', !perfOverlayVisible);
+    });
+  }
   var lastFpsTs = 0;
   var lastFpsHudAt = 0;
   var rafId = 0;
@@ -8819,6 +8888,7 @@
       return;
     }
     rafId = requestAnimationFrame(animate);
+    var perfT0 = performance.now();
     if (lastFpsTs > 0 && now > lastFpsTs) {
       fpsSamples.push(now - lastFpsTs);
       if (fpsSamples.length > 60) fpsSamples.shift();
@@ -8858,7 +8928,7 @@
         camera.rotation.z = 0;
       }
       var doRenderPaused = true;
-      if (!probingNow && (currentTier === 'balanced' || currentTier === 'low' || currentTier === 'low075')) {
+      if (!probingNow && currentTier !== 'high') {
         if (!resizePendingRender) {
           pausedFrameCount += 1;
           if (pausedFrameCount % 3 !== 0) doRenderPaused = false;
@@ -8949,20 +9019,27 @@
         if (qualityMode === 'auto') {
           if (govFpsNow < 18) {
             govUpVotes = 0;
+            govDownVotes = 0;
             if (govIdxNow < 2) {
               applyTier('low', 'governor-fast');
               lastGovStepAt = now;
             } else if (currentTier === 'low') {
               applyTier('low075', 'governor-fast');
               lastGovStepAt = now;
+            } else if (currentTier === 'low075') {
+              applyTier('performance', 'governor-fast');
+              lastGovStepAt = now;
             }
           } else if (govFpsNow < 42) {
             govUpVotes = 0;
-            if (govIdxNow < QUALITY_LADDER.length - 1 && (govFpsNow < 25 || now - lastGovStepAt > 2000)) {
+            govDownVotes += 1;
+            if (govDownVotes >= 2 && govIdxNow < QUALITY_LADDER.length - 1 && (govFpsNow < 25 || now - lastGovStepAt > 2000)) {
               applyTier(QUALITY_LADDER[govIdxNow + 1], (govFpsNow < 25) ? 'governor-fast' : 'governor-down');
               lastGovStepAt = now;
+              govDownVotes = 0;
             }
           } else if (govFpsNow > 57) {
+            govDownVotes = 0;
             govUpVotes += 1;
             if (govUpVotes >= 3 && govIdxNow > qualityAutoCapIndex() && govIdxNow - 1 >= Math.max(qualityAutoCapIndex(), sessionTierFloorIdx - 1) && now - lastGovStepAt > 6000) {
               applyTier(QUALITY_LADDER[govIdxNow - 1], 'governor-up');
@@ -8971,6 +9048,7 @@
             }
           } else {
             govUpVotes = 0;
+            govDownVotes = 0;
           }
           // Drift + longtask degradation (Auto only, one step per eval)
           if (qualityMode === 'auto') {
@@ -9026,6 +9104,33 @@
             govManualLowVotes = 0;
           }
         }
+      }
+    }
+
+    // Dynamic resolution: float the render scale inside the tier cap from measured
+    // frame time. Two consecutive bad / three good windows prevent oscillation.
+    if (now - dynLastEvalAt >= 1000) {
+      dynLastEvalAt = now;
+      var dynCap = Math.min(window.devicePixelRatio || 1, (QUALITY_TIERS[currentTier] || QUALITY_TIERS.high).pixelRatioCap);
+      if (govEmaMs > 26 && dynScale > 0.4) {
+        dynBadVotes += 1;
+        dynGoodVotes = 0;
+        if (dynBadVotes >= 2) {
+          dynBadVotes = 0;
+          dynScale = Math.max(0.4, dynScale - 0.08);
+          applyDynamicScale();
+        }
+      } else if (govEmaMs < 13 && dynScale < dynCap) {
+        dynGoodVotes += 1;
+        dynBadVotes = 0;
+        if (dynGoodVotes >= 3) {
+          dynGoodVotes = 0;
+          dynScale = Math.min(dynCap, dynScale + 0.04);
+          applyDynamicScale();
+        }
+      } else {
+        dynBadVotes = 0;
+        dynGoodVotes = 0;
       }
     }
 
@@ -10022,7 +10127,10 @@
 
     resizePendingRender = false;
     renderedFrameCount += 1;
+    var perfRenderT0 = performance.now();
+    perfJsMs = perfJsMs * 0.9 + (perfRenderT0 - perfT0) * 0.1;
     renderer.render(scene, camera);
+    perfRenderMs = perfRenderMs * 0.9 + (performance.now() - perfRenderT0) * 0.1;
   }
 
   // Toast / hitmarker / vignette / directional damage decay (extracted so animate stays readable)
@@ -10061,6 +10169,23 @@
 
   // Debug/verification hook (harmless in prod; used by copy-mode screenshots)
   window.ScraplineDebug = {
+    perf: function () {
+      var info = renderer.info && renderer.info.render ? renderer.info.render : null;
+      return {
+        tier: currentTier,
+        qualityMode: qualityMode,
+        dynScale: dynScale,
+        dpr: window.devicePixelRatio || 1,
+        toneMapping: renderer.toneMapping,
+        toneOn: toneMappingEnabled,
+        drawCalls: info ? info.calls : 0,
+        triangles: info ? info.triangles : 0,
+        frameMs: govEmaMs,
+        jsMs: perfJsMs,
+        submitMs: perfRenderMs,
+        bots: bots.length
+      };
+    },
     state: function () {
       var dbgDrones = [];
       for (var dbgI = 0; dbgI < spiderDrones.length; dbgI++) {
