@@ -5940,8 +5940,8 @@
   function resolveEntityAABB(pos, vel, halfW, halfH, halfD, recordWall) {
     var isGrounded = false;
 
-    // Floor clamp (island arena variants have no global floor — only authored slabs)
-    if (!currentVariantIslands && pos.y - halfH < 0) {
+    // Floor clamp (same for all arena variants)
+    if (pos.y - halfH < 0) {
       pos.y = halfH;
       if (vel.y < 0) vel.y = 0;
       isGrounded = true;
@@ -9280,15 +9280,20 @@
     var frameDist = Math.sqrt(velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z) * dt;
     var subSteps = Math.max(1, Math.ceil(frameDist / 0.15));
     var subDt = dt / subSteps;
+    var groundedThisFrame = false;
     for (var subI = 0; subI < subSteps; subI++) {
       preResVelX = velocity.x;
       preResVelZ = velocity.z;
       playerPos.addScaledVector(velocity, subDt);
-      grounded = resolveEntityAABB(playerPos, velocity, PLAYER_HALF_W, PLAYER_HALF_H, PLAYER_HALF_D, true);
+      // Keep ground contact across every substep: later substeps have vel.y=0
+      // and no fresh penetration, so overwriting grounded would lose it and
+      // turn walking/sliding into low-friction air motion on fast frames.
+      if (resolveEntityAABB(playerPos, velocity, PLAYER_HALF_W, PLAYER_HALF_H, PLAYER_HALF_D, true)) groundedThisFrame = true;
       // Second pass settles corner overlaps created by the first push.
-      if (resolveEntityAABB(playerPos, velocity, PLAYER_HALF_W, PLAYER_HALF_H, PLAYER_HALF_D, true)) grounded = true;
+      if (resolveEntityAABB(playerPos, velocity, PLAYER_HALF_W, PLAYER_HALF_H, PLAYER_HALF_D, true)) groundedThisFrame = true;
       clampToArena(playerPos, velocity);
     }
+    grounded = groundedThisFrame;
     // Island maps: the void kills — falling below the islands (or flinging
     // out of bounds) downs the unit like any other death.
     if (currentVariantIslands && !playerDead && gameMode === 'arena' && (playerPos.y < -8 || Math.abs(playerPos.x) > ARENA_HALF + 2 || Math.abs(playerPos.z) > ARENA_HALF + 2)) {
