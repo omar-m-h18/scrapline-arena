@@ -280,6 +280,7 @@
   var scene = new THREE.Scene();
   scene.background = new THREE.Color(0x14182e);
   scene.fog = new THREE.Fog(0x14182e, 55, 165);
+  var arenaFog = scene.fog; // low tiers detach scene.fog (no per-fragment fog cost)
 
   var camera = new THREE.PerspectiveCamera(78, 1, 0.1, 220);
   camera.rotation.order = 'YXZ';
@@ -295,6 +296,24 @@
     camera.updateProjectionMatrix();
   }
   window.addEventListener('resize', resize);
+
+  // Change the drawing-buffer scale with exactly ONE canvas reallocation.
+  // renderer.setPixelRatio() already calls setSize() internally; calling
+  // resize() afterwards used to reallocate the WebGL drawing buffer a second
+  // time on every dynamic-resolution step (a large frame hitch on weak GPUs).
+  function setRenderScale(scale) {
+    var w = canvas.clientWidth || window.innerWidth;
+    var h = canvas.clientHeight || window.innerHeight;
+    renderer.setPixelRatio(scale);
+    if (w > 0 && h > 0) {
+      if (renderer.domElement.width !== Math.round(w * scale) || renderer.domElement.height !== Math.round(h * scale)) {
+        renderer.setSize(w, h, false);
+      }
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    resizePendingRender = true;
+  }
 
   // Lighting (dir light casts the one shadow map over the 48x48 arena; size per tier)
   var hemiLight = new THREE.HemisphereLight(0xaecbff, 0x262b44, 1.05);
@@ -565,6 +584,8 @@
     mesh.position.set(x, y, z);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
     registerLambertMesh(mesh, false);
     targetParent.add(mesh);
 
@@ -578,6 +599,8 @@
       var trim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, 0.14, d + 0.14), trimMat);
       trim.position.set(x, y + h * 0.5 + 0.07, z);
       trim.receiveShadow = true;
+      trim.matrixAutoUpdate = false;
+      trim.updateMatrix();
       registerLambertMesh(trim, true);
       targetParent.add(trim);
       if (collector) {
@@ -651,6 +674,8 @@
         mergedMesh.castShadow = !isTrim;
         mergedMesh.receiveShadow = true;
         mergedMesh.frustumCulled = false;
+        mergedMesh.matrixAutoUpdate = false;
+        mergedMesh.updateMatrix();
         for (var r = 0; r < bk.meshes.length; r++) {
           var om = bk.meshes[r];
           group.remove(om);
@@ -703,6 +728,8 @@
       );
       floorMesh.rotation.x = -Math.PI / 2;
       floorMesh.receiveShadow = true;
+      floorMesh.matrixAutoUpdate = false;
+      floorMesh.updateMatrix();
       registerLambertMesh(floorMesh, false);
       group.add(floorMesh);
       collector.grappleMeshes.push(floorMesh);
@@ -710,6 +737,8 @@
 
       var grid = new THREE.GridHelper(half * 2, half, pal.gridCenter, pal.gridLine);
       grid.position.y = 0.02;
+      grid.matrixAutoUpdate = false;
+      grid.updateMatrix();
       group.add(grid);
     }
 
@@ -805,7 +834,7 @@
       else scene.background = new THREE.Color(p.background);
     } catch (ePalBg) { /* cosmetic */ }
     try {
-      if (scene.fog && scene.fog.color && scene.fog.color.setHex) scene.fog.color.setHex(p.fog);
+      if (arenaFog && arenaFog.color && arenaFog.color.setHex) arenaFog.color.setHex(p.fog);
     } catch (ePalFog) { /* cosmetic */ }
     try {
       if (hemiLight && hemiLight.color && hemiLight.color.setHex) hemiLight.color.setHex(p.hemiSky);
@@ -7218,8 +7247,8 @@
     var maxScale = Math.min(dpr, cap);
     if (dynScale > maxScale) dynScale = maxScale;
     if (dynScale < 0.4) dynScale = 0.4;
-    renderer.setPixelRatio(dynScale);
-    resize();
+    perfMark('resize');
+    setRenderScale(dynScale);
     if (window.ScraplinePerf) window.ScraplinePerf.noteScaleChange(dynScale);
   }
 
@@ -7228,7 +7257,7 @@
     if (!QUALITY_TIERS[tierName]) tierName = 'high';
     currentTier = tierName;
     var scale = Math.min(window.devicePixelRatio || 1, def.pixelRatioCap);
-    renderer.setPixelRatio(scale);
+    perfMark('tier');
     dynScale = scale;
     dynBadVotes = 0;
     dynGoodVotes = 0;
@@ -7245,13 +7274,17 @@
         }
       }
     }
-    if (scene.fog) scene.fog.far = def.fogFar;
+    var isLowTier = (tierName === 'low' || tierName === 'low075' || tierName === 'performance');
     crosshairRate = def.crosshairRate;
     minimapRate = def.minimapRate;
     for (var bpi = 0; bpi < botPartMeshes.length; bpi++) {
       botPartMeshes[bpi].castShadow = def.botPartsCastShadow;
     }
-    var isLowTier = (tierName === 'low' || tierName === 'low075' || tierName === 'performance');
+    // Low tiers drop scene fog entirely: it costs per-fragment shader math and
+    // per-material uniform uploads for an effect that is barely visible at the
+    // short low-tier far plane.
+    scene.fog = isLowTier ? null : arenaFog;
+    if (arenaFog) arenaFog.far = def.fogFar;
     if (isLowTier) {
       for (var lmi = 0; lmi < lambertSwapMeshes.length; lmi++) {
         var lmMesh = lambertSwapMeshes[lmi];
@@ -7266,7 +7299,7 @@
       if (fillLight) fillLight.visible = true;
     }
     camera.far = def.far;
-    resize();
+    setRenderScale(scale);
     var statusTxt = def.label + ' · ' + scale.toFixed(2) + 'x';
     if (def.shadows && !shadowsOn) statusTxt += ' · shadows off';
     if (rendererAntialiasCreated && isLowTier) statusTxt += ' · restart for full Low';
@@ -9498,23 +9531,28 @@
       // Vote on the window's MEDIAN frame time, not the EMA: combat spikes do not
       // drag the steady-state median, so resolution stops thrashing mid-fight.
       var dynMetric = govMedianMs > 0 ? govMedianMs : govEmaMs;
-      var dynCanChange = (now - dynLastChangeAt) >= 1500;
+      // Every scale change reallocates the canvas drawing buffer, so changes are
+      // deliberately rare and decisive: 3 bad one-second windows + 3 s cooldown.
+      var dynCanChange = (now - dynLastChangeAt) >= 3000;
       if (dynMetric > 22 && dynScale > 0.4) {
         dynBadVotes += 1;
         dynGoodVotes = 0;
-        if (dynBadVotes >= 2 && dynCanChange) {
+        if (dynBadVotes >= 3 && dynCanChange) {
           dynBadVotes = 0;
           dynLastChangeAt = now;
-          dynScale = Math.max(0.4, dynScale - 0.06);
+          // Proportional drop (cost ~ scale^2): jump most of the way to a 16 ms
+          // frame in one resize instead of stepping repeatedly.
+          var dynTarget = dynScale * Math.sqrt(16 / Math.max(16, dynMetric));
+          dynScale = Math.max(0.4, Math.min(dynScale - 0.10, dynTarget));
           applyDynamicScale();
         }
-      } else if (dynMetric < 13 && dynScale < dynCap) {
+      } else if (dynMetric < 13 && dynScale < dynCap && (now - dynLastChangeAt) >= 6000) {
         dynGoodVotes += 1;
         dynBadVotes = 0;
-        if (dynGoodVotes >= 4 && dynCanChange) {
+        if (dynGoodVotes >= 8) {
           dynGoodVotes = 0;
           dynLastChangeAt = now;
-          dynScale = Math.min(dynCap, dynScale + 0.04);
+          dynScale = Math.min(dynCap, dynScale + 0.05);
           applyDynamicScale();
         }
       } else {
@@ -10571,6 +10609,7 @@
         dpr: window.devicePixelRatio || 1,
         toneMapping: renderer.toneMapping,
         toneOn: toneMappingEnabled,
+        fogOn: !!scene.fog,
         drawCalls: info ? info.calls : 0,
         triangles: info ? info.triangles : 0,
         frameMs: govEmaMs,

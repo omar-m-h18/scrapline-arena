@@ -42,6 +42,27 @@
   var lastBots = 0;
   var lastDraw = 0;
   var worstFrame = { ms: 0, mark: '', bots: 0, draws: 0 };
+  var ltCount = 0;
+  var ltMax = 0;
+  var ltResetAt = 0;
+
+  // Long tasks (browser-reported main-thread blocks > 50 ms). Presence/absence
+  // separates JS stalls from GPU/compositor stalls in the report.
+  try {
+    if (typeof PerformanceObserver !== 'undefined') {
+      var ltObserver = new PerformanceObserver(function (list) {
+        if (!active) return;
+        var entries = list.getEntries ? list.getEntries() : [];
+        for (var li = 0; li < entries.length; li++) {
+          var e = entries[li];
+          if (e.startTime < ltResetAt) continue;
+          ltCount++;
+          if (e.duration > ltMax) ltMax = e.duration;
+        }
+      });
+      ltObserver.observe({ entryTypes: ['longtask'] });
+    }
+  } catch (eLt) { /* longtask unsupported */ }
 
   function emptyCtx() {
     return {
@@ -108,6 +129,9 @@
     lastBots = 0;
     lastDraw = 0;
     worstFrame = { ms: 0, mark: '', bots: 0, draws: 0 };
+    ltCount = 0;
+    ltMax = 0;
+    try { ltResetAt = performance.now(); } catch (eLtR) { ltResetAt = 0; }
     ctx = emptyCtx();
     c = c || {};
     ctx.mode = c.mode || '';
@@ -264,7 +288,7 @@
       'submit avg' + f1(subAvg) + ' max' + f1(submitMax) + ' | draw avg' + f1(drawAvg) + ' max' + drawMax + ' | tri ' + f1(triAvg / 1000) + 'k',
       'stutter >33ms ' + s33 + '% >50ms ' + s50 + '% >100ms ' + s100 + '%',
       hitch,
-      'changes scale' + scaleChanges + ' tier' + tierChanges
+      'changes scale' + scaleChanges + ' tier' + tierChanges + ' | longtask ' + ltCount + ' max' + Math.round(ltMax) + 'ms'
     ];
     return lines.join('\n');
   }
@@ -280,7 +304,9 @@
       tierChanges: tierChanges,
       worstMs: worstFrame.ms,
       worstMark: worstFrame.mark,
-      marks: marks.length
+      marks: marks.length,
+      longTasks: ltCount,
+      longTaskMaxMs: Math.round(ltMax)
     };
   }
 
