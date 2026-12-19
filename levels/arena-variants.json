@@ -391,6 +391,14 @@
         "onPhase": 3,
         "speedMul": 1.12,
         "burstCooldownMul": 0.8
+      },
+      "visual": {
+        "key": "tyrant",
+        "name": "SCRAP TYRANT",
+        "primary": "#ff3b4d",
+        "primaryHex": 16726861,
+        "accent": "#ffb020",
+        "accentHex": 16756768
       }
     }
   },
@@ -786,6 +794,14 @@
         "onPhase": 3,
         "speedMul": 1.06,
         "burstCooldownMul": 0.75
+      },
+      "visual": {
+        "key": "forge",
+        "name": "FORGE HAMMER",
+        "primary": "#ff7a1a",
+        "primaryHex": 16742938,
+        "accent": "#ffd166",
+        "accentHex": 16765286
       }
     }
   },
@@ -1181,6 +1197,14 @@
         "onPhase": 2,
         "speedMul": 1.15,
         "burstCooldownMul": 0.85
+      },
+      "visual": {
+        "key": "warden",
+        "name": "SPIRE WARDEN",
+        "primary": "#22d3ee",
+        "primaryHex": 2282478,
+        "accent": "#e0f2fe",
+        "accentHex": 14742270
       }
     }
   },
@@ -1536,6 +1560,14 @@
         "onPhase": 3,
         "speedMul": 1.15,
         "burstCooldownMul": 0.75
+      },
+      "visual": {
+        "key": "colossus",
+        "name": "CRATER COLOSSUS",
+        "primary": "#a855f7",
+        "primaryHex": 11032055,
+        "accent": "#a3e635",
+        "accentHex": 10741301
       }
     }
   },
@@ -1862,6 +1894,14 @@
         "onPhase": 3,
         "speedMul": 1.18,
         "burstCooldownMul": 0.75
+      },
+      "visual": {
+        "key": "monarch",
+        "name": "SHATTER MONARCH",
+        "primary": "#e879f9",
+        "primaryHex": 15235577,
+        "accent": "#67e8f9",
+        "accentHex": 6809849
       }
     }
   }

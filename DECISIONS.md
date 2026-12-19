@@ -105,3 +105,51 @@ end-of-match performance report).
   stack height 26 px without boss, 71 px with boss, 85 px during the slam warning.
 - `#matchYouTarget` shows 200 (Normal); hint is `display:none` at 0 px when empty and
   12 px tall with `danger` class during the telegraph. No runtime errors.
+
+---
+
+## Module 3 — Unique bosses per arena (name, colour, silhouette)
+
+**Decision**
+- Add `boss.visual` to every variant in `levels/arena-variants.json`:
+  `{ key, name, primary, primaryHex, accent, accentHex }`.
+  - Classic → **SCRAP TYRANT** (`tyrant`, crimson `#ff3b4d` / amber `#ffb020`) — horned brute,
+    wide shoulders, thick barrel, heavy treads.
+  - Foundry → **FORGE HAMMER** (`forge`, molten orange `#ff7a1a` / hot yellow `#ffd166`) —
+    wide chassis, twin back exhaust stacks with glowing caps, hammer arms.
+  - Spire → **SPIRE WARDEN** (`warden`, cyan `#22d3ee` / ice white `#e0f2fe`) — tall antenna,
+    floating halo torus ring, thruster fins, twin-prong cannon, lean frame.
+  - Crater → **CRATER COLOSSUS** (`colossus`, violet `#a855f7` / acid green `#a3e635`) —
+    huge spiked pauldrons, back armour slab, heavy treads, big cannon, wider arms.
+  - Shatter → **SHATTER MONARCH** (`monarch`, magenta `#e879f9` / cyan `#67e8f9`) — crystal
+    shards on shoulders/back/head crown, split wing fins, sleek frame.
+- Silhouettes are built from the existing merged-part primitives in `bossModelRecipe(key)`
+  (boxes, cylinders, spheres, one torus). Six ragdoll parts and `botMat` cached materials are
+  unchanged, so hit detection, grapple targets and low-tier Lambert swap still work.
+  `buildRobotArm` gained optional `twin` (twin-prong cannon) and `hammer` (oversized fist arm).
+- Boss material colours come from the visual: armour = `primaryHex`, accents / emissive =
+  `accentHex` (via `cls.accentColor`), cannon emissive = `accentHex`.
+- Boss pool is variant-keyed: `ensureBossPoolForVariant(variantId)` parks a boss for the active
+  variant (called from `applyArenaVariant` for arena selection and init); a stale parked boss is
+  dropped on variant switch. Escort pool unchanged.
+- Boss HUD name = visual name (`FORGE HAMMER`, etc.); `--boss-primary` / `--boss-accent` CSS
+  vars drive bar border, fill gradient, phase ticks, phase/hint text. The incoming banner uses
+  the same vars plus `<NAME> INCOMING` title and `<N> phases` sub-line. Slam ring, landing
+  shockwave and spawn explosion use the boss primary colour; bolt colour and death explosion
+  already follow `cls.color`.
+- `ScraplineDebug.bossState()` reports `name`, `visualKey`, `color`, `accent`.
+
+**Why**
+- Research (gamedeveloper.com "How to design formidable and unforgettable enemies"; boss-fight
+  principles): memorable bosses combine distinct appearance, behaviour and congruent attacks —
+  colour + silhouette should let a player identify the encounter instantly, and the HUD/telegraphs
+  must share that colour language.
+
+**Verification**
+- WebDriver across all 5 arenas: unique `names`, `visualKey`, `color`, `accent` and banner titles;
+  HUD name matches visual; `--boss-primary` / computed border colour matches JSON; boss uses
+  `MeshLambertMaterial` on low tier; every variant's first respawn reused the same pooled boss
+  `uid` (`poolReuse: all true`); zero runtime exceptions beyond the favicon 404.
+- Screenshots confirmed visually distinct silhouettes for Classic, Foundry, Spire, Crater and
+  Shatter (horned brute / exhaust-stack hammer unit / antenna+halo twin-cannon / spiked pauldron
+  colossus / crystal-shard monarch).

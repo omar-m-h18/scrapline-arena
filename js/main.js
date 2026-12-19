@@ -62,6 +62,8 @@
   var deathSubEl = document.getElementById('deathSub');
   var deathFillEl = document.getElementById('deathFill');
   var bossBannerEl = document.getElementById('bossBanner');
+var bossBannerTitleEl = document.getElementById('bossBannerTitle');
+var bossBannerSubEl = document.getElementById('bossBannerSub');
   var bossHudEl = document.getElementById('bossHud');
   var bossHudNameEl = document.getElementById('bossHudName');
   var bossHudPhaseEl = document.getElementById('bossHudPhase');
@@ -850,6 +852,7 @@
       removeBossBot();
     }
     activeArenaVariantId = variant.id;
+    if (!opts.forRun) ensureBossPoolForVariant(variant.id);
     ARENA_HALF = variant.half;
     currentVariantIslands = !!variant.islands;
     spawnZ = ARENA_HALF - 8;
@@ -1472,11 +1475,20 @@
     var muzzleObj = null;
     if (opts.barrelR) {
       var bLen = opts.barrelLen || 0.75;
-      cannonEntries.push(e(boxGeom(opts.barrelR * 2.1, opts.barrelR * 2.1, bLen), side * 0.13, -0.8, 0.18 + bLen / 2));
-      glowEntries.push(e(boxGeom(opts.barrelR * 1.9, opts.barrelR * 1.9, 0.12), side * 0.13, -0.8, 0.18 + bLen + 0.04));
+      var bOffsets = opts.twin ? [-opts.barrelR * 1.5, opts.barrelR * 1.5] : [0];
+      var bWidth = opts.twin ? 1.15 : 2.1;
+      for (var boi = 0; boi < bOffsets.length; boi++) {
+        var bx = side * 0.13 + bOffsets[boi];
+        cannonEntries.push(e(boxGeom(opts.barrelR * bWidth, opts.barrelR * bWidth, bLen), bx, -0.8, 0.18 + bLen / 2));
+        glowEntries.push(e(boxGeom(opts.barrelR * (bWidth - 0.15), opts.barrelR * (bWidth - 0.15), 0.12), bx, -0.8, 0.18 + bLen + 0.04));
+      }
       muzzleObj = new THREE.Object3D();
       muzzleObj.position.set(side * 0.13, -0.8, 0.24 + bLen);
       grp.add(muzzleObj);
+    }
+    if (opts.hammer) {
+      armorEntries.push(e(boxGeom(0.54, 0.5, 0.42), side * 0.13, -1.06, 0.46));
+      glowEntries.push(e(boxGeom(0.42, 0.1, 0.1), side * 0.13, -1.06, 0.68));
     }
     function realize(entries, mat) {
       if (!entries.length) return;
@@ -3022,6 +3034,176 @@
   hullFgGeom.translate(0.5, 0, 0);
   var hullBgMat = new THREE.MeshBasicMaterial({ color: 0x111827, depthTest: false, transparent: true, opacity: 0.75 });
 
+  // ==== Boss identity: one colour + silhouette recipe per arena variant ====
+  // Recipes reuse the same six ragdoll parts as regular bots (chassis, head,
+  // armL, armR, treadL, treadR) and the cached botMat materials, so hit
+  // detection, grapple targets and low-tier Lambert swaps stay unchanged.
+  var BOSS_DEFAULT_VISUAL = {
+    key: 'tyrant', name: 'SCRAP TYRANT', primary: '#ff3b4d', primaryHex: 0xff3b4d,
+    accent: '#ffb020', accentHex: 0xffb020
+  };
+  function copyOpts(a, extra) {
+    var o = {};
+    var k;
+    if (a) for (k in a) if (Object.prototype.hasOwnProperty.call(a, k)) o[k] = a[k];
+    if (extra) for (k in extra) if (Object.prototype.hasOwnProperty.call(extra, k)) o[k] = extra[k];
+    return o;
+  }
+  function bossModelRecipe(key) {
+    if (key === 'tyrant') {
+      // Classic Yard — crimson/amber horned brute: wide shoulders, thick barrel.
+      return {
+        chassis: [
+          { geom: boxGeom(0.9, 0.8, 0.62), x: 0, y: 0, z: 0 },
+          { geom: boxGeom(0.36, 0.32, 0.52), x: -0.63, y: 0.16, z: 0 },
+          { geom: boxGeom(0.36, 0.32, 0.52), x: 0.63, y: 0.16, z: 0 },
+          { geom: boxGeom(0.5, 0.36, 0.14), x: 0, y: 0.06, z: 0.36 }
+        ],
+        chassisAccent: [
+          { geom: boxGeom(0.34, 0.16, 0.06), x: 0, y: 0.12, z: 0.43 }
+        ],
+        headDark: [
+          { geom: boxGeom(0.6, 0.54, 0.58), x: 0, y: 0, z: 0 },
+          { geom: cylGeom(0.03, 0.03, 0.42, 6), x: 0.18, y: 0.46, z: -0.1 }
+        ],
+        headAccent: [
+          { geom: boxGeom(0.5, 0.13, 0.07), x: 0, y: 0.05, z: 0.31 },
+          { geom: sphereGeom(0.075, 8, 6), x: 0.18, y: 0.68, z: -0.1 },
+          { geom: boxGeom(0.14, 0.72, 0.14), x: -0.38, y: 0.46, z: 0, rz: 0.55 },
+          { geom: boxGeom(0.14, 0.72, 0.14), x: 0.38, y: 0.46, z: 0, rz: -0.55 }
+        ],
+        armL: { heavy: true },
+        armR: { heavy: true, barrelR: 0.16, barrelLen: 0.72 },
+        tread: { geom: boxGeom(0.4, 0.38, 1.02), glowGeom: boxGeom(0.32, 0.1, 0.74), glowY: -0.22, dx: 0.3, y: -0.72 }
+      };
+    }
+    if (key === 'forge') {
+      // Foundry Pit — molten orange/hot yellow: wide body, twin exhaust stacks,
+      // oversized hammer arms.
+      return {
+        chassis: [
+          { geom: boxGeom(1.0, 0.74, 0.66), x: 0, y: 0, z: 0 },
+          { geom: boxGeom(0.34, 0.3, 0.5), x: -0.6, y: 0.12, z: 0 },
+          { geom: boxGeom(0.34, 0.3, 0.5), x: 0.6, y: 0.12, z: 0 }
+        ],
+        chassisDark: [
+          { geom: cylGeom(0.1, 0.13, 0.66, 8), x: -0.28, y: 0.56, z: -0.38 },
+          { geom: cylGeom(0.1, 0.13, 0.66, 8), x: 0.28, y: 0.56, z: -0.38 }
+        ],
+        chassisAccent: [
+          { geom: cylGeom(0.115, 0.115, 0.1, 8), x: -0.28, y: 0.92, z: -0.38 },
+          { geom: cylGeom(0.115, 0.115, 0.1, 8), x: 0.28, y: 0.92, z: -0.38 },
+          { geom: boxGeom(0.46, 0.18, 0.06), x: 0, y: 0.12, z: 0.34 }
+        ],
+        headDark: [
+          { geom: boxGeom(0.46, 0.4, 0.46), x: 0, y: 0, z: 0.04 },
+          { geom: boxGeom(0.56, 0.1, 0.5), x: 0, y: 0.24, z: 0.02 }
+        ],
+        headAccent: [
+          { geom: boxGeom(0.36, 0.09, 0.07), x: 0, y: 0.02, z: 0.28 }
+        ],
+        armL: { heavy: true, hammer: true },
+        armR: { heavy: true, hammer: true, barrelR: 0.16, barrelLen: 0.42 },
+        tread: { geom: boxGeom(0.44, 0.4, 1.06), glowGeom: boxGeom(0.34, 0.1, 0.76), glowY: -0.22, dx: 0.32, y: -0.74 }
+      };
+    }
+    if (key === 'warden') {
+      // Spire Deck — cyan/ice: tall antenna + floating halo ring, thruster fins,
+      // twin-prong cannon on a leaner frame.
+      return {
+        chassis: [
+          { geom: boxGeom(0.78, 0.84, 0.56), x: 0, y: 0, z: 0 },
+          { geom: boxGeom(0.1, 0.5, 0.36), x: -0.46, y: 0.02, z: -0.12, rz: -0.12 },
+          { geom: boxGeom(0.1, 0.5, 0.36), x: 0.46, y: 0.02, z: -0.12, rz: 0.12 }
+        ],
+        chassisAccent: [
+          { geom: boxGeom(0.34, 0.16, 0.06), x: 0, y: 0.14, z: 0.31 },
+          { geom: boxGeom(0.07, 0.4, 0.3), x: -0.42, y: 0.3, z: -0.34, rz: -0.16 },
+          { geom: boxGeom(0.07, 0.4, 0.3), x: 0.42, y: 0.3, z: -0.34, rz: 0.16 }
+        ],
+        headDark: [
+          { geom: boxGeom(0.46, 0.5, 0.5), x: 0, y: 0, z: 0 },
+          { geom: cylGeom(0.03, 0.03, 1.0, 6), x: 0, y: 0.72, z: -0.06 },
+          { geom: boxGeom(0.06, 0.3, 0.24), x: -0.26, y: 0.1, z: -0.04 },
+          { geom: boxGeom(0.06, 0.3, 0.24), x: 0.26, y: 0.1, z: -0.04 }
+        ],
+        headAccent: [
+          { geom: boxGeom(0.38, 0.1, 0.06), x: 0, y: 0.04, z: 0.28 },
+          { geom: sphereGeom(0.07, 8, 6), x: 0, y: 1.25, z: -0.06 },
+          { geom: new THREE.TorusGeometry(0.42, 0.04, 6, 20), x: 0, y: 0.52, z: -0.04, rx: Math.PI / 2 }
+        ],
+        armL: { heavy: false },
+        armR: { heavy: false, barrelR: 0.075, barrelLen: 0.85, twin: true },
+        tread: { geom: boxGeom(0.32, 0.3, 0.92), glowGeom: boxGeom(0.24, 0.08, 0.66), glowY: -0.18, dx: 0.28, y: -0.68 }
+      };
+    }
+    if (key === 'colossus') {
+      // Crater Ring — violet/acid green: huge spiked pauldrons, back armour slab,
+      // heavy treads and a big cannon.
+      return {
+        chassis: [
+          { geom: boxGeom(1.04, 0.84, 0.72), x: 0, y: 0, z: 0 },
+          { geom: boxGeom(0.86, 0.74, 0.2), x: 0, y: 0.04, z: -0.44 },
+          { geom: boxGeom(0.42, 0.36, 0.62), x: -0.7, y: 0.26, z: 0 },
+          { geom: boxGeom(0.42, 0.36, 0.62), x: 0.7, y: 0.26, z: 0 }
+        ],
+        chassisAccent: [
+          { geom: boxGeom(0.5, 0.2, 0.06), x: 0, y: 0.12, z: 0.37 },
+          { geom: boxGeom(0.12, 0.42, 0.12), x: -0.86, y: 0.57, z: 0, rz: 0.45 },
+          { geom: boxGeom(0.12, 0.42, 0.12), x: 0.86, y: 0.57, z: 0, rz: -0.45 },
+          { geom: boxGeom(0.44, 0.08, 0.06), x: 0, y: 0.26, z: -0.55 }
+        ],
+        headDark: [
+          { geom: boxGeom(0.5, 0.44, 0.5), x: 0, y: 0, z: 0 },
+          { geom: boxGeom(0.36, 0.12, 0.42), x: 0, y: 0.26, z: -0.02 }
+        ],
+        headAccent: [
+          { geom: boxGeom(0.42, 0.11, 0.06), x: 0, y: 0.03, z: 0.26 },
+          { geom: boxGeom(0.12, 0.36, 0.12), x: 0, y: 0.5, z: 0 }
+        ],
+        armL: { heavy: true },
+        armR: { heavy: true, barrelR: 0.18, barrelLen: 0.78 },
+        armSpread: 0.66,
+        armY: 0.46,
+        tread: { geom: boxGeom(0.48, 0.46, 1.12), glowGeom: boxGeom(0.38, 0.1, 0.8), glowY: -0.26, dx: 0.36, y: -0.78 }
+      };
+    }
+    if (key === 'monarch') {
+      // Shatter Deck — magenta/cyan: crystal shards on shoulders/back/head,
+      // split wing fins, sleek frame.
+      return {
+        chassis: [
+          { geom: boxGeom(0.84, 0.78, 0.56), x: 0, y: 0, z: 0 },
+          { geom: boxGeom(0.08, 0.58, 0.42), x: -0.6, y: 0.28, z: -0.34, rz: 0.42 },
+          { geom: boxGeom(0.08, 0.58, 0.42), x: 0.6, y: 0.28, z: -0.34, rz: -0.42 }
+        ],
+        chassisAccent: [
+          { geom: boxGeom(0.36, 0.16, 0.06), x: 0, y: 0.08, z: 0.31 },
+          { geom: boxGeom(0.14, 0.56, 0.14), x: -0.52, y: 0.46, z: -0.02, rz: 0.42 },
+          { geom: boxGeom(0.14, 0.56, 0.14), x: 0.52, y: 0.46, z: -0.02, rz: -0.42 },
+          { geom: boxGeom(0.12, 0.4, 0.12), x: -0.34, y: 0.58, z: -0.12, rz: -0.3 },
+          { geom: boxGeom(0.12, 0.4, 0.12), x: 0.34, y: 0.58, z: -0.12, rz: 0.3 },
+          { geom: boxGeom(0.16, 0.66, 0.16), x: 0, y: 0.52, z: -0.38, rx: -0.35 }
+        ],
+        headDark: [
+          { geom: boxGeom(0.48, 0.44, 0.48), x: 0, y: 0, z: 0 },
+          { geom: boxGeom(0.06, 0.26, 0.2), x: -0.26, y: 0.08, z: -0.03 },
+          { geom: boxGeom(0.06, 0.26, 0.2), x: 0.26, y: 0.08, z: -0.03 }
+        ],
+        headAccent: [
+          { geom: boxGeom(0.4, 0.1, 0.06), x: 0, y: 0.02, z: 0.26 },
+          { geom: boxGeom(0.1, 0.48, 0.1), x: 0, y: 0.46, z: 0 },
+          { geom: boxGeom(0.09, 0.36, 0.09), x: -0.2, y: 0.4, z: 0, rz: 0.25 },
+          { geom: boxGeom(0.09, 0.36, 0.09), x: 0.2, y: 0.4, z: 0, rz: -0.25 }
+        ],
+        armL: { heavy: false },
+        armR: { heavy: false, barrelR: 0.085, barrelLen: 0.82 },
+        tread: { geom: boxGeom(0.32, 0.3, 1.0), glowGeom: boxGeom(0.26, 0.09, 0.74), glowY: -0.18, dx: 0.28, y: -0.68 }
+      };
+    }
+    return null;
+  }
+
   function createBot(spawnIdx, clsOverride, spawnOverride) {
     var cls = computeBotStats(clsOverride || BOT_CLASSES[spawnIdx % BOT_CLASSES.length], difficultyPref);
     var group = new THREE.Group();
@@ -3029,69 +3211,106 @@
     group.position.copy(spawnPos);
     group.scale.setScalar(cls.scale);
 
+    var bv = cls.visual || null;
+    var bossRecipe = bv ? bossModelRecipe(bv.key) : null;
+    var accentColor = (cls.accentColor != null) ? cls.accentColor : cls.color;
     var armorMat = botMat('armor:' + cls.color, function () { return new THREE.MeshStandardMaterial({ color: cls.color, roughness: 0.4, metalness: 0.35 }); });
     var darkMat = botMat('dark', function () { return new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.4 }); });
-    var accentMat = botMat('accent:' + cls.color, function () { return new THREE.MeshStandardMaterial({ color: 0x111827, emissive: cls.color, emissiveIntensity: 0.9, roughness: 0.4 }); });
-    var cannonMat = botMat('cannon:' + cls.color, function () { return new THREE.MeshStandardMaterial({ color: 0x334155, emissive: cls.color, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.5 }); });
+    var accentMat = botMat('accent:' + accentColor, function () { return new THREE.MeshStandardMaterial({ color: 0x111827, emissive: accentColor, emissiveIntensity: 0.9, roughness: 0.4 }); });
+    var cannonMat = botMat('cannon:' + accentColor, function () { return new THREE.MeshStandardMaterial({ color: 0x334155, emissive: accentColor, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.5 }); });
 
-    // Part 0: chassis torso (armor boxes merged; chest light rides as child)
-    var chassisEntries = [{ geom: boxGeom(0.9, 0.8, 0.62), x: 0, y: 0, z: 0 }];
-    if (cls.name === 'Assault') {
-      chassisEntries.push({ geom: boxGeom(0.2, 0.26, 0.36), x: -0.55, y: 0.22, z: 0 });
-      chassisEntries.push({ geom: boxGeom(0.2, 0.26, 0.36), x: 0.55, y: 0.22, z: 0 });
+    // Part 0: chassis torso (armor boxes merged; chest light — and boss recipe
+    // extras such as exhaust stacks or shoulder crystals — ride as children)
+    var chassisEntries;
+    if (bossRecipe) {
+      chassisEntries = bossRecipe.chassis;
+    } else {
+      chassisEntries = [{ geom: boxGeom(0.9, 0.8, 0.62), x: 0, y: 0, z: 0 }];
+      if (cls.name === 'Assault') {
+        chassisEntries.push({ geom: boxGeom(0.2, 0.26, 0.36), x: -0.55, y: 0.22, z: 0 });
+        chassisEntries.push({ geom: boxGeom(0.2, 0.26, 0.36), x: 0.55, y: 0.22, z: 0 });
+      }
     }
     var chassis = new THREE.Mesh(mergePartGeoms(chassisEntries), armorMat);
     chassis.position.set(0, 0.1, 0);
-    var chestLight = new THREE.Mesh(boxGeom(0.4, 0.18, 0.06), accentMat);
-    chestLight.position.set(0, 0.12, 0.34);
-    chassis.add(chestLight);
+    if (bossRecipe) {
+      if (bossRecipe.chassisDark && bossRecipe.chassisDark.length) {
+        chassis.add(new THREE.Mesh(mergePartGeoms(bossRecipe.chassisDark), darkMat));
+      }
+      if (bossRecipe.chassisAccent && bossRecipe.chassisAccent.length) {
+        chassis.add(new THREE.Mesh(mergePartGeoms(bossRecipe.chassisAccent), accentMat));
+      }
+    } else {
+      var chestLight = new THREE.Mesh(boxGeom(0.4, 0.18, 0.06), accentMat);
+      chestLight.position.set(0, 0.12, 0.34);
+      chassis.add(chestLight);
+    }
 
     // Part 1: visor head unit — dark shell + accent eye-bar/antenna-tip/horns
     // merged into two meshes inside one group (one part for ragdoll physics).
     var headGroup = new THREE.Group();
     headGroup.position.set(0, 0.85, 0);
-    var headDarkEntries = [
-      { geom: boxGeom(0.56, 0.52, 0.56), x: 0, y: 0, z: 0 },
-      { geom: cylGeom(0.03, 0.03, 0.5, 6), x: 0.18, y: 0.48, z: -0.1 }
-    ];
-    if (cls.name === 'Sniper') headDarkEntries.push({ geom: boxGeom(0.06, 0.5, 0.3), x: 0, y: 0.5, z: -0.05 });
-    var headAccentEntries = [
-      { geom: boxGeom(0.44, 0.11, 0.06), x: 0, y: 0.05, z: 0.3 },
-      { geom: sphereGeom(0.08, 8, 6), x: 0.18, y: 0.74, z: -0.1 }
-    ];
-    if (cls.name === 'Boss') {
-      headAccentEntries.push({ geom: boxGeom(0.09, 0.55, 0.09), x: -0.34, y: 0.42, z: 0, rz: 0.5 });
-      headAccentEntries.push({ geom: boxGeom(0.09, 0.55, 0.09), x: 0.34, y: 0.42, z: 0, rz: -0.5 });
+    var headDarkEntries;
+    var headAccentEntries;
+    if (bossRecipe) {
+      headDarkEntries = bossRecipe.headDark;
+      headAccentEntries = bossRecipe.headAccent;
+    } else {
+      headDarkEntries = [
+        { geom: boxGeom(0.56, 0.52, 0.56), x: 0, y: 0, z: 0 },
+        { geom: cylGeom(0.03, 0.03, 0.5, 6), x: 0.18, y: 0.48, z: -0.1 }
+      ];
+      if (cls.name === 'Sniper') headDarkEntries.push({ geom: boxGeom(0.06, 0.5, 0.3), x: 0, y: 0.5, z: -0.05 });
+      headAccentEntries = [
+        { geom: boxGeom(0.44, 0.11, 0.06), x: 0, y: 0.05, z: 0.3 },
+        { geom: sphereGeom(0.08, 8, 6), x: 0.18, y: 0.74, z: -0.1 }
+      ];
+      if (cls.name === 'Boss') {
+        // Fallback silhouette when a boss has no visual recipe (older saved data).
+        headAccentEntries.push({ geom: boxGeom(0.09, 0.55, 0.09), x: -0.34, y: 0.42, z: 0, rz: 0.5 });
+        headAccentEntries.push({ geom: boxGeom(0.09, 0.55, 0.09), x: 0.34, y: 0.42, z: 0, rz: -0.5 });
+      }
     }
     var headDarkMesh = new THREE.Mesh(mergePartGeoms(headDarkEntries), darkMat);
     var headAccentMesh = new THREE.Mesh(mergePartGeoms(headAccentEntries), accentMat);
     headGroup.add(headDarkMesh);
     headGroup.add(headAccentMesh);
 
-    // Parts 2/3: identical mirrored robot arms (shared builder with the player
-    // chassis); the right arm carries the class barrel under its forearm.
+    // Parts 2/3: mirrored robot arms (shared builder with the player chassis);
+    // the right arm carries the class barrel under its forearm. Boss recipes
+    // can request hammer arms, twin barrels or a wider arm spread.
     var isHeavyCls = (cls.name === 'Juggernaut' || cls.name === 'Boss');
-    var armL = buildRobotArm(-1, armorMat, darkMat, accentMat, { heavy: isHeavyCls });
-    armL.group.position.set(-0.56, 0.42, 0);
-    var armR = buildRobotArm(1, armorMat, darkMat, accentMat, {
+    var armLOpts = bossRecipe ? bossRecipe.armL : { heavy: isHeavyCls };
+    var armROpts = bossRecipe ? copyOpts(bossRecipe.armR, { cannonMat: cannonMat }) : {
       heavy: isHeavyCls,
       barrelR: isHeavyCls ? 0.14 : 0.085,
       barrelLen: isHeavyCls ? 0.6 : 0.8,
       cannonMat: cannonMat
-    });
-    armR.group.position.set(0.56, 0.42, 0);
+    };
+    var armSpread = (bossRecipe && bossRecipe.armSpread) ? bossRecipe.armSpread : 0.56;
+    var armY = (bossRecipe && bossRecipe.armY) ? bossRecipe.armY : 0.42;
+    var armL = buildRobotArm(-1, armorMat, darkMat, accentMat, armLOpts);
+    armL.group.position.set(-armSpread, armY, 0);
+    var armR = buildRobotArm(1, armorMat, darkMat, accentMat, armROpts);
+    armR.group.position.set(armSpread, armY, 0);
 
     // Parts 4/5: hover tread bases (instead of legs)
-    var treadL = new THREE.Mesh(boxGeom(0.36, 0.34, 0.95), darkMat);
-    treadL.position.set(-0.3, -0.72, 0);
-    var treadGlowL = new THREE.Mesh(boxGeom(0.3, 0.1, 0.7), accentMat);
-    treadGlowL.position.set(0, -0.2, 0);
+    var tRec = bossRecipe ? bossRecipe.tread : null;
+    var treadGeomMain = tRec ? tRec.geom : boxGeom(0.36, 0.34, 0.95);
+    var treadGlowGeom = tRec ? tRec.glowGeom : boxGeom(0.3, 0.1, 0.7);
+    var treadY = tRec ? tRec.y : -0.72;
+    var treadGlowY = tRec ? tRec.glowY : -0.2;
+    var treadDX = tRec ? tRec.dx : 0.3;
+    var treadL = new THREE.Mesh(treadGeomMain, darkMat);
+    treadL.position.set(-treadDX, treadY, 0);
+    var treadGlowL = new THREE.Mesh(treadGlowGeom, accentMat);
+    treadGlowL.position.set(0, treadGlowY, 0);
     treadL.add(treadGlowL);
 
-    var treadR = new THREE.Mesh(boxGeom(0.36, 0.34, 0.95), darkMat);
-    treadR.position.set(0.3, -0.72, 0);
-    var treadGlowR = new THREE.Mesh(boxGeom(0.3, 0.1, 0.7), accentMat);
-    treadGlowR.position.set(0, -0.2, 0);
+    var treadR = new THREE.Mesh(treadGeomMain, darkMat);
+    treadR.position.set(treadDX, treadY, 0);
+    var treadGlowR = new THREE.Mesh(treadGlowGeom, accentMat);
+    treadGlowR.position.set(0, treadGlowY, 0);
     treadR.add(treadGlowR);
 
     var parts = [
@@ -3227,16 +3446,43 @@
   var bossBot = null;
   var botPoolBoss = null;
   var botAddPool = {};
-  // Pre-create the pooled boss + escorts parked off-scene so the first spawn and
-  // first phase change never pay geometry upload / material setup mid-fight.
-  (function prewarmBossPool() {
+  // Boss identity per arena variant. The pooled boss is keyed by the variant's visual
+  // recipe: ensureBossPoolForVariant drops a parked boss from another variant and
+  // pre-creates the active one parked off-scene (no mid-fight geometry upload).
+  function bossVisualForVariantId(variantId) {
+    var v = ARENA_VARIANTS[variantId];
+    var vis = (v && v.boss && v.boss.visual) ? v.boss.visual : null;
+    return vis || BOSS_DEFAULT_VISUAL;
+  }
+  function bossClassForVariantId(variantId) {
+    var vis = bossVisualForVariantId(variantId);
+    var c = {};
+    for (var bk in BOSS_CLASS) if (Object.prototype.hasOwnProperty.call(BOSS_CLASS, bk)) c[bk] = BOSS_CLASS[bk];
+    c.visual = vis;
+    c.bossName = vis.name;
+    c.css = vis.primary;
+    c.color = vis.primaryHex;
+    c.cssAccent = vis.accent;
+    c.accentColor = vis.accentHex;
+    return c;
+  }
+  function ensureBossPoolForVariant(variantId) {
+    var vis = bossVisualForVariantId(variantId);
+    if (botPoolBoss && botPoolBoss.poolVisualKey === vis.key) return;
+    botPoolBoss = null;
     try {
-      var pwBoss = createBot(3, BOSS_CLASS, BOT_SPAWNS[0]);
+      var parkedSpawn = new THREE.Vector3(0, 1.5, 0);
+      var pwBoss = createBot(3, bossClassForVariantId(variantId), parkedSpawn);
+      pwBoss.poolVisualKey = vis.key;
       parkBot(pwBoss);
       botPoolBoss = pwBoss;
+    } catch (ePrewarm) { botPoolBoss = null; }
+  }
+  (function prewarmEscortPool() {
+    try {
       var pwLabels = ['ESCORT A', 'ESCORT B'];
       for (var pwi = 0; pwi < pwLabels.length; pwi++) {
-        var pwAdd = createBot(100 + pwi, bossEscortClass(pwLabels[pwi], 0xffa54d, '#ffa54d'), BOT_SPAWNS[0]);
+        var pwAdd = createBot(100 + pwi, bossEscortClass(pwLabels[pwi], 0xffa54d, '#ffa54d'), new THREE.Vector3(0, 1.5, 0));
         pwAdd.isBoss = false;
         pwAdd.isAdd = true;
         pwAdd.addOfBoss = true;
@@ -3245,7 +3491,7 @@
         parkBot(pwAdd);
         botAddPool[pwLabels[pwi]] = pwAdd;
       }
-    } catch (ePrewarm) { botPoolBoss = null; botAddPool = {}; }
+    } catch (ePrewarmEsc) { botAddPool = {}; }
   })();
   var bossNextAt = 30 + Math.random() * 30;
   function scheduleBoss() {
@@ -3307,12 +3553,15 @@
       if (bestIsland) best = bestIsland;
     }
     if (!best) best = new THREE.Vector3(0, 1.5, -(ARENA_HALF - 6));
-    if (botPoolBoss) {
+    var bossCls = bossClassForVariantId(activeArenaVariantId);
+    ensureBossPoolForVariant(activeArenaVariantId);
+    if (botPoolBoss && botPoolBoss.poolVisualKey === bossCls.visual.key) {
       bossBot = botPoolBoss;
       botPoolBoss = null;
-      reactivatePooledBot(bossBot, computeBotStats(BOSS_CLASS, difficultyPref), best, true);
+      reactivatePooledBot(bossBot, computeBotStats(bossCls, difficultyPref), best, true);
     } else {
-      bossBot = createBot(3, BOSS_CLASS, best);
+      bossBot = createBot(3, bossCls, best);
+      bossBot.poolVisualKey = bossCls.visual.key;
     }
     var bossVariant = ARENA_VARIANTS[activeArenaVariantId];
     bossBot.bossProfile = (bossVariant && bossVariant.boss) ? bossVariant.boss : BOSS_DEFAULT_PROFILE;
@@ -3336,8 +3585,18 @@
     bossBot.group.position.copy(bossBot.pos);
     bossCutsceneT = BOSS_CUTSCENE_LEN;
     setBossCutsceneVisuals(true);
-    spawnExplosion(best, 0xff3355, 2.5);
-    addKillfeed('BOSS INCOMING');
+    var bossVis = bossCls.visual;
+    var bossPrimary = bossVis.primaryHex;
+    if (bossSlamRing && bossSlamRing.material && bossSlamRing.material.color) bossSlamRing.material.color.setHex(bossPrimary);
+    if (bossShockMesh && bossShockMesh.material && bossShockMesh.material.color) bossShockMesh.material.color.setHex(bossPrimary);
+    if (bossBannerEl && bossBannerEl.style && bossBannerEl.style.setProperty) {
+      bossBannerEl.style.setProperty('--boss-primary', bossVis.primary);
+      bossBannerEl.style.setProperty('--boss-accent', bossVis.accent);
+    }
+    setText(bossBannerTitleEl, bossVis.name + ' INCOMING');
+    setText(bossBannerSubEl, 'Heavy hull · ' + (bossBot.bossProfile.phases || 1) + ' phases · down it for +' + BOSS_SCRAP + ' scrap');
+    spawnExplosion(best, bossPrimary, 2.5);
+    addKillfeed(bossVis.name + ' INCOMING');
   }
   var BOSS_CUTSCENE_LEN = 3.4;
   var bossCutsceneT = 0;
@@ -3387,8 +3646,14 @@
     var phase = Math.max(1, Math.min(phases, bossBot.bossPhase || 1));
     var pct = Math.max(0, Math.min(1, bossBot.hp / bossBot.maxHp));
     setBossHudVisible(true);
-    setText(bossHudNameEl, 'BOSS UNIT · ' + bossBot.className.toUpperCase());
+    var bossVisNow = (bossBot.cls && bossBot.cls.visual) ? bossBot.cls.visual : BOSS_DEFAULT_VISUAL;
+    setText(bossHudNameEl, bossVisNow.name);
     setText(bossHudPhaseEl, 'PHASE ' + phase + '/' + phases);
+    if (bossHudEl.style && bossHudEl.style.setProperty && bossHudEl._bossVisKey !== bossVisNow.key) {
+      bossHudEl._bossVisKey = bossVisNow.key;
+      bossHudEl.style.setProperty('--boss-primary', bossVisNow.primary);
+      bossHudEl.style.setProperty('--boss-accent', bossVisNow.accent);
+    }
     if (bossHudFillEl) {
       var w = (pct * 100).toFixed(1) + '%';
       if (bossHudFillEl._lastW !== w) { bossHudFillEl.style.width = w; bossHudFillEl._lastW = w; }
@@ -10585,6 +10850,10 @@
         slamState: bossBot.bossSlamState,
         slamCd: bossBot.bossSlamCd,
         adds: addCount,
+        name: (bossBot.cls && bossBot.cls.visual) ? bossBot.cls.visual.name : '',
+        visualKey: (bossBot.cls && bossBot.cls.visual) ? bossBot.cls.visual.key : '',
+        color: bossBot.cls ? bossBot.cls.css : '',
+        accent: bossBot.cls ? bossBot.cls.cssAccent : '',
         alive: bossBot.alive,
         profile: bossBot.bossProfile ? bossBot.bossProfile.phases : 0,
         pos: bossBot.pos.toArray(),

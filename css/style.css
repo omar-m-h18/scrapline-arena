@@ -3546,3 +3546,33 @@ body.pursuit-mode #overlayHelpPanel #runGoalBox { display: block; }
 .boss-hud-tick { height: 2px; }
 .boss-hud-hint { min-height: 0; margin-top: 0.15rem; font-size: 0.58rem; line-height: 1.25; }
 .boss-hud-hint:empty { display: none; }
+
+/* ===== Module 3: per-variant boss identity colours (HUD bar + incoming banner) ===== */
+#bossHud {
+  --boss-primary: #ff3355;
+  --boss-accent: #ffb3b3;
+  border-color: var(--boss-primary);
+  border-top-color: var(--boss-primary);
+  background: rgba(10, 8, 14, 0.88);
+}
+#bossHudName { color: #fff; letter-spacing: 0.1em; }
+#bossHudPhase { color: var(--boss-accent); }
+.boss-hud-fill {
+  background: linear-gradient(90deg, var(--boss-primary), var(--boss-accent));
+  box-shadow: 0 0 10px var(--boss-primary);
+}
+.boss-hud-tick.done { background: var(--boss-primary); box-shadow: 0 0 6px var(--boss-primary); }
+.boss-hud-hint { color: var(--boss-accent); }
+.boss-hud-hint.danger { color: #ff5a5a; }
+
+#bossBanner {
+  --boss-primary: #ff3355;
+  --boss-accent: #ff8fa3;
+  border-color: var(--boss-primary);
+  border-top-color: var(--boss-primary);
+  background: rgba(10, 8, 14, 0.84);
+  box-shadow: 0 14px 44px rgba(0, 0, 0, 0.65), 0 0 22px var(--boss-primary);
+}
+.boss-banner-kicker { color: var(--boss-accent); }
+.boss-banner-title { color: #fff; text-shadow: 0 0 14px var(--boss-primary); }
+.boss-banner-sub { color: var(--boss-accent); }
