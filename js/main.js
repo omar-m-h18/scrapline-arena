@@ -6292,11 +6292,14 @@
       var oz = Math.min(pos.z + halfD, c.maxZ) - Math.max(pos.z - halfD, c.minZ);
       if (oz <= 0) continue;
 
-      // Push along minimum penetration axis. Side selection uses the incoming
-      // velocity direction first so fast entities are ejected back out of the
-      // face they entered instead of crossing the collider centre line.
+      // Push along the minimum penetration axis and out through the NEAREST
+      // face (centre side). Velocity must not pick the ejection side: an entity
+      // grazing the far face while moving away would be teleported across the
+      // whole collider (e.g. a bot snapping several metres sideways). Fast
+      // player movement goes through sub-stepped integration instead, so a
+      // single pass can never cross the centre plane of a collider.
       if (ox <= oy && ox <= oz) {
-        var pushLeft = vel.x > 0.01 ? true : (vel.x < -0.01 ? false : pos.x < (c.minX + c.maxX) * 0.5);
+        var pushLeft = pos.x < (c.minX + c.maxX) * 0.5;
         if (recordWall) {
           lastWallNormalX = pushLeft ? -1 : 1;
           lastWallNormalZ = 0;
@@ -6310,7 +6313,7 @@
           if (vel.x < 0) vel.x = 0;
         }
       } else if (oz <= oy && oz <= ox) {
-        var pushBack = vel.z > 0.01 ? true : (vel.z < -0.01 ? false : pos.z < (c.minZ + c.maxZ) * 0.5);
+        var pushBack = pos.z < (c.minZ + c.maxZ) * 0.5;
         if (recordWall) {
           lastWallNormalX = 0;
           lastWallNormalZ = pushBack ? -1 : 1;
@@ -6324,7 +6327,7 @@
           if (vel.z < 0) vel.z = 0;
         }
       } else {
-        var pushDown = vel.y > 0.01 ? true : (vel.y < -0.01 ? false : pos.y < (c.minY + c.maxY) * 0.5);
+        var pushDown = pos.y < (c.minY + c.maxY) * 0.5;
         if (pushDown) {
           pos.y = c.minY - halfH;
           if (vel.y > 0) vel.y = 0;
