@@ -342,3 +342,23 @@ end-of-match performance report).
 - `dropNow('super','super_rail')` → collect → ammo 10; one shot → ammo 9.
 - End-to-end: `spawnBossNow()` (hp 420 alive), `damageBoss(999999)` → alive false; within the ragdoll removal window a drop spawned at the boss death position (`kind:'super', type:'super_minigun', y:0.03`).
 - Screenshot: gold boss-drop beacon/ring visible in arena, killfeed `BOSS DROP — MINIGUN`.
+
+---
+
+## Module 10 — Fix: solid realistic props (walk-through props) + bot sub-stepping
+
+**Problem (reported + confirmed)**
+- Every realistic prop added in Modules 5–7 (containers, office cabin, tanks, silos, chimney, furnace, conveyor, excavator, haul truck, boulders, drums, tyres, poles, helipad, roadway, wrecking crane, derrick, flare boom) was built in `buildArenaRealism()` as visual-only geometry merged into colour buckets — none were registered in `collector.colliders`, so the player and bots walked straight through them ("phasing through blocks"). Only `addBoxBlock()` blocks/walls/slabs had colliders.
+
+**Decision**
+- Add `ARENA_PROP_HITBOXES`: per-prop local collision boxes `[cx, cy, cz, w, h, d]` (container stack = one full-height box per stack; crane = two leg boxes only — top girder is overhead; truck/excavator/cabin/crane = body boxes; roadway = thin top slab; rebar = none (decorative spikes); tower/tank/silo/chimney/furnace/conveyor/pipe/ladle/drums/tyres/pole/boulder/helipad = footprint boxes).
+- `buildArenaRealism(group, def, scaledBlocks, collector)` transforms each hit box by the prop's placement (`x,y,z,rotY`, rotated half-extents), skips boxes below y=0.12 or entirely above y=9, and pushes `{minX..maxZ, mesh:null, prop:name}` into `collector.colliders`.
+- After colour buckets are merged (`bMesh` per colour), each prop collider gets `mesh = bucket mesh of the prop's main colour`, and that merged mesh is added to `collector.losMeshes` + `collector.grappleMeshes` once → bot LOS raycasts, bullets (`weaponTargets` is built from `grappleTargets`) and hooks now respect props; movement solver uses the boxes.
+- Bots: integration sub-stepped (max 0.25 m per pass) around `resolveEntityAABB` + `clampToArena`, matching the player's anti-tunneling (was a single un-substepped `addScaledVector(dt)` pass).
+- Debug: `ScraplineDebug.collisionAudit()` (per-variant collider/prop-collider counts + spawn/pad/bot-spawn/pickup overlap report) and `ScraplineDebug.colliderAt(x,y,z)`.
+
+**Verification (headless Chromium, 1366×625)**
+- `node --check js/main.js` passed; zero runtime exceptions.
+- `collisionAudit()`: classic 52 colliders (17 prop), foundry 49 (14 prop), spire 44 (3 prop), crater 40 (9 prop), shatter 39 (5 prop); no spawn/pad/bot-spawn issues; pickup reports are pre-existing block-edge overlaps of the pickup nodes sitting on blocks (unchanged).
+- `colliderAt`: classic (28.7,1,-6) → `containerStack` 0.02–2.64; (27.8,1,-19) → `officeCabin` 0–2.8; foundry (-6,1,-56) → `furnaceTower` 0–30; (-38.2,1,14) → `storageTank` 0–3.1; shatter (18,1,-62) → `wreckingCrane` 0–5.98.
+- Walking test: player driven +X toward the classic container stops at x≈26.2 and ends outside every collider (`inside: []`); driven −Z toward the north container stack ends at z≈−25.7 outside (`inside: []`).

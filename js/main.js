@@ -823,6 +823,109 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     return tex;
   }
 
+  // Solid collision footprints for the realistic props (local boxes
+  // [cx, cy, cz, w, h, d], rotated around Y by the prop's rotY at placement).
+  // Decorative-only props (rebar spikes, crane booms overhead) have no entry.
+  // Without these the props were pure set dressing and the player walked
+  // straight through containers, cabins, tanks and boulders.
+  var ARENA_PROP_HITBOXES = {
+    gantryCrane: function (a, b) {
+      var span = (typeof a === 'number' && a > 0) ? a : 12;
+      var H = (typeof b === 'number' && b > 0) ? b : 24;
+      return [[-span, H * 0.5, 0, 1.5, H, 1.5], [span, H * 0.5, 0, 1.5, H, 1.5]];
+    },
+    containerStack: function (a, b) {
+      var levels = (typeof a === 'number' && a >= 1) ? Math.min(6, Math.floor(a)) : 2;
+      return [[0, levels * 1.31, 0, 6.2, levels * 2.62, 2.56]];
+    },
+    drumCluster: function (a, b) { return [[0, 0.46, 0.3, 1.35, 0.92, 1.35]]; },
+    tireStack: function (a, b) {
+      var count = (typeof a === 'number' && a >= 1) ? Math.min(6, Math.floor(a)) : 4;
+      return [[0, count * 0.115, 0, 1.15, count * 0.23, 1.15]];
+    },
+    officeCabin: function (a, b) {
+      var W = (typeof a === 'number' && a > 0) ? a : 6;
+      var D = (typeof b === 'number' && b > 0) ? b : 3;
+      return [[0, 1.4, 0, W + 0.2, 2.8, D + 0.2]];
+    },
+    pole: function (a, b) {
+      var H = (typeof a === 'number' && a > 0) ? a : 9;
+      return [[0, H * 0.5, 0, 0.5, H, 0.5]];
+    },
+    railCar: function (a, b) {
+      var L = (typeof a === 'number' && a > 0) ? a : 10;
+      return [[0, 2.3, 0, L + 0.3, 4.6, 3.0]];
+    },
+    furnaceTower: function (a, b) {
+      var W = (typeof a === 'number' && a > 0) ? a : 8;
+      var H = (typeof b === 'number' && b > 0) ? b : 28;
+      return [[0, H * 0.5, 0, W * 2.0, H, W]];
+    },
+    chimney: function (a, b) {
+      var H = (typeof a === 'number' && a > 0) ? a : 26;
+      var R = (typeof b === 'number' && b > 0) ? b : 1.2;
+      return [[0, H * 0.5, 0, R * 2.3, H, R * 2.3]];
+    },
+    silo: function (a, b) {
+      var R = (typeof a === 'number' && a > 0) ? a : 2.2;
+      var H = (typeof b === 'number' && b > 0) ? b : 8;
+      return [[0, (H + 2) * 0.5, 0, R * 2.2, H + 2, R * 2.2]];
+    },
+    storageTank: function (a, b) {
+      var L = (typeof a === 'number' && a > 0) ? a : 7;
+      var R = (typeof b === 'number' && b > 0) ? b : 1.25;
+      return [[0, R + 0.3, 0, L, R * 2 + 0.6, R * 2 + 0.1]];
+    },
+    pipeRun: function (a, b) {
+      var L = (typeof a === 'number' && a > 0) ? a : 8;
+      var H = (typeof b === 'number' && b > 0) ? b : 1.2;
+      return [[0, (H + 0.6) * 0.5, 0.15, L, H + 0.6, 1.25]];
+    },
+    ladle: function (a, b) {
+      var R = (typeof a === 'number' && a > 0) ? a : 1.0;
+      return [[0, 0.82, 0, R * 2.1, 1.72, R * 2.1]];
+    },
+    excavator: function (a, b) {
+      var S = (typeof a === 'number' && a > 0) ? a : 1;
+      return [[-0.4 * S, 1.25 * S, 0, 5.4 * S, 2.5 * S, 2.5 * S], [3.9 * S, 3.9 * S, 0, 1.4 * S, 1.4 * S, 1.4 * S]];
+    },
+    haulTruck: function (a, b) {
+      var S = (typeof a === 'number' && a > 0) ? a : 1;
+      return [[0, 1.35 * S, 0, 6.5 * S, 2.7 * S, 2.7 * S]];
+    },
+    conveyor: function (a, b) {
+      var L = (typeof a === 'number' && a > 0) ? a : 14;
+      var H = (typeof b === 'number' && b > 0) ? b : 2.4;
+      return [[0, H, 0, L, 0.6, 1.25]];
+    },
+    boulder: function (a, b) {
+      var S = (typeof a === 'number' && a > 0) ? a : 1.4;
+      return [[0, S * 0.38, 0, S * 1.25, S * 0.78, S * 1.12]];
+    },
+    helipad: function (a, b) {
+      var R = (typeof a === 'number' && a > 0) ? a : 3.2;
+      return [[0, 0.02, 0, R * 1.94, 0.08, R * 1.94]];
+    },
+    derrickTower: function (a, b) {
+      var W = (typeof a === 'number' && a > 0) ? a : 4.2;
+      var H = (typeof b === 'number' && b > 0) ? b : 30;
+      return [[0, H * 0.5, 0, W * 1.9, H, W * 1.9]];
+    },
+    flareBoom: function (a, b) {
+      var H = (typeof b === 'number' && b > 0) ? b : 16;
+      return [[0, H * 0.5, 0, 1.5, H, 1.5]];
+    },
+    roadway: function (a, b) {
+      var L = (typeof a === 'number' && a > 0) ? a : 11.5;
+      var Wd = (typeof b === 'number' && b > 0) ? b : 11.5;
+      return [[0, 0.03, 0, L, 0.065, Wd]];
+    },
+    wreckingCrane: function (a, b) {
+      var S = (typeof a === 'number' && a > 0) ? a : 1;
+      return [[0.2 * S, 2.3 * S, 0, 4.8 * S, 4.6 * S, 3.3 * S]];
+    }
+  };
+
   function _pBox(arr, w, h, d, x, y, z, color, rx, ry, rz) {
     arr.push({ geom: boxGeom(w, h, d), x: x, y: y, z: z, rx: rx || 0, ry: ry || 0, rz: rz || 0, color: color });
   }
@@ -1264,13 +1367,14 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     }
   }
 
-  function buildArenaRealism(group, def, scaledBlocks) {
+  function buildArenaRealism(group, def, scaledBlocks, collector) {
     var r = def.realism;
     if (!r) return;
     var entries = [];
     var skin = ARENA_SKIN_THEMES[r.theme || ''];
     if (skin && scaledBlocks) collectBlockSkins(entries, scaledBlocks, skin);
     var props = r.props || [];
+    var propColliders = [];
     for (var pi = 0; pi < props.length; pi++) {
       var p = props[pi];
       if (!p || !p.length) continue;
@@ -1280,6 +1384,28 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       if (!local || !local.length) continue;
       var px = p[1] || 0, py = p[2] || 0, pz = p[3] || 0;
       var rot = p[4] || 0;
+      var hitFn = ARENA_PROP_HITBOXES[p[0]];
+      if (hitFn && collector) {
+        var hits = hitFn(p[5], p[6]) || [];
+        var cr = Math.abs(Math.cos(rot)), sr = Math.abs(Math.sin(rot));
+        for (var hi2 = 0; hi2 < hits.length; hi2++) {
+          var hb = hits[hi2];
+          var hcx = px + hb[0] * Math.cos(rot) + hb[2] * Math.sin(rot);
+          var hcz = pz - hb[0] * Math.sin(rot) + hb[2] * Math.cos(rot);
+          var hcy = py + hb[1];
+          var hw = (hb[3] * cr + hb[5] * sr) * 0.5;
+          var hd = (hb[3] * sr + hb[5] * cr) * 0.5;
+          var hh = hb[4] * 0.5;
+          if (hcy + hh < 0.12) continue; // entirely below the floor
+          if (hcy - hh > 9) continue;     // overhead structure only
+          propColliders.push({
+            minX: hcx - hw, maxX: hcx + hw,
+            minY: hcy - hh, maxY: hcy + hh,
+            minZ: hcz - hd, maxZ: hcz + hd,
+            mesh: null, prop: p[0], color: local[0].color
+          });
+        }
+      }
       if (rot) {
         var cs = Math.cos(rot), sn = Math.sin(rot);
         for (var li = 0; li < local.length; li++) {
@@ -1295,8 +1421,8 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         }
       }
     }
+    var buckets = {};
     if (entries.length) {
-      var buckets = {};
       var order = [];
       for (var ei = 0; ei < entries.length; ei++) {
         var en = entries[ei];
@@ -1315,6 +1441,23 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         bMesh.updateMatrix();
         registerLambertMesh(bMesh, false);
         group.add(bMesh);
+        buckets[order[oi]].mesh = bMesh;
+      }
+    }
+    // Register prop colliders now that the merged meshes exist: each solid prop
+    // collider points at the merged mesh of its main colour bucket (LOS raycasts
+    // and bullets test the actual geometry; the box is the movement solver).
+    if (collector && propColliders.length) {
+      for (var pci = 0; pci < propColliders.length; pci++) {
+        var pcol = propColliders[pci];
+        var pBkt = buckets['c' + pcol.color];
+        if (pBkt && pBkt.mesh) {
+          pcol.mesh = pBkt.mesh;
+          if (collector.losMeshes.indexOf(pBkt.mesh) < 0) collector.losMeshes.push(pBkt.mesh);
+          if (collector.grappleMeshes.indexOf(pBkt.mesh) < 0) collector.grappleMeshes.push(pBkt.mesh);
+        }
+        delete pcol.color;
+        collector.colliders.push(pcol);
       }
     }
     if (r.liquidY !== undefined && r.liquidY !== null) {
@@ -1471,7 +1614,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
 
     mergeStaticBoxes(group, collector);
     buildVariantTerrain(group, def);
-    buildArenaRealism(group, def, scaledBlocks);
+    buildArenaRealism(group, def, scaledBlocks, collector);
 
     var rings = [];
     if (!(def.realism && def.realism.holoRings === false)) {
@@ -11639,9 +11782,18 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         }
       }
 
-      bot.pos.addScaledVector(bot.vel, dt);
-      bot.grounded = resolveEntityAABB(bot.pos, bot.vel, 0.5, 1.0, 0.5);
-      clampToArena(bot.pos, bot.vel);
+      // Sub-step the bot integration (max 0.25 m per pass) so a frame spike
+      // cannot tunnel a fast bot through a thin block or prop.
+      var botStepDist = Math.sqrt(bot.vel.x * bot.vel.x + bot.vel.y * bot.vel.y + bot.vel.z * bot.vel.z) * dt;
+      var botSub = Math.max(1, Math.ceil(botStepDist / 0.25));
+      var botSubDt = dt / botSub;
+      var botGroundedNow = false;
+      for (var bsi = 0; bsi < botSub; bsi++) {
+        bot.pos.addScaledVector(bot.vel, botSubDt);
+        if (resolveEntityAABB(bot.pos, bot.vel, 0.5, 1.0, 0.5)) botGroundedNow = true;
+        clampToArena(bot.pos, bot.vel);
+      }
+      bot.grounded = botGroundedNow;
       // Island maps: falling into the void destroys the unit (no scrap credit)
       if (currentVariantIslands && bot.alive && bot.pos.y < -8) {
         spawnExplosion(bot.pos, bot.cls.color, 1.6);
@@ -11965,6 +12117,51 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
           drones: dbgDrones
         }
       };
+    },
+    collisionAudit: function () {
+      var out = {};
+      for (var vid in ARENA_VARIANTS) {
+        if (!Object.prototype.hasOwnProperty.call(ARENA_VARIANTS, vid)) continue;
+        var v = ARENA_VARIANTS[vid];
+        var def = ARENA_VARIANT_DEFS[vid];
+        if (!v || !def) continue;
+        var sx = v.scaleXZ || 1;
+        var issues = [];
+        var info = { colliders: v.colliders.length, propColliders: 0 };
+        for (var ci = 0; ci < v.colliders.length; ci++) if (v.colliders[ci].prop) info.propColliders++;
+        function chk(name, x, y, z, hw, hh, hd) {
+          for (var i = 0; i < v.colliders.length; i++) {
+            var c = v.colliders[i];
+            if (c.enabled === false) continue;
+            var ox = Math.min(x + hw, c.maxX) - Math.max(x - hw, c.minX);
+            var oy = Math.min(y + hh, c.maxY) - Math.max(y - hh, c.minY);
+            var oz = Math.min(z + hd, c.maxZ) - Math.max(z - hd, c.minZ);
+            if (ox > 0.03 && oy > 0.03 && oz > 0.03) {
+              issues.push(name + ' (' + x.toFixed(1) + ',' + y.toFixed(1) + ',' + z.toFixed(1) + ') overlaps collider#' + i + ' ' + (c.prop || 'block') + ' by ' + ox.toFixed(2) + '/' + oy.toFixed(2) + '/' + oz.toFixed(2));
+              break;
+            }
+          }
+        }
+        chk('playerSpawn', 0, 1.0, v.half - 8, 0.45, 0.9, 0.45);
+        var pp2 = def.padPositions || [];
+        for (var pi = 0; pi < pp2.length; pi++) chk('pad' + pi, pp2[pi][0] * sx, 0.8, pp2[pi][1] * sx, 0.7, 0.5, 0.7);
+        var bs2 = def.botSpawns || [];
+        for (var bi2 = 0; bi2 < bs2.length; bi2++) chk('bot' + bi2, bs2[bi2][0] * sx, bs2[bi2][1], bs2[bi2][2] * sx, 0.5, 1.0, 0.5);
+        var pk2 = def.pickupPositions || [];
+        for (var ki = 0; ki < pk2.length; ki++) chk('pickup' + ki, pk2[ki][0] * sx, pk2[ki][1], pk2[ki][2] * sx, 0.5, 0.5, 0.5);
+        out[vid] = { info: info, issues: issues };
+      }
+      return out;
+    },
+    colliderAt: function (x, y, z) {
+      var cols = collidersInXZRange(x - 0.1, x + 0.1, z - 0.1, z + 0.1);
+      var hits = [];
+      for (var i = 0; i < cols.length; i++) {
+        var c = cols[i];
+        if (c.enabled === false) continue;
+        if (x >= c.minX && x <= c.maxX && z >= c.minZ && z <= c.maxZ && y >= c.minY && y <= c.maxY) hits.push({ prop: c.prop || 'block', maxY: c.maxY, minY: c.minY });
+      }
+      return hits;
     },
     setMode: function (m) { switchMode(m); },
     placeDrone: function (i, x, z, state) {
