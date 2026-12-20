@@ -453,3 +453,31 @@ end-of-match performance report).
 - `bossCandidateCounts().spire`: **10 clear / 6 blocked**.
 - Perf: **35 draws / 4,222 tris** (pre-overhaul baseline 36 / 3,184; realistic shared blockout 39 / 4,754 — at/below baseline).
 - Screenshot reviewed from spawn: approach deck, pipe racks, drill floor with derrick + housing, process deck, flare tower boom and crane over the sea plane.
+
+---
+
+## Module 16 — Bespoke arena blockout V: Viaduct Demolition (`shatter`)
+
+**Decision (new island-cluster blockout, half 48)**
+- Replaced the four-quadrant scattering with a collapsed twin-viaduct layout over the ravine water plane (y −14):
+  - spawn apron → **plaza deck** (10×14.5, top 0.6, overlaps the spawn slab) → **stepped rubble climb** (blocks at top 2.7 and 4.7) up to the **west viaduct deck** (14×34, top 6.0) on three concrete piers;
+  - **east viaduct deck** (14×28, top 6.0) on two piers plus a **dropped broken span** (top 4.0) north of it;
+  - **crossing steel girders** between the viaducts: two at girder-top 6.0 (walkable bridges at z −6 and z 8) and one lower at top 4.0 (z 14);
+  - **jersey barriers** as cover on both decks; **wrecking crane** machine block + counterweight block north-east by the broken span;
+  - asphalt `roadway` prop slabs over both decks (lane dashes/edge lines), rebar clusters at broken edges, ravine water plane; new spawn/pickup/pad/bot positions (Pulse on the plaza, Shotgun/Railgun west deck, RPG east deck, Arc on the dropped span; bots on open sea slabs around the rig); 3-colour palette.
+- Menu copy updated.
+
+**Verification (headless Chromium, Performance tier, 1366×625)**
+- `node --check js/main.js`, JSON parse pass; `collisionAudit().shatter`: 37 colliders (2 prop), **0 issues**.
+- `bossCandidateCounts().shatter`: **6 clear / 10 blocked**.
+- Perf: **41 draws / 4,614 tris** (pre-overhaul baseline 36 / 3,664; realistic shared blockout 39 / 5,310 — +5 draws / +13 % vs the shared realistic version, within the redesign tolerance for two full viaduct decks + props).
+- Screenshot from spawn reviewed: plaza ahead, viaduct piers and girder bridges over the ravine, decks and crane hints.
+
+---
+
+## Final verification — Modules 10–16 (solid props, run-base decoupling, bespoke arena layouts)
+
+- `node --check js/main.js js/changelog.js`; JSON parse of `levels/arena-variants.json`, `levels/run-base-variant.json`, `weapons.json`.
+- All five arenas: `collisionAudit()` → **0 spawn/pad/bot-spawn/pickup issues**; boss candidate counts classic 8, foundry 12, spire 10, crater 8, shatter 6 clear ring points.
+- Headless Chromium (Performance tier): all 5 arena clicks load, zero runtime exceptions; mode switches `run → pursuit → arena` work against the frozen `runbase` variant.
+- Layout block counts: classic 27 → 29 bespoke blocks; foundry 27 → 26; spire 27 → 27 (decks/towers/supports); crater 23 → 16; shatter 20 → 21 — crucially **each arena's structure is now its own** (buildings, towers, bridges, catwalks, decks/piers), not the shared pillars/decks/crates/beams pattern.
