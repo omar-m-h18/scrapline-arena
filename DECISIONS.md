@@ -309,3 +309,36 @@ end-of-match performance report).
 - `node --check js/main.js` passed; zero runtime exceptions; screenshots of all three classes reviewed (tracked demolition UGV, quadruped recon walker, yellow humanoid security android).
 - `ScraplineDebug.killBot(0)` on Juggernaut: scrap 0 → 15 (damageBot/hitscan hooks intact); bots alive/hp reported via `botList`.
 - `ScraplineDebug.perf()` after module: classic 50 draws / 11,030 tris, foundry 46 / 5,962, spire 39 / 4,754, crater 53 / 4,810, shatter 39 / 5,310 — all within +10 % of the pre-overhaul draw baseline (46/42/36/51/36).
+
+---
+
+## Module 9 — Boss drop reward: temporary superweapon OR regular weapon
+
+**Research**
+- Kotaku "Five Things That Make For A Good Power Weapon": risk + reward, uniqueness, nuance.
+- Gamedev SE "Too awesome to use": rare power gets hoarded → time limits force use.
+- Flukz power-up design: guaranteed drops on scripted enemies (bosses) vs probabilistic fodder; clear visual/audio delta.
+- Boss Fight Atlas "encounter-specific tool": explicit lifecycle — acquisition, HUD swap, expiry restores previous loadout exactly once, normal builds stay viable.
+- Sipher temporary guns: limited ammo, return to main weapon when depleted.
+
+**Decision**
+- **Guaranteed drop on boss kill** (Arena, not tutorial): `rollBossDrop(bot)` in `triggerBotRagdoll` picks `kind:'super'` with `boss.reward.superChance` (0.5 in JSON for all 5 variants) else `kind:'weapon'`; random id from `SUPER_WEAPON_IDS` / `NORMAL_DROP_IDS` (shotgun, railgun, rpg, arc, pulse — never pistol). `removeBossBot()` captures the boss position before parking and calls `spawnBossDrop(kind, type, x, findDropSurfaceY(x,z,bossY), z)`.
+- **Drop object**: `buildPickupIcon(type, isSuper ? gold : weaponColor)` scaled 1.35, spinning/bobbing above the surface; `BOSS_DROP_TTL = 25 s`, blinks last 5 s; one active drop (`clearBossDrop()` disposes mesh geometry/material on replace/collect/expiry/reset/arena switch); collected within 2.2 m horizontal & 3.2 m vertical; killfeed `BOSS DROP — <NAME>` + status announcement. `.bossDrop` exposed via `ScraplineDebug.state()`; debug helpers `dropNow(kind,type,x,z)`, `collectDrop()`, `expireSuper()`.
+- **Temporary superweapons** in `weapons.json` (`"super": true, "duration": 12, "infinite": false`, `kind` field on every weapon):
+  - `super_minigun` — **MINIGUN** (`kind:"spray"`): cooldown 0.045, damage 11, knockback 2.5, spread 0.03, 240 ammo, amber `0xf59e0b`; rotary 3-barrel viewmodel.
+  - `super_rail` — **SIEGE RAIL** (`kind:"pierce_splash"`): cooldown 0.34, damage 160, knockback 30, 10 ammo, splash radius 3.5 + splash damage 40, violet `0xc084fc`; capacitor/scope viewmodel.
+- **Weapon dispatch** (`fireWeapon`): derives `wk = w.kind || currentWeapon`; rocket branch on `wk==='rocket'`; chain on `wk==='chain'`; railgun pierce + `pierce_splash` branch (pierce + splash loop over other bots within splashRadius); tracer width/life & explosion sizes by kind; shotgun/rail self-impulse only for their kinds; super shots skip explosion spam (minigun) and use distinct `playShotSfx` entries.
+- **Super lifecycle**: `equipSuperWeapon(type)` sets `superWeapon`, `superExpireAt = simNow + duration`, owned+ammo, equips; `expireSuperIfNeeded()` runs each unpaused frame (second-tick HUD refresh); on timer end or firing last round `clearSuperWeaponState(true)` clears owned/ammo and — only if still current — reverts once to `prevWeapon` (if owned & non-empty) else pistol, status `<NAME> OFFLINE`. `prevWeapon` never stores a super id (Q-prev stays normal-only). `resetGame` / `setupRun` / `setupPursuit` clear super state, roll and drop; `ammoStore` literals add `super_minigun: 0, super_rail: 0`.
+- **HUD**: `#hudWeapon` shows `Minigun (240) · 12s` (countdown updates every second and on fire); `PICKUP_CSS` adds super colours; super viewmodels registered in `vmWeaponModels` (no new digit/Q slot — supers are pickup-only).
+- `ScraplineDebug.state()` adds `weapon`, `weaponAmmo`, `superWeapon`, `superRemain`, `bossDrop`.
+
+**Why**
+- Guaranteed boss reward with a 50/50 split between a time-limited power spike and a permanent loadout weapon; the time limit prevents hoarding, the TTL forces pickup, and expiry restores the prior loadout exactly once. Ordinary gun builds remain fully viable.
+
+**Verification (headless Chromium, Performance tier, 1366×625)**
+- `node --check js/main.js js/changelog.js`, JSON parse — pass.
+- `dropNow('super','super_minigun')` → drop `{kind:'super',type:'super_minigun',ttl:25}`; `collectDrop()` → `weapon super_minigun, ammo 240, superRemain 11.95, HUD "Minigun (240) · 12s"`; fire via KeyE → ammo 238; `expireSuper()` → `weapon pistol, ammo 12, superW null, HUD "Pistol (12)"`.
+- `dropNow('weapon','rpg')` → collect → `weapon rpg, ammo 4, HUD "RPG (4)"`.
+- `dropNow('super','super_rail')` → collect → ammo 10; one shot → ammo 9.
+- End-to-end: `spawnBossNow()` (hp 420 alive), `damageBoss(999999)` → alive false; within the ragdoll removal window a drop spawned at the boss death position (`kind:'super', type:'super_minigun', y:0.03`).
+- Screenshot: gold boss-drop beacon/ring visible in arena, killfeed `BOSS DROP — MINIGUN`.

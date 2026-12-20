@@ -1,6 +1,7 @@
 {
   "pistol": {
     "name": "Pistol",
+    "kind": "hitscan",
     "maxAmmo": 12,
     "cooldown": 0.22,
     "reloadTime": 2.2,
@@ -12,6 +13,7 @@
   },
   "pulse": {
     "name": "Pulse",
+    "kind": "hitscan",
     "maxAmmo": 30,
     "cooldown": 0.09,
     "damage": 12,
@@ -22,6 +24,7 @@
   },
   "shotgun": {
     "name": "Shotgun",
+    "kind": "spread",
     "maxAmmo": 8,
     "cooldown": 0.65,
     "damage": 18,
@@ -37,6 +40,7 @@
   },
   "railgun": {
     "name": "Railgun",
+    "kind": "pierce",
     "maxAmmo": 5,
     "cooldown": 0.85,
     "damage": 95,
@@ -47,6 +51,7 @@
   },
   "rpg": {
     "name": "RPG",
+    "kind": "rocket",
     "maxAmmo": 4,
     "cooldown": 0.85,
     "damage": 85,
@@ -58,6 +63,7 @@
   },
   "arc": {
     "name": "Arc Lance",
+    "kind": "chain",
     "maxAmmo": 6,
     "cooldown": 0.85,
     "damage": 34,
@@ -66,5 +72,34 @@
     "color": 6809849,
     "vmColor": 6809849,
     "infinite": false
+  },
+  "super_minigun": {
+    "name": "Minigun",
+    "kind": "spray",
+    "maxAmmo": 240,
+    "cooldown": 0.045,
+    "damage": 11,
+    "knockback": 2.5,
+    "spread": 0.03,
+    "color": 16096779,
+    "vmColor": 16096779,
+    "infinite": false,
+    "super": true,
+    "duration": 12
+  },
+  "super_rail": {
+    "name": "Siege Rail",
+    "kind": "pierce_splash",
+    "maxAmmo": 10,
+    "cooldown": 0.34,
+    "damage": 160,
+    "knockback": 30,
+    "splashRadius": 3.5,
+    "splashDamage": 40,
+    "color": 12616956,
+    "vmColor": 12616956,
+    "infinite": false,
+    "super": true,
+    "duration": 12
   }
 }

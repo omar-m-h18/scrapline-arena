@@ -1551,6 +1551,10 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       // stale coordinates; drop it so resetGame's schedule starts cleanly.
       removeBossBot();
     }
+    if (!opts.forRun) {
+      bossDropRoll = null;
+      clearBossDrop();
+    }
     activeArenaVariantId = variant.id;
     if (!opts.forRun) ensureBossPoolForVariant(variant.id);
     ARENA_HALF = variant.half;
@@ -2907,7 +2911,14 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     lastSfxShotAt = nowMs;
     try {
       var t0 = ctx.currentTime;
-      if (weaponType === 'pulse') {
+      if (weaponType === 'super_minigun') {
+        sfxTone(ctx, t0, 0.05, 'square', 520, 240, 0.18, 'lowpass', 2200, 800);
+        sfxNoise(ctx, t0, 0.04, 0.16, 'bandpass', 1600, 700, 1.2);
+      } else if (weaponType === 'super_rail') {
+        sfxTone(ctx, t0, 0.28, 'sawtooth', 1200, 140, 0.34, 'bandpass', 1400, 380);
+        sfxTone(ctx, t0, 0.22, 'sine', 110, 38, 0.4);
+        sfxNoise(ctx, t0, 0.2, 0.3, 'highpass', 2000, 800);
+      } else if (weaponType === 'pulse') {
         sfxTone(ctx, t0, 0.075, 'sawtooth', 1180, 310, 0.26, 'lowpass', 2600, 900);
       } else if (weaponType === 'shotgun') {
         sfxTone(ctx, t0, 0.17, 'triangle', 155, 42, 0.44);
@@ -3300,8 +3311,16 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
   }
 
   var WEAPON_ORDER = ['pistol', 'pulse', 'shotgun', 'railgun', 'rpg', 'arc'];
+  // Temporary superweapons dropped by the boss (never cycled by Q/digits; the
+  // pickup equips them and they expire on timer or ammo depletion).
+  var SUPER_WEAPON_IDS = ['super_minigun', 'super_rail'];
+  var NORMAL_DROP_IDS = ['shotgun', 'railgun', 'rpg', 'arc', 'pulse'];
+  var BOSS_DROP_TTL = 25;
   var ownedWeapons = { pistol: true };
   var ammoStore = { pistol: 12, pulse: 30, shotgun: 8, railgun: 5, rpg: 4, arc: 6 };
+  var superWeapon = null;
+  var superExpireAt = 0;
+  var superHudLastSec = -1;
 
   var currentWeapon = 'pistol';
   var prevWeapon = 'pistol';
@@ -3321,6 +3340,17 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     viewModelGroup.add(vwm);
     vmWeaponModels[vwt] = vwm;
   }
+  for (var vmwsi = 0; vmwsi < SUPER_WEAPON_IDS.length; vmwsi++) {
+    var vwst = SUPER_WEAPON_IDS[vmwsi];
+    if (!WEAPONS[vwst]) continue;
+    var vwsm = buildWeaponModel(vwst, WEAPONS[vwst].color);
+    vwsm.scale.setScalar(0.3);
+    vwsm.rotation.y = Math.PI;
+    vwsm.position.set(0, 0, -0.04);
+    vwsm.visible = false;
+    viewModelGroup.add(vwsm);
+    vmWeaponModels[vwst] = vwsm;
+  }
 
   function equipWeapon(type) {
     var w = WEAPONS[type] || WEAPONS.pistol;
@@ -3328,7 +3358,9 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     if (currentWeapon === 'pistol') pistolReloadLeft = reloadTimer;
     if (type !== currentWeapon) {
       ammoStore[currentWeapon] = weaponAmmo;
-      prevWeapon = currentWeapon;
+      // prevWeapon always tracks a normal weapon (Q-prev must never try to
+      // re-equip an expired/active superweapon id).
+      if (!(WEAPONS[currentWeapon] && WEAPONS[currentWeapon].super)) prevWeapon = currentWeapon;
       currentWeapon = type;
       reloadTimer = 0;
     }
@@ -3361,6 +3393,53 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       if (gameMode !== 'run' && gameMode !== 'pursuit' && cw && !cw.infinite && !(ammoStore[cand] > 0)) continue;
       equipWeapon(cand);
       return;
+    }
+  }
+
+  // ---- Temporary superweapons (boss drop reward) ----
+  // Lifecycle: pickup equips the super for `duration` seconds with maxAmmo;
+  // timer expiry or firing the last round clears ownership and — only if it is
+  // still the active weapon — reverts to prevWeapon (if owned & non-empty) or
+  // pistol, exactly once. resetGame/setupRun/setupPursuit clear the state.
+  function equipSuperWeapon(type) {
+    var w = WEAPONS[type];
+    if (!w || !w.super) return false;
+    if (superWeapon && superWeapon !== type) clearSuperWeaponState(false);
+    superWeapon = type;
+    superExpireAt = simNow + (w.duration || 12);
+    superHudLastSec = -1;
+    ownedWeapons[type] = true;
+    ammoStore[type] = w.maxAmmo;
+    equipWeapon(type);
+    return true;
+  }
+  function clearSuperWeaponState(revertIfCurrent) {
+    if (!superWeapon) return;
+    var type = superWeapon;
+    superWeapon = null;
+    superExpireAt = 0;
+    superHudLastSec = -1;
+    ownedWeapons[type] = false;
+    ammoStore[type] = 0;
+    if (revertIfCurrent && currentWeapon === type) {
+      var back = (prevWeapon && prevWeapon !== type && ownedWeapons[prevWeapon] &&
+        WEAPONS[prevWeapon] && (WEAPONS[prevWeapon].infinite || ammoStore[prevWeapon] > 0)) ? prevWeapon : 'pistol';
+      equipWeapon(back);
+    }
+  }
+  function expireSuperIfNeeded() {
+    if (!superWeapon) { superHudLastSec = -1; return; }
+    var remain = superExpireAt - simNow;
+    var sec = Math.max(0, Math.ceil(remain));
+    if (sec !== superHudLastSec) {
+      superHudLastSec = sec;
+      updateHUD();
+    }
+    if (remain <= 0) {
+      var nm = WEAPONS[superWeapon] ? WEAPONS[superWeapon].name : 'Superweapon';
+      var wasCurrent = currentWeapon === superWeapon;
+      clearSuperWeaponState(true);
+      if (wasCurrent) setStatus(nm.toUpperCase() + ' OFFLINE');
     }
   }
 
@@ -3427,6 +3506,20 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       arcOrb.position.set(0, 0, 0.75);
       grp.add(arcOrb);
       pBox(0.44, 0.12, 0.2, 0, 0, 0.1, glowMat);
+    } else if (type === 'super_minigun') {
+      pBox(0.46, 0.44, 1.25, 0, 0, -0.05);
+      pBox(0.5, 0.5, 0.18, 0, 0, -0.55, glowMat);
+      var mgOff = [[0, 0.13], [0.12, -0.07], [-0.12, -0.07]];
+      for (var mgi = 0; mgi < mgOff.length; mgi++) pTube(0.055, 0.95, mgOff[mgi][0], mgOff[mgi][1], 0.72, glowMat);
+      pBox(0.56, 0.1, 0.16, 0, 0.3, 0.1);
+      pBox(0.2, 0.4, 0.26, 0, -0.36, -0.35, null, 0.3);
+    } else if (type === 'super_rail') {
+      pBox(0.36, 0.4, 1.7, 0, 0, 0);
+      pBox(0.1, 0.1, 1.5, -0.2, 0, 0.6, glowMat);
+      pBox(0.1, 0.1, 1.5, 0.2, 0, 0.6, glowMat);
+      pBox(0.42, 0.42, 0.22, 0, 0, 1.15, glowMat);
+      pBox(0.26, 0.26, 0.7, 0, 0.34, 0.05, glowMat);
+      pBox(0.1, 0.5, 0.32, 0, -0.36, -0.25, null, 0.3);
     } else if (type === 'pulse') {
       pBox(0.38, 0.36, 1.2, 0, 0, 0);
       pBox(0.46, 0.44, 0.14, 0, 0, -0.25, glowMat);
@@ -4912,9 +5005,102 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     }
     if (bossCutsceneT <= 0) finishBossCutscene();
   }
+  // ---- Boss drop reward (temporary superweapon OR a regular weapon) ----
+  // Rolled when the boss dies (triggerBotRagdoll), spawned where the boss is
+  // removed (removeBossBot). One active drop at a time; TTL + blink; cleared on
+  // collect, expiry, resetGame and arena switches. Guaranteed drop on the
+  // scripted boss enemy (no RNG drought), per Flukz / Kotaku power-weapon rules.
+  var bossDrop = null;
+  var bossDropRoll = null;
+  function rollBossDrop(bot) {
+    var chance = 0.5;
+    var prof = bot ? bot.bossProfile : null;
+    if (prof && prof.reward && typeof prof.reward.superChance === 'number') chance = prof.reward.superChance;
+    var kind = (Math.random() < chance) ? 'super' : 'weapon';
+    var pool = (kind === 'super') ? SUPER_WEAPON_IDS : NORMAL_DROP_IDS;
+    var type = pool[Math.floor(Math.random() * pool.length) % pool.length];
+    bossDropRoll = { kind: kind, type: type };
+  }
+  function findDropSurfaceY(x, z, fallbackY) {
+    var cols = collidersInXZRange(x - 0.4, x + 0.4, z - 0.4, z + 0.4);
+    var best = null;
+    for (var i = 0; i < cols.length; i++) {
+      var c = cols[i];
+      if (!c || c.enabled === false) continue;
+      if (x < c.minX || x > c.maxX || z < c.minZ || z > c.maxZ) continue;
+      if (c.maxY <= fallbackY + 0.6 && (best === null || c.maxY > best)) best = c.maxY;
+    }
+    if (best !== null) return best + 0.03;
+    var v = ARENA_VARIANTS[activeArenaVariantId];
+    if (v && v.islands) return fallbackY;
+    return 0.03;
+  }
+  function spawnBossDrop(kind, type, x, y, z) {
+    clearBossDrop();
+    var w = WEAPONS[type];
+    if (!w) return null;
+    var isSuper = (kind === 'super');
+    var grp = buildPickupIcon(type, isSuper ? 0xffc83d : w.color);
+    grp.scale.setScalar(1.35);
+    var baseY = y + 1.05;
+    grp.position.set(x, baseY, z);
+    scene.add(grp);
+    bossDrop = { kind: isSuper ? 'super' : 'weapon', type: type, mesh: grp, x: x, y: y, baseY: baseY, ttl: BOSS_DROP_TTL };
+    addKillfeed('BOSS DROP — ' + w.name.toUpperCase());
+    setStatus((isSuper ? 'BOSS SUPERWEAPON: ' : 'BOSS DROP: ') + w.name + ' — grab it!');
+    return bossDrop;
+  }
+  function clearBossDrop() {
+    if (!bossDrop) return;
+    var m = bossDrop.mesh;
+    bossDrop = null;
+    if (!m) return;
+    scene.remove(m);
+    m.traverse(function (o) {
+      if (o.geometry && o.geometry.dispose) o.geometry.dispose();
+      if (o.material && o.material.dispose) o.material.dispose();
+    });
+  }
+  function collectBossDrop() {
+    if (!bossDrop) return;
+    var d = bossDrop;
+    var type = d.type, kind = d.kind;
+    var w = WEAPONS[type];
+    var nm = w ? w.name : type;
+    clearBossDrop();
+    if (kind === 'super') {
+      if (equipSuperWeapon(type)) {
+        addKillfeed('SUPERWEAPON — ' + nm.toUpperCase());
+        setStatus(nm + ' online — temporary superweapon!');
+      }
+    } else {
+      ownedWeapons[type] = true;
+      ammoStore[type] = w ? w.maxAmmo : 0;
+      equipWeapon(type);
+      addKillfeed('BOSS DROP — ' + nm.toUpperCase());
+      setStatus('Picked up ' + nm + ' from the boss!');
+    }
+    incrementStat('pickups', 1);
+  }
+  function updateBossDrop(dt) {
+    if (!bossDrop) return;
+    if (gameMode !== 'arena') { clearBossDrop(); return; }
+    bossDrop.ttl -= dt;
+    if (bossDrop.ttl <= 0) { clearBossDrop(); setStatus('Boss drop expired'); return; }
+    var m = bossDrop.mesh;
+    m.rotation.y += 1.5 * dt;
+    m.position.y = bossDrop.baseY + Math.sin(simNow * 2.4) * 0.16;
+    m.visible = bossDrop.ttl > 5 || (Math.floor(bossDrop.ttl * 6) % 2) === 0;
+    var dx = playerPos.x - bossDrop.x;
+    var dz = playerPos.z - bossDrop.z;
+    var dy = playerPos.y - bossDrop.y;
+    if (dx * dx + dz * dz < 4.84 && Math.abs(dy) < 3.2) collectBossDrop();
+  }
+
   function removeBossBot() {
     if (!bossBot) return;
     var b = bossBot;
+    var bpos = b.pos.clone();
     bossBot = null;
     setBossHudVisible(false);
     bossSlamRing.visible = false;
@@ -4929,6 +5115,12 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     parkBot(b);
     if (!botPoolBoss) botPoolBoss = b;
     refreshWeaponTargets();
+    var dropKind = bossDropRoll ? bossDropRoll.kind : null;
+    var dropType = bossDropRoll ? bossDropRoll.type : null;
+    bossDropRoll = null;
+    if (dropKind && dropType && gameMode === 'arena' && !tutorialActive) {
+      spawnBossDrop(dropKind, dropType, bpos.x, findDropSurfaceY(bpos.x, bpos.z, bpos.y), bpos.z);
+    }
     scheduleBoss();
   }
 
@@ -5718,6 +5910,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     if (bot.isBoss) {
       setBossHudVisible(false);
       if (bossSlamRing) bossSlamRing.visible = false;
+      rollBossDrop(bot);
     } else if (bot.isAdd) {
     }
     if (bot.ropeMesh) bot.ropeMesh.visible = false;
@@ -6101,10 +6294,15 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     for (var wri = 0; wri < wrongRingAt.length; wri++) wrongRingAt[wri] = 0;
   refreshCourseLocks();
     ownedWeapons = { pistol: true };
-    ammoStore = { pistol: 12, pulse: 30, shotgun: 8, railgun: 5, rpg: 4, arc: 6 };
+    ammoStore = { pistol: 12, pulse: 30, shotgun: 8, railgun: 5, rpg: 4, arc: 6, super_minigun: 0, super_rail: 0 };
     prevWeapon = 'pistol';
     currentWeapon = 'pistol';
     playerChoke = false;
+    superWeapon = null;
+    superExpireAt = 0;
+    superHudLastSec = -1;
+    bossDropRoll = null;
+    clearBossDrop();
     weaponAmmo = WEAPONS.pistol.maxAmmo;
     equipWeapon('pistol');
     if (killfeedEl) { try { killfeedEl.innerHTML = ''; } catch (e1) {} }
@@ -6819,6 +7017,9 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     if (fireCooldown > 0 || reloadTimer > 0) return;
     var w = WEAPONS[currentWeapon];
     if (!w) return;
+    // Behaviour kind from weapons.json (hitscan/spread/pierce/rocket/chain,
+    // plus the superweapon kinds spray + pierce_splash). Unknown -> legacy branch.
+    var wk = w.kind || '';
     if (currentWeapon === 'shotgun' && playerChoke) {
       w = Object.assign({}, w, {
         spread: (w.chokeSpread !== undefined ? w.chokeSpread : w.spread),
@@ -6870,9 +7071,11 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     else if (currentWeapon === 'railgun') muzzleFlashScale = 1.3;
     else if (currentWeapon === 'arc') muzzleFlashScale = 1.1;
     else if (currentWeapon === 'rpg') muzzleFlashScale = 1.2;
-    if (currentWeapon !== 'pulse') spawnExplosion(muzzle, w.color, muzzleFlashScale);
+    else if (currentWeapon === 'super_minigun') muzzleFlashScale = 0.9;
+    else if (currentWeapon === 'super_rail') muzzleFlashScale = 1.6;
+    if (currentWeapon !== 'pulse' && currentWeapon !== 'super_minigun') spawnExplosion(muzzle, w.color, muzzleFlashScale);
 
-    if (currentWeapon === 'rpg') {
+    if (wk === 'rocket' || currentWeapon === 'rpg') {
       var rMesh = poolAcquire(rocketPool, rocketFactory);
       if (rMesh) {
         rMesh.position.copy(shotOrigin).addScaledVector(baseDir, 0.9);
@@ -6912,7 +7115,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
             endPt.copy(hits[hi].point);
             pelletHitAny = true;
             pelletHitBot = obj.userData.botRef;
-            if (currentWeapon === 'arc') {
+            if (wk === 'chain' || currentWeapon === 'arc') {
               spawnExplosion(endPt, w.color, 1.0);
               var chainBest = null;
               var chainBestD2 = 81;
@@ -6934,7 +7137,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
                 spawnTracer(endPt, arcAimTmp, 0x67e8f9, 0.03, 0.25);
                 spawnExplosion(arcAimTmp, w.color, 0.8);
               }
-            } else if (currentWeapon === 'railgun') {
+            } else if (wk === 'pierce' || wk === 'pierce_splash' || currentWeapon === 'railgun') {
               var pierceBest = null;
               var pierceBestT = Infinity;
               for (var pbi2 = 0; pbi2 < bots.length; pbi2++) {
@@ -6953,6 +7156,20 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
               if (pierceBest && hasLOS(endPt, pierceBest.pos)) {
                 damageBot(pierceBest, w.damage * 0.5, dir, w.knockback * 0.5);
                 spawnExplosion(pierceBest.pos, w.color, 1.2);
+              }
+              if (wk === 'pierce_splash' && w.splashRadius) {
+                var sr2 = w.splashRadius * w.splashRadius;
+                for (var sbi = 0; sbi < bots.length; sbi++) {
+                  var sb = bots[sbi];
+                  if (!sb.alive || sb === pelletHitBot || sb === pierceBest) continue;
+                  var sdx = sb.pos.x - endPt.x;
+                  var sdy = sb.pos.y - endPt.y;
+                  var sdz = sb.pos.z - endPt.z;
+                  if (sdx * sdx + sdy * sdy + sdz * sdz > sr2) continue;
+                  arcDirTmp.set(sdx, sdy + 0.2, sdz);
+                  if (arcDirTmp.lengthSq() > 0.0001) arcDirTmp.normalize(); else arcDirTmp.set(0, 1, 0);
+                  damageBot(sb, w.splashDamage || 40, arcDirTmp, (w.knockback || 20) * 0.4);
+                }
               }
             }
             break;
@@ -6977,30 +7194,36 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
             break;
           }
         }
-        if (currentWeapon === 'railgun' && pelletHitAny) {
-          spawnExplosion(endPt, w.color, 2.0);
+        var isPierceKind = (wk === 'pierce' || wk === 'pierce_splash' || currentWeapon === 'railgun');
+        var isChainKind = (wk === 'chain' || currentWeapon === 'arc');
+        if (isPierceKind && pelletHitAny) {
+          spawnExplosion(endPt, w.color, wk === 'pierce_splash' ? 2.6 : 2.0);
         }
-        if (currentWeapon === 'arc' && pelletHitAny && !pelletHitBot) {
+        if (isChainKind && pelletHitAny && !pelletHitBot) {
           spawnExplosion(endPt, w.color, 0.8);
         }
-        spawnTracer(
-          muzzle,
-          endPt,
-          w.color,
-          currentWeapon === 'railgun' ? 0.09 : (currentWeapon === 'arc' ? 0.05 : 0.024),
-          currentWeapon === 'railgun' ? 0.4 : (currentWeapon === 'arc' ? 0.3 : (currentWeapon === 'pulse' ? 0.15 : (currentWeapon === 'shotgun' ? 0.16 : 0.11)))
-        );
+        var trWidth = (wk === 'pierce_splash' || wk === 'pierce' || currentWeapon === 'railgun') ? (wk === 'pierce_splash' ? 0.13 : 0.09)
+          : (isChainKind ? 0.05 : (wk === 'spray' ? 0.035 : 0.024));
+        var trLife = (wk === 'pierce_splash') ? 0.45
+          : (isPierceKind ? 0.4 : (isChainKind ? 0.3 : (wk === 'spray' ? 0.06 : (wk === 'spread' || currentWeapon === 'shotgun' ? 0.16 : (currentWeapon === 'pulse' ? 0.15 : 0.11)))));
+        spawnTracer(muzzle, endPt, w.color, trWidth, trLife);
       }
-      if (currentWeapon === 'shotgun') {
+      if (wk === 'spread' || currentWeapon === 'shotgun') {
         velocity.addScaledVector(baseDir, ((gameMode === 'run' || gameMode === 'pursuit') ? -5.5 : -3.2));
       }
-      if (currentWeapon === 'railgun' && (gameMode === 'run' || gameMode === 'pursuit')) {
+      if ((wk === 'pierce' || (wk === '' && currentWeapon === 'railgun')) && (gameMode === 'run' || gameMode === 'pursuit')) {
         velocity.addScaledVector(baseDir, -4);
       }
     }
 
     if (weaponAmmo <= 0 && !w.infinite) {
-      equipWeapon('pistol');
+      if (w.super) {
+        var superOffName = w.name.toUpperCase();
+        clearSuperWeaponState(true);
+        setStatus(superOffName + ' OFFLINE');
+      } else {
+        equipWeapon('pistol');
+      }
     } else {
       updateHUD();
     }
@@ -7703,9 +7926,13 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     if (hudWeaponEl) {
       var w = WEAPONS[currentWeapon];
       var chokeTag = (playerChoke && currentWeapon === 'shotgun') ? ' · CHOKE' : '';
+      var superTag = '';
+      if (w && w.super) {
+        superTag = ' · ' + Math.max(0, Math.ceil(superExpireAt - simNow)) + 's';
+      }
       setText(hudWeaponEl, reloadTimer > 0
         ? w.name + ' (Reload)'
-        : w.name + ' (' + weaponAmmo + ')' + chokeTag);
+        : w.name + ' (' + weaponAmmo + ')' + chokeTag + superTag);
     }
     if (hudSpeedEl) {
       if (gameMode === 'run') {
@@ -7822,7 +8049,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     hook.tipMesh.position.copy(hook.anchor);
   }
 
-  var PICKUP_CSS = { shotgun: '#f97316', pulse: '#facc15', railgun: '#22d3ee', rpg: '#ef4444', pistol: '#facc15', arc: '#67e8f9' };
+  var PICKUP_CSS = { shotgun: '#f97316', pulse: '#facc15', railgun: '#22d3ee', rpg: '#ef4444', pistol: '#facc15', arc: '#67e8f9', super_minigun: '#f59e0b', super_rail: '#c084fc' };
   function drawMinimap() {
     if (!minimapEl || !minimapCtx) return;
     try {
@@ -9360,6 +9587,11 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     camera.updateProjectionMatrix();
     ownedWeapons = { pistol: true, pulse: true, shotgun: true, railgun: true, rpg: true, arc: true };
     ammoStore = { pistol: WEAPONS.pistol.maxAmmo, pulse: WEAPONS.pulse.maxAmmo, shotgun: WEAPONS.shotgun.maxAmmo, railgun: WEAPONS.railgun.maxAmmo, rpg: WEAPONS.rpg.maxAmmo, arc: WEAPONS.arc.maxAmmo };
+    superWeapon = null;
+    superExpireAt = 0;
+    superHudLastSec = -1;
+    bossDropRoll = null;
+    clearBossDrop();
     prevWeapon = 'pistol';
     currentWeapon = 'pistol';
     playerChoke = false;
@@ -9600,6 +9832,11 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     camera.updateProjectionMatrix();
     ownedWeapons = { pistol: true, pulse: true, shotgun: true, railgun: true, rpg: true, arc: true };
     ammoStore = { pistol: WEAPONS.pistol.maxAmmo, pulse: WEAPONS.pulse.maxAmmo, shotgun: WEAPONS.shotgun.maxAmmo, railgun: WEAPONS.railgun.maxAmmo, rpg: WEAPONS.rpg.maxAmmo, arc: WEAPONS.arc.maxAmmo };
+    superWeapon = null;
+    superExpireAt = 0;
+    superHudLastSec = -1;
+    bossDropRoll = null;
+    clearBossDrop();
     prevWeapon = 'pistol';
     currentWeapon = 'pistol';
     playerChoke = false;
@@ -10634,6 +10871,8 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     }
 
     simNow += dt;
+    expireSuperIfNeeded();
+    updateBossDrop(dt);
     updateDeath(dt);
     if (gameMode === 'arena' && !bossBot && !tutorialActive && !playerDead && simNow >= bossNextAt) spawnBoss();
     updateBossCutscene(dt);
@@ -11701,6 +11940,11 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         scrap: playerScrap,
         unitsScrap: unitsScrap,
         multikill: multikillCount,
+        weapon: currentWeapon,
+        weaponAmmo: weaponAmmo,
+        superWeapon: superWeapon,
+        superRemain: superWeapon ? Math.max(0, superExpireAt - simNow) : 0,
+        bossDrop: bossDrop ? { kind: bossDrop.kind, type: bossDrop.type, ttl: bossDrop.ttl, x: bossDrop.x, y: bossDrop.y, z: bossDrop.z } : null,
         botList: (function () {
           var bl = [];
           for (var bi2 = 0; bi2 < bots.length; bi2++) {
@@ -11791,7 +12035,18 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       if (!kb || !kb.alive) return false;
       damageBot(kb, 99999, new THREE.Vector3(0, 0, -1), 0);
       return true;
-    }
+    },
+    dropNow: function (kind, type, x, z) {
+      var k = (kind === 'super') ? 'super' : 'weapon';
+      var pool = (k === 'super') ? SUPER_WEAPON_IDS : NORMAL_DROP_IDS;
+      var ty = (type && WEAPONS[type]) ? type : pool[0];
+      var dx = (typeof x === 'number') ? x : playerPos.x + 6;
+      var dz = (typeof z === 'number') ? z : playerPos.z;
+      spawnBossDrop(k, ty, dx, findDropSurfaceY(dx, dz, playerPos.y - 1), dz);
+      return true;
+    },
+    collectDrop: function () { collectBossDrop(); return true; },
+    expireSuper: function () { if (superWeapon) superExpireAt = simNow - 0.001; return true; }
   };
 
   if (modeArenaBtnEl && modeArenaBtnEl.classList) modeArenaBtnEl.classList.add('active');

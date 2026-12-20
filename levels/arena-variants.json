@@ -377,6 +377,9 @@
         "primaryHex": 16726861,
         "accent": "#ffb020",
         "accentHex": 16756768
+      },
+      "reward": {
+        "superChance": 0.5
       }
     },
     "terrain": {
@@ -1276,6 +1279,9 @@
         "primaryHex": 16742938,
         "accent": "#ffd166",
         "accentHex": 16765286
+      },
+      "reward": {
+        "superChance": 0.5
       }
     },
     "terrain": {
@@ -2042,6 +2048,9 @@
         "primaryHex": 2282478,
         "accent": "#e0f2fe",
         "accentHex": 14742270
+      },
+      "reward": {
+        "superChance": 0.5
       }
     },
     "terrain": {
@@ -2547,6 +2556,9 @@
         "primaryHex": 11032055,
         "accent": "#a3e635",
         "accentHex": 10741301
+      },
+      "reward": {
+        "superChance": 0.5
       }
     },
     "terrain": {
@@ -3208,6 +3220,9 @@
         "primaryHex": 15235577,
         "accent": "#67e8f9",
         "accentHex": 6809849
+      },
+      "reward": {
+        "superChance": 0.5
       }
     },
     "terrain": {
