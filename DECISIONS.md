@@ -401,3 +401,24 @@ end-of-match performance report).
 - `bossCandidateCounts().classic`: 8 clear boss drop candidates (half of the 16 ring points).
 - Perf: **57 draws / 8,130 tris** (previous realistic classic 50 / 11,030; pre-overhaul 46 / 3,450) — new layout has more distinct structures; within ~14 % of the realistic classic baseline.
 - Screenshot reviewed: entry containers both sides, centre lane, gantry crane and compactor in distance, crusher shed left, hazard pad/lane markings.
+
+---
+
+## Module 13 — Bespoke arena blockout II: Steel Mill (`foundry`)
+
+**Decision (new level blockout)**
+- `foundry` gets its own furnace-hall layout (`baseHalf = half = 40`, authored at final coords):
+  - 13×18×13 **blast furnace core** with top gear and an east **downcomer chute**;
+  - a **charging catwalk ring** at y=6 (four 3 m-wide deck slabs around the furnace, open corners, four 5.2 m support columns) — the Ring is the main elevated loop;
+  - twin **brick chimney stacks** (4×20 and 3.6×18) north-east;
+  - **ladle bay**: 10×6×12 steel machine hall (flat roof, roof hoist housing); roof carries the Railgun pickup;
+  - **ingot stacks**: paired 2-tier tan cover blocks in the south-west;
+  - **rolling mill line** (12×3.2×4 dark machine + roll-stand rail) south-centre-west; **control pulpit** south-east; scrap skip + ladle stand in the north.
+  - new spawn/pickup/pad/bot positions (one bot spawns on the south catwalk at y 7.5; pads at west apron + east lane; catwalk Arc pickup at north catwalk); 4-colour block palette; markings rebuilt (hazard lanes, pad frames, soot drag marks); props trimmed to outside-wall skyline + corner drums.
+- Menu copy updated.
+
+**Verification (headless Chromium, Performance tier, 1366×625)**
+- `node --check js/main.js`, JSON parse — pass; `collisionAudit().foundry`: 46 colliders (11 prop), **0 issues**.
+- `bossCandidateCounts().foundry`: **12 clear / 4 blocked**.
+- Perf: **31 draws / 4,330 tris** (pre-overhaul baseline 42; realistic shared blockout 46 — net reduction).
+- Screenshot reviewed: furnace hall with catwalk ring, furnace core, brick chimneys, hoist housing, lane markings, distant skyline.
