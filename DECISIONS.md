@@ -241,3 +241,23 @@ end-of-match performance report).
 - Zero runtime exceptions (only pre-existing favicon 404); menu row reads `SALVAGE YARD`.
 - `ScraplineDebug.perf()` classic: **50 draws / 10,550 tris** (baseline before module: 46 draws / 3,450 tris) → +4 draws (+8.7%, within the +10% budget); tris from added prop/skin detail.
 - Screenshots reviewed: asphalt texture + painted dashed lanes + oil stains, concrete yard walls, container stacks (rust/blue/olive), office cabin, poles, drums, tires, gantry crane above north wall — reads as a salvage yard.
+
+---
+
+## Module 6 — Realistic arena overhaul II: Steel Mill (`foundry`) + Quarry Pit (`crater`)
+
+**Decision**
+- New prop builders in `ARENA_PROP_BUILDERS`: `furnaceTower`, `chimney`, `silo`, `storageTank`, `pipeRun`, `ladle`, `excavator`, `haulTruck`, `conveyor`, `boulder` (all merged per colour, non-colliding, no shadows).
+- New skin themes: `mill` (steel-dark bands/caps + hazard deck stripes) and `quarry` (dirt-dark strata bands/caps + hazard stripes, no crate straps).
+- `foundry` → **STEEL MILL** (night shift): brightened concrete floor (`floorTexture: "concrete"`, `floorStyle: "plates"`), brick furnace columns, steel catwalks, rust platforms, ingot/slag-pot blocks, steel crane rails; markings = glowing orange molten channels + centre ring + hazard bay outline + soot drag marks; backdrop = blast furnace tower with hot band, glowing-capped chimneys, silos, pipe gantries; props = hero `furnaceTower` behind north wall, orange ladle `gantryCrane` over the mill, two chimneys outside, corner silos, horizontal storage tanks along east/west walls, long pipe run, slag `ladle`s, drum clusters. Palette retuned to a readable night shift (dark slate sky, warm key/fill).
+- `crater` → **QUARRY PIT** (golden hour): dirt floor (`floorTexture: "dirt"`, `floorStyle: "concentric"`), stepped rock bench blocks in stone tan, steel crusher towers, boulder blocks, yellow machinery block; markings = bench rings + haul-road ruts + yellow blast-pad chevrons; backdrop = quarry rim mesas, conveyor tower/boom, excavator silhouette with bucket, spoil heaps; props = conveyor along east wall, excavator in NW corner, haul truck in SE corner, boulder clusters along walls. Menu rows in `index.html` updated (STEEL MILL / QUARRY PIT).
+- Block colours consolidated to ≤ 7 (foundry) / 5 (crater) distinct colours; backdrop/prop colours merged to stay inside the +10 % draw budget.
+
+**Why**
+- Same real-world research principles: one dominant theme + time of day, hero landmark (blast furnace / quarry excavator+conveyor), clustered props, materiality (concrete, brick, steel, rust, dirt), muted environment so class colours/pickups/telegraphs stay loud.
+- Blocks remain exactly the same colliders/spawns/pickups; only colours and added decorative geometry change.
+
+**Verification (headless Chromium, Performance tier, 1366×625)**
+- `node --check js/main.js`, JSON parse — pass; zero runtime exceptions.
+- `ScraplineDebug.perf()`: foundry **46 draws / 5,482 tris** (baseline 42 / 3,258 → +4 draws, +9.5 %); crater **55 draws / 4,014 tris** (baseline 51 / 3,614 → +4 draws, +7.8 %). Both within the +10 % draw budget.
+- Screenshots reviewed: STEEL MILL reads as a night foundry (concrete floor, molten orange channels, brick columns, catwalks, chimney/furnace glow); QUARRY PIT reads as a dusty open-pit quarry (dirt texture, strata-banded rock blocks, bench rings, conveyor, yellow machinery, excavator/haul truck).

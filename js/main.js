@@ -705,7 +705,8 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     rust: 0x7c3a2e, rustDark: 0x633023,
     hazard: 0xc8a52e, orange: 0xc96a20,
     black: 0x222426, white: 0xb9b6a9,
-    blue: 0x3e5c6e, olive: 0x596b4a, wood: 0x7a6448
+    blue: 0x3e5c6e, olive: 0x596b4a, wood: 0x7a6448,
+    dirtDark: 0x5a4730
   };
   var floorTexCache = {};
   function _rgba(hex, a) {
@@ -948,6 +949,139 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         }
       }
       return out;
+    },
+    // furnaceTower: a = width (m), b = height (m), color = body colour.
+    furnaceTower: function (a, b, color) {
+      var W = (typeof a === 'number' && a > 0) ? a : 8;
+      var H = (typeof b === 'number' && b > 0) ? b : 28;
+      var body = (color != null) ? color : REAL_COLORS.rust;
+      var dark = REAL_COLORS.steelDark, hot = REAL_COLORS.orange;
+      var out = [];
+      _pBox(out, W, H, W, 0, H * 0.5, 0, body);
+      _pBox(out, W * 0.7, 1.6, W * 0.7, 0, H + 0.8, 0, dark);
+      _pBox(out, W + 0.3, 0.5, W + 0.3, 0, H * 0.7, 0, hot);
+      _pBox(out, W + 0.3, 0.35, W + 0.3, 0, H * 0.74, 0, hot);
+      _pCyl(out, W * 0.2, W * 0.22, H * 0.78, 10, -W * 0.78, H * 0.39, 0, dark);
+      _pCyl(out, W * 0.2, W * 0.22, H * 0.78, 10, W * 0.78, H * 0.39, 0, dark);
+      _pBox(out, W * 2.7, 0.7, 0.7, 0, H * 0.86, 0, dark);
+      _pBox(out, 0.22, H * 0.9, 0.22, W * 0.5 + 0.12, H * 0.45, W * 0.5 + 0.12, dark);
+      return out;
+    },
+    // chimney: a = height (m), b = radius (m), color = shaft colour.
+    chimney: function (a, b, color) {
+      var H = (typeof a === 'number' && a > 0) ? a : 26;
+      var R = (typeof b === 'number' && b > 0) ? b : 1.2;
+      var body = (color != null) ? color : REAL_COLORS.steelDark;
+      var out = [];
+      _pBox(out, R * 2.8, 1.8, R * 2.8, 0, 0.9, 0, REAL_COLORS.steelDark);
+      _pCyl(out, R * 0.82, R, H, 10, 0, H * 0.5 + 0.6, 0, body);
+      _pCyl(out, R * 0.94, R * 0.94, 0.6, 10, 0, H + 0.75, 0, REAL_COLORS.orange);
+      _pCyl(out, R * 1.0, R * 1.0, 0.28, 10, 0, H * 0.66, 0, REAL_COLORS.orange);
+      return out;
+    },
+    // silo: a = radius (m), b = height (m), color = body colour.
+    silo: function (a, b, color) {
+      var R = (typeof a === 'number' && a > 0) ? a : 2.2;
+      var H = (typeof b === 'number' && b > 0) ? b : 8;
+      var body = (color != null) ? color : REAL_COLORS.steel;
+      var out = [];
+      _pBox(out, R * 2.2, 0.8, R * 2.2, 0, 0.4, 0, REAL_COLORS.steelDark);
+      _pCyl(out, R, R, H, 12, 0, H * 0.5 + 0.8, 0, body);
+      _pCyl(out, R * 0.9, R, 1.2, 12, 0, H + 1.4, 0, REAL_COLORS.steelDark);
+      _pBox(out, 0.2, H * 0.85, 0.2, R + 0.1, H * 0.5, 0, REAL_COLORS.steelDark);
+      return out;
+    },
+    // storageTank: a = length (m), b = radius (m), color = tank colour (horizontal).
+    storageTank: function (a, b, color) {
+      var L = (typeof a === 'number' && a > 0) ? a : 7;
+      var R = (typeof b === 'number' && b > 0) ? b : 1.25;
+      var body = (color != null) ? color : REAL_COLORS.steel;
+      var out = [];
+      _pCyl(out, R, R, L, 12, 0, R + 0.45, 0, body, 0, 0, Math.PI / 2);
+      _pBox(out, 0.55, R + 0.5, R * 2.1, -L * 0.3, (R + 0.5) * 0.5, 0, REAL_COLORS.steelDark);
+      _pBox(out, 0.55, R + 0.5, R * 2.1, L * 0.3, (R + 0.5) * 0.5, 0, REAL_COLORS.steelDark);
+      _pBox(out, 0.16, R * 0.9, 0.16, L * 0.5 - 0.3, R + 0.9, R * 0.55, REAL_COLORS.steelDark);
+      return out;
+    },
+    // pipeRun: a = length (m), b = height (m), color = main pipe colour.
+    pipeRun: function (a, b, color) {
+      var L = (typeof a === 'number' && a > 0) ? a : 8;
+      var H = (typeof b === 'number' && b > 0) ? b : 1.2;
+      var body = (color != null) ? color : REAL_COLORS.rust;
+      var out = [];
+      _pCyl(out, 0.32, 0.32, L, 8, 0, H + 0.25, 0, body, 0, 0, Math.PI / 2);
+      _pCyl(out, 0.22, 0.22, L, 8, 0, H - 0.2, 0.55, REAL_COLORS.steelDark, 0, 0, Math.PI / 2);
+      _pBox(out, 0.24, H + 0.2, 0.8, -L * 0.35, (H + 0.2) * 0.5, 0.15, REAL_COLORS.steelDark);
+      _pBox(out, 0.24, H + 0.2, 0.8, L * 0.35, (H + 0.2) * 0.5, 0.15, REAL_COLORS.steelDark);
+      return out;
+    },
+    // ladle: a = radius (m), color = pot colour (slag pot with hot rim).
+    ladle: function (a, b, color) {
+      var R = (typeof a === 'number' && a > 0) ? a : 1.0;
+      var body = (color != null) ? color : REAL_COLORS.steelDark;
+      var out = [];
+      _pCyl(out, R * 0.95, R * 0.72, 1.5, 10, 0, 0.82, 0, body);
+      _pCyl(out, R * 1.0, R * 1.0, 0.22, 10, 0, 1.36, 0, REAL_COLORS.steelDark);
+      _pCyl(out, R * 0.78, R * 0.78, 0.1, 10, 0, 1.56, 0, REAL_COLORS.orange);
+      _pBox(out, R * 2.1, 0.16, 0.24, 0, 1.72, 0, REAL_COLORS.steelDark);
+      return out;
+    },
+    // excavator: a = scale, color = machine colour (boom + stick + bucket).
+    excavator: function (a, b, color) {
+      var S = (typeof a === 'number' && a > 0) ? a : 1;
+      var body = (color != null) ? color : REAL_COLORS.hazard;
+      var dark = REAL_COLORS.steelDark;
+      var out = [];
+      _pBox(out, 5.2 * S, 1.1 * S, 2.4 * S, -0.6 * S, 0.6 * S, 0, dark);
+      _pBox(out, 3.0 * S, 1.9 * S, 2.2 * S, -0.9 * S, 2.1 * S, 0, body);
+      _pBox(out, 1.5 * S, 1.5 * S, 1.7 * S, 0.55 * S, 2.9 * S, 0, dark);
+      _pBox(out, 0.55 * S, 5.4 * S, 0.5 * S, 1.35 * S, 4.3 * S, 0, body, 0, 0, -0.42);
+      _pBox(out, 0.42 * S, 4.2 * S, 0.42 * S, 3.1 * S, 5.4 * S, 0, body, 0, 0, 0.5);
+      _pBox(out, 1.3 * S, 1.1 * S, 1.3 * S, 4.0 * S, 3.8 * S, 0, dark);
+      return out;
+    },
+    // haulTruck: a = scale, color = paint colour.
+    haulTruck: function (a, b, color) {
+      var S = (typeof a === 'number' && a > 0) ? a : 1;
+      var body = (color != null) ? color : REAL_COLORS.hazard;
+      var dark = REAL_COLORS.steelDark;
+      var out = [];
+      _pBox(out, 6.4 * S, 0.5 * S, 2.6 * S, 0, 0.95 * S, 0, dark);
+      _pBox(out, 2.0 * S, 1.5 * S, 2.3 * S, 2.0 * S, 1.95 * S, 0, body);
+      _pBox(out, 3.8 * S, 1.25 * S, 2.6 * S, -1.1 * S, 2.05 * S, 0, body);
+      _pBox(out, 3.6 * S, 0.22 * S, 2.2 * S, -1.1 * S, 2.75 * S, 0, dark);
+      for (var wx = -1; wx <= 1; wx += 2) {
+        for (var wz = -1; wz <= 1; wz += 2) {
+          _pCyl(out, 0.62 * S, 0.62 * S, 0.5 * S, 10, wx * 1.85 * S, 0.62 * S, wz * 1.15 * S, dark, 0, 0, Math.PI / 2);
+        }
+      }
+      return out;
+    },
+    // conveyor: a = length (m), b = deck height (m), color = frame colour.
+    conveyor: function (a, b, color) {
+      var L = (typeof a === 'number' && a > 0) ? a : 14;
+      var H = (typeof b === 'number' && b > 0) ? b : 2.4;
+      var body = (color != null) ? color : REAL_COLORS.steelDark;
+      var out = [];
+      _pBox(out, L, 0.28, 1.1, 0, H, 0, body, 0, 0, 0.06);
+      _pBox(out, L, 0.16, 1.0, 0, H + 0.22, 0, REAL_COLORS.hazard, 0, 0, 0.06);
+      for (var ci = -2; ci <= 2; ci++) {
+        var lx = ci * L * 0.22;
+        _pBox(out, 0.24, H, 0.24, lx, H * 0.5, -0.48, body);
+        _pBox(out, 0.24, H, 0.24, lx, H * 0.5, 0.48, body);
+        _pBox(out, 0.16, 0.16, 1.1, lx, H * 0.5, 0, body);
+      }
+      return out;
+    },
+    // boulder: a = size (m), color = rock colour (clustered blocks).
+    boulder: function (a, b, color) {
+      var S = (typeof a === 'number' && a > 0) ? a : 1.4;
+      var c = (color != null) ? color : REAL_COLORS.dirtDark;
+      var out = [];
+      _pBox(out, S, S * 0.78, S * 0.9, 0, S * 0.39, 0, c, 0, 0.3, 0.12);
+      _pBox(out, S * 0.68, S * 0.55, S * 0.62, S * 0.52, S * 0.28, S * 0.2, c, 0, 0.8, -0.2);
+      _pBox(out, S * 0.55, S * 0.45, S * 0.6, -S * 0.45, S * 0.22, -S * 0.25, c, 0, -0.4, 0.16);
+      return out;
     }
   };
 
@@ -957,6 +1091,14 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     salvage: {
       band: REAL_COLORS.steelDark, cap: REAL_COLORS.steelDark, hazard: REAL_COLORS.hazard,
       pillarCap: true, pillarBand: true, deckEdge: true, deckHazard: true, crateStrap: true, beamFlange: true
+    },
+    mill: {
+      band: REAL_COLORS.steelDark, cap: REAL_COLORS.steelDark, hazard: REAL_COLORS.hazard,
+      pillarCap: true, pillarBand: true, deckEdge: true, deckHazard: true, crateStrap: true, beamFlange: true
+    },
+    quarry: {
+      band: REAL_COLORS.dirtDark, cap: REAL_COLORS.dirtDark, hazard: REAL_COLORS.hazard,
+      pillarCap: true, pillarBand: true, deckEdge: true, deckHazard: true, crateStrap: false, beamFlange: true
     }
   };
 
