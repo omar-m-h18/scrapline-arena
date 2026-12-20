@@ -379,3 +379,25 @@ end-of-match performance report).
 **Verification (headless Chromium, Performance tier)**
 - `node --check js/main.js`, JSON parse pass; zero runtime exceptions.
 - `modeRunBtn` → mode `run` (39 draws on performance tier), `modePursuitBtn` → `pursuit`, `modeArenaBtn` → `arena` with the selected arena row active; no errors.
+
+---
+
+## Module 12 — Bespoke arena blockout I: Salvage Yard (`classic`)
+
+**Decision (not a repaint — new level blockout)**
+- `classic` now has its own authored layout in `levels/arena-variants.json` (`baseHalf = half = 30`, `scaleXZ = 1`, blocks authored in final coordinates), replacing the shared pillars/decks/crates/beams blockout:
+  - spawn apron framed by two entry containers (blue/rust) with a centre gap;
+  - three crushed-car cube piles (3-wide towers, first two tiers jumpable cover) and a scrap-bale/pipe stack mid-yard;
+  - **crusher shed** (12×6×9 concrete building, flat roof, steel conveyor chute off the east wall) as the west-centre hero mass; roof holds the Railgun pickup;
+  - **gantry crane** spanning the north yard — two 18 m ochre legs, 43.5 m girder and a trolley block;
+  - compactor hall (east-north), container aisle wall on the east, mixed container wall north-west, low concrete weighbridge plinth with pipe stack west, yard office cabin with step south-east.
+  - new spawn/pickup/pad/bot-spawn coordinates: 2 jump pads (spawn apron west + east lane), pickups on floor/deck tops (Railgun on shed roof, Arc on the entry container), bot spawns on open floor, 3-colour block palette consolidated to hold draw calls.
+  - markings rebuilt for the new lanes/pads; prop set now dressing only (poles, drums, tyres, outside-wall container stacks — the hero gantry crane is part of the layout).
+- Block-skin heuristic extended: large blocks (`h ≥ 2.4`, `w` or `d > 4.6`) get a building cap + base band instead of crate bands/straps.
+- Menu copy for Salvage Yard updated.
+
+**Verification (headless Chromium, Performance tier, 1366×625)**
+- `node --check js/main.js`, JSON parse pass; `collisionAudit().classic`: 46 colliders (9 prop colliders), **0 spawn/pad/bot/pickup issues**.
+- `bossCandidateCounts().classic`: 8 clear boss drop candidates (half of the 16 ring points).
+- Perf: **57 draws / 8,130 tris** (previous realistic classic 50 / 11,030; pre-overhaul 46 / 3,450) — new layout has more distinct structures; within ~14 % of the realistic classic baseline.
+- Screenshot reviewed: entry containers both sides, centre lane, gantry crane and compactor in distance, crusher shed left, hazard pad/lane markings.

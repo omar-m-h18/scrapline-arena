@@ -1315,7 +1315,13 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       var isPillar = (h >= 10 && w <= 4.6 && d <= 4.6);
       var isBeam = !isPillar && h <= 1.6 && (w >= 20 || d >= 20);
       var isDeck = !isPillar && !isBeam && h <= 1.4 && w >= 3 && d >= 3;
-      if (isPillar) {
+      var isBuilding = !isPillar && !isBeam && !isDeck && h >= 2.4 && (w > 4.6 || d > 4.6);
+      if (isBuilding) {
+        if (skin.cap) {
+          _pBox(entries, w + 0.24, 0.28, d + 0.24, x, top + 0.14, z, skin.cap);
+          _pBox(entries, w + 0.32, 0.42, d + 0.32, x, bot + 0.21, z, skin.band || skin.cap);
+        }
+      } else if (isPillar) {
         if (skin.cap) _pBox(entries, w + 0.3, 0.3, d + 0.3, x, top + 0.15, z, skin.cap);
         if (skin.band) {
           _pBox(entries, w + 0.4, 0.5, d + 0.4, x, bot + 0.25, z, skin.band);
@@ -12161,6 +12167,32 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         var pk2 = def.pickupPositions || [];
         for (var ki = 0; ki < pk2.length; ki++) chk('pickup' + ki, pk2[ki][0] * sx, pk2[ki][1], pk2[ki][2] * sx, 0.5, 0.5, 0.5);
         out[vid] = { info: info, issues: issues };
+      }
+      return out;
+    },
+    bossCandidateCounts: function () {
+      var out = {};
+      for (var vid in ARENA_VARIANTS) {
+        if (!Object.prototype.hasOwnProperty.call(ARENA_VARIANTS, vid)) continue;
+        var v = ARENA_VARIANTS[vid];
+        var cols = v.colliders || [];
+        var clear = 0, blocked = 0;
+        var radii = [v.half - 6, v.half - 11];
+        for (var ri = 0; ri < radii.length; ri++) {
+          for (var ai = 0; ai < 8; ai++) {
+            var ang = ai * Math.PI / 4;
+            var x = Math.sin(ang) * radii[ri];
+            var z = Math.cos(ang) * radii[ri];
+            var ok = true;
+            for (var ci = 0; ci < cols.length; ci++) {
+              var c = cols[ci];
+              if (c.enabled === false) continue;
+              if (x > c.minX - 2.2 && x < c.maxX + 2.2 && z > c.minZ - 2.2 && z < c.maxZ + 2.2) { ok = false; break; }
+            }
+            if (ok) clear++; else blocked++;
+          }
+        }
+        out[vid] = { clear: clear, blocked: blocked };
       }
       return out;
     },
