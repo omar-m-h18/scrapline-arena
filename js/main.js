@@ -828,6 +828,34 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       for (i = 4; i < size; i += 16) {
         ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, size); ctx.stroke();
       }
+    } else if (kind === 'water') {
+      // Sea / river surface: broad tonal bands, curved wave crests with dark
+      // troughs underneath and foam specks. High contrast so the island base
+      // plane reads as a clearly visible floor surface instead of empty void.
+      var wb, wy;
+      for (wb = 0; wb < 12; wb++) {
+        wy = Math.floor(wb * size / 12) + rnd() * 2;
+        ctx.fillStyle = wb % 2 ? _rgba(0xffffff, 0.08) : _rgba(0x000000, 0.12);
+        ctx.fillRect(0, wy, size, 3 + Math.floor(rnd() * 5));
+      }
+      for (i = 0; i < 30; i++) {
+        var wx = rnd() * size, wyy = rnd() * size, ww = 10 + rnd() * 22;
+        ctx.strokeStyle = _rgba(0xffffff, 0.16 + rnd() * 0.18);
+        ctx.lineWidth = 1 + (rnd() < 0.4 ? 1 : 0);
+        ctx.beginPath();
+        ctx.moveTo(wx - ww / 2, wyy);
+        ctx.quadraticCurveTo(wx, wyy - 4 - rnd() * 4, wx + ww / 2, wyy);
+        ctx.stroke();
+        ctx.strokeStyle = _rgba(0x000000, 0.18 + rnd() * 0.14);
+        ctx.beginPath();
+        ctx.moveTo(wx - ww / 2, wyy + 3);
+        ctx.quadraticCurveTo(wx, wyy + 7 + rnd() * 3, wx + ww / 2, wyy + 3);
+        ctx.stroke();
+      }
+      for (i = 0; i < 70; i++) {
+        ctx.fillStyle = _rgba(0xffffff, 0.20 + rnd() * 0.22);
+        ctx.fillRect(Math.floor(rnd() * size), Math.floor(rnd() * size), 2 + (rnd() < 0.3 ? 2 : 0), 1);
+      }
     }
     var tex = new THREE.CanvasTexture(cv);
     tex.wrapS = THREE.RepeatWrapping;
@@ -1489,16 +1517,48 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     }
     if (r.liquidY !== undefined && r.liquidY !== null) {
       var liquidSize = Math.max(320, def.half * 7);
-      var lMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(liquidSize, liquidSize),
-        new THREE.MeshBasicMaterial({ color: r.liquidColor != null ? r.liquidColor : 0x2f4a5c })
-      );
+      var liquidBase = r.liquidColor != null ? r.liquidColor : 0x3a6b88;
+      var liquidMat = null;
+      // Tiled procedural water texture so the island base plane reads as a
+      // real surface (wave crests / troughs / foam) instead of flat void.
+      if (r.liquidTexture !== 'none') {
+        var ltex = makeFloorTexture('water', liquidBase);
+        if (ltex) {
+          var lrep = Math.max(8, Math.round(liquidSize / 16));
+          ltex.repeat.set(lrep, lrep);
+          liquidMat = new THREE.MeshBasicMaterial({ color: 0xffffff, map: ltex });
+        }
+      }
+      if (!liquidMat) liquidMat = new THREE.MeshBasicMaterial({ color: liquidBase });
+      var lMesh = new THREE.Mesh(new THREE.PlaneGeometry(liquidSize, liquidSize), liquidMat);
       lMesh.rotation.x = -Math.PI / 2;
       lMesh.position.y = r.liquidY;
       lMesh.matrixAutoUpdate = false;
       lMesh.updateMatrix();
       lMesh.frustumCulled = false;
       group.add(lMesh);
+      // Surface markings (foam wakes / channels / shoals / current lines) merged
+      // per colour just above the liquid plane: 1 draw per colour, no collision.
+      var lmLines = r.liquidMarkings || [];
+      if (lmLines.length) {
+        var lmBuckets = {};
+        var lmOrder = [];
+        for (var lmi = 0; lmi < lmLines.length; lmi++) {
+          var lm = lmLines[lmi];
+          var lmKey = 'c' + lm[4];
+          if (!lmBuckets[lmKey]) { lmBuckets[lmKey] = { color: lm[4], entries: [] }; lmOrder.push(lmKey); }
+          lmBuckets[lmKey].entries.push({ geom: boxGeom(lm[2], 0.04, lm[3]), x: lm[0], y: 0, z: lm[1] });
+        }
+        for (var lmbi = 0; lmbi < lmOrder.length; lmbi++) {
+          var lmBucket = lmBuckets[lmOrder[lmbi]];
+          var lmMesh = new THREE.Mesh(mergePartGeoms(lmBucket.entries), new THREE.MeshBasicMaterial({ color: lmBucket.color }));
+          lmMesh.position.y = r.liquidY + 0.035 + lmbi * 0.004;
+          lmMesh.matrixAutoUpdate = false;
+          lmMesh.updateMatrix();
+          lmMesh.frustumCulled = false;
+          group.add(lmMesh);
+        }
+      }
     }
   }
 
@@ -1554,6 +1614,87 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         registerLambertMesh(backMesh, false);
         group.add(backMesh);
       }
+    }
+  }
+
+  // ---- Floor spike hazards (scattered across arena floors) ----
+  // Data-driven per variant: `spikes: [[x, y, z], ...]` where y is the supporting
+  // floor/deck top. Visual = merged steel base plate + cone clusters (1 mesh,
+  // low-tier Lambert swap aware) plus a merged translucent danger ring at the
+  // trigger radius (+1 draw). Standing inside the ring hurts the player on a
+  // short tick cooldown with knockback; bots ignore hazards. Not present in the
+  // run/pursuit base layout.
+  var ARENA_SPIKES = [];
+  var SPIKE_TRIGGER_RADIUS = 1.9;
+  var SPIKE_TICK_CD = 0.8;
+  var SPIKE_DAMAGE = 8;
+  var spikeTickCd = 0;
+
+  function buildArenaSpikes(group, spikes, spScale) {
+    if (!spikes || !spikes.length) return;
+    var sps = (typeof spScale === 'number' && spScale > 0) ? spScale : 1;
+    var steelEntries = [];
+    var ringEntries = [];
+    for (var si = 0; si < spikes.length; si++) {
+      var sp = spikes[si];
+      var sx = sp[0] * sps, sy = sp[1], sz = sp[2] * sps;
+      // dark steel base plate
+      steelEntries.push({ geom: cylGeom(1.42, 1.5, 0.09, 10), x: sx, y: sy + 0.045, z: sz });
+      // inner hub + tall centre spike
+      steelEntries.push({ geom: cylGeom(0.16, 0.22, 0.12, 8), x: sx, y: sy + 0.13, z: sz });
+      steelEntries.push({ geom: cylGeom(0.02, 0.17, 0.78, 4), x: sx, y: sy + 0.48, z: sz });
+      var k, ang, rad, hgt;
+      for (k = 0; k < 6; k++) {
+        ang = k * Math.PI / 3 + 0.26;
+        rad = 0.66;
+        hgt = 0.62;
+        steelEntries.push({ geom: cylGeom(0.02, 0.15, hgt, 4), x: sx + Math.cos(ang) * rad, y: sy + 0.09 + hgt * 0.5, z: sz + Math.sin(ang) * rad });
+      }
+      for (k = 0; k < 8; k++) {
+        ang = k * Math.PI / 4 + 0.1;
+        rad = 1.12;
+        hgt = 0.46;
+        steelEntries.push({ geom: cylGeom(0.02, 0.13, hgt, 4), x: sx + Math.cos(ang) * rad, y: sy + 0.09 + hgt * 0.5, z: sz + Math.sin(ang) * rad });
+      }
+      // danger ring drawn at the exact trigger radius
+      ringEntries.push({ geom: new THREE.TorusGeometry(SPIKE_TRIGGER_RADIUS - 0.06, 0.05, 5, 28), x: sx, y: sy + 0.06, z: sz, rx: Math.PI / 2 });
+    }
+    var steelMat = new THREE.MeshStandardMaterial({ color: 0x9aa5b0, roughness: 0.42, metalness: 0.62 });
+    var steelMesh = new THREE.Mesh(mergePartGeoms(steelEntries), steelMat);
+    steelMesh.matrixAutoUpdate = false;
+    steelMesh.updateMatrix();
+    registerLambertMesh(steelMesh, false);
+    group.add(steelMesh);
+    var ringMat = new THREE.MeshBasicMaterial({ color: 0xff7a2a, transparent: true, opacity: 0.55, depthWrite: false });
+    var ringMesh = new THREE.Mesh(mergePartGeoms(ringEntries), ringMat);
+    ringMesh.matrixAutoUpdate = false;
+    ringMesh.updateMatrix();
+    ringMesh.frustumCulled = false;
+    group.add(ringMesh);
+  }
+
+  function updateArenaSpikes(dt) {
+    if (spikeTickCd > 0) spikeTickCd = Math.max(0, spikeTickCd - dt);
+    if (gameMode !== 'arena' || tutorialActive || playerDead) return;
+    if (!ARENA_SPIKES.length || spikeTickCd > 0) return;
+    var feetY = playerPos.y - PLAYER_HALF_H;
+    for (var i = 0; i < ARENA_SPIKES.length; i++) {
+      var s = ARENA_SPIKES[i];
+      if (Math.abs(feetY - s[1]) > 1.25) continue;
+      var dx = playerPos.x - s[0];
+      var dz = playerPos.z - s[2];
+      if (dx * dx + dz * dz > SPIKE_TRIGGER_RADIUS * SPIKE_TRIGGER_RADIUS) continue;
+      spikeTickCd = SPIKE_TICK_CD;
+      damagePlayer(SPIKE_DAMAGE, 'SPIKES', { x: s[0], z: s[2] });
+      if (!playerDead) {
+        var d = Math.sqrt(dx * dx + dz * dz) || 0.001;
+        velocity.x += (dx / d) * 7.5;
+        velocity.z += (dz / d) * 7.5;
+        velocity.y = Math.max(velocity.y, 4.5);
+      }
+      spawnExplosion(new THREE.Vector3(s[0], s[1] + 0.35, s[2]), 0xff7a2a, 0.6);
+      addTrauma(0.3);
+      break;
     }
   }
 
@@ -1656,6 +1797,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     mergeStaticBoxes(group, collector);
     buildVariantTerrain(group, def);
     buildArenaRealism(group, def, scaledBlocks, collector);
+    buildArenaSpikes(group, def.spikes, scaleXZ);
 
     var rings = [];
     if (!(def.realism && def.realism.holoRings === false)) {
@@ -1680,7 +1822,8 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       boss: def.boss,
       pickupPositions: def.pickupPositions,
       padPositions: def.padPositions,
-      botSpawns: def.botSpawns
+      botSpawns: def.botSpawns,
+      spikes: def.spikes || []
     };
   }
 
@@ -1777,6 +1920,14 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     holoRings = variant.rings;
     applyArenaPalette();
     var vScale = variant.scaleXZ || 1;
+    ARENA_SPIKES = [];
+    if (variant.spikes) {
+      for (var spi = 0; spi < variant.spikes.length; spi++) {
+        var spk = variant.spikes[spi];
+        if (spk) ARENA_SPIKES.push([spk[0] * vScale, spk[1], spk[2] * vScale]);
+      }
+    }
+    spikeTickCd = 0;
     if (pickups && variant.pickupPositions) {
       for (var pui = 0; pui < variant.pickupPositions.length && pui < pickups.length; pui++) {
         var pp = variant.pickupPositions[pui];
@@ -3402,6 +3553,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     playerBattery = 100;
     vignetteAmt = 0;
     damageDirTimer = 0;
+    spikeTickCd = 0;
     if (damageDirectionEl) {
       damageDirectionEl.style.opacity = '0.00';
       lastDamageDirOpacity = '0.00';
@@ -4569,6 +4721,9 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       bossSlamCd: 0,
       bossSlamRadius: 0,
       bossAddsSpawned: 0,
+      bossGrowthStacks: 0,
+      bossGrowthTimer: 0,
+      bossDmgMul: 1,
       cls: cls,
       className: cls.name,
       classColor: cls.color,
@@ -4774,8 +4929,11 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     bossBot.bossSlamTimer = 0;
     var bossAtk = bossBot.bossProfile.attack || BOSS_DEFAULT_PROFILE.attack;
     bossBot.bossSlamCd = Math.max(2.2, (bossAtk.cooldown || 7) * 0.55);
-    bossBot.bossSlamRadius = bossAtk.radius || 8;
+    bossBot.bossSlamRadius = bossScaledRadius(bossBot, bossAtk);
     bossBot.bossAddsSpawned = 0;
+    bossBot.bossGrowthStacks = 0;
+    bossBot.bossGrowthTimer = 0;
+    bossBot.bossDmgMul = 1;
     bossSlamRing.visible = false;
     setBossHudVisible(false);
     bots.push(bossBot);
@@ -4818,7 +4976,8 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     thresholds: [0.5],
     attack: { type: 'slam', telegraph: 1.1, cooldown: 7, radius: 8, verticalReach: 5, damage: 15, knockback: 7, recover: 0.6 },
     adds: { count: 0, atPhase: 99, class: 'Assault' },
-    enrage: { onPhase: 99, speedMul: 1, burstCooldownMul: 1 }
+    enrage: { onPhase: 99, speedMul: 1, burstCooldownMul: 1 },
+    growth: { interval: 12, maxStacks: 5, hpMul: 0.15, dmgMul: 0.12, speedMul: 0.04, scaleMul: 0.06 }
   };
 
   // Telegraphed boss slam ring (drawn at the boss feet before the shockwave)
@@ -4832,6 +4991,71 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
 
   function bossProfileFor(bot) {
     return (bot && bot.bossProfile) ? bot.bossProfile : BOSS_DEFAULT_PROFILE;
+  }
+
+  // Boss escalation: the longer the boss stays alive after its entrance
+  // cutscene, the bigger / stronger / harder to kill it gets (soft-enrage timer
+  // on top of the HP-threshold phases). Per-variant `boss.growth` config:
+  //   interval  seconds between growth steps
+  //   maxStacks cap on steps
+  //   hpMul     max HP grows by this fraction per step, healing the added amount
+  //             (current HP% is preserved, so it is genuinely harder to kill)
+  //   dmgMul    slam + bolt damage multiplier per step (1 + n * dmgMul)
+  //   speedMul  move speed multiplied incrementally per step (composes with enrage)
+  //   scaleMul  model scale grows by this fraction per step (n * scaleMul)
+  function bossGrowthConfig(bot) {
+    var prof = bossProfileFor(bot);
+    return (prof && prof.growth) ? prof.growth : BOSS_DEFAULT_PROFILE.growth;
+  }
+  function bossScaledRadius(bot, atk) {
+    var base = (atk && atk.radius) ? atk.radius : 8;
+    var baseScale = (bot && bot.cls && bot.cls.scale) ? bot.cls.scale : 1;
+    var cur = (bot && bot.classScale) ? bot.classScale : baseScale;
+    return base * Math.max(1, cur / baseScale);
+  }
+  function updateBossGrowth(dt, bot) {
+    if (!bot || !bot.isBoss || !bot.alive) return;
+    var g = bossGrowthConfig(bot);
+    var maxStacks = Math.max(0, g.maxStacks || 0);
+    if (maxStacks <= 0 || (bot.bossGrowthStacks || 0) >= maxStacks) return;
+    if (bossCutsceneT > 0 || playerDead) return;
+    bot.bossGrowthTimer = (bot.bossGrowthTimer || 0) + dt;
+    if (bot.bossGrowthTimer >= (g.interval || 12)) {
+      bot.bossGrowthTimer = 0;
+      applyBossGrowthStep(bot);
+    }
+  }
+  function applyBossGrowthStep(bot) {
+    if (!bot || !bot.isBoss || !bot.alive) return false;
+    var g = bossGrowthConfig(bot);
+    var maxStacks = Math.max(0, g.maxStacks || 0);
+    if ((bot.bossGrowthStacks || 0) >= maxStacks) return false;
+    bot.bossGrowthStacks = (bot.bossGrowthStacks || 0) + 1;
+    var n = bot.bossGrowthStacks;
+    // Harder to kill: more max hitpoints, healing the added amount (HP% kept)
+    var newMax = Math.max(bot.maxHp + 1, Math.round(bot.maxHp * (1 + (g.hpMul || 0))));
+    var addHp = newMax - bot.maxHp;
+    bot.maxHp = newMax;
+    bot.hp = Math.min(newMax, bot.hp + addHp);
+    // Stronger: slam + bolt damage multiplier
+    bot.bossDmgMul = 1 + (g.dmgMul || 0) * n;
+    // Faster (incremental multiply composes with phase enrage)
+    if (bot.cls) bot.cls.speedMul *= (1 + (g.speedMul || 0));
+    // Bigger: model scale; ring / offsets / hit surfaces read classScale / group.scale
+    var baseScale = (bot.cls && bot.cls.scale) ? bot.cls.scale : 1;
+    bot.classScale = baseScale * (1 + (g.scaleMul || 0) * n);
+    if (bot.group) bot.group.scale.setScalar(bot.classScale);
+    var vis = (bot.cls && bot.cls.visual) ? bot.cls.visual : BOSS_DEFAULT_VISUAL;
+    spawnExplosion(bot.pos, vis.primaryHex, 1.4 + 0.25 * n);
+    bossShockT = 0.45;
+    bossShockMesh.position.set(bot.pos.x, Math.max(0.08, bot.pos.y - bot.classScale + 0.2), bot.pos.z);
+    bossShockMesh.material.opacity = 0.7;
+    bossShockMesh.visible = true;
+    addTrauma(0.25);
+    addKillfeed('BOSS ESCALATION ×' + n);
+    showToast('BOSS ESCALATING ×' + n + ' — IT IS GROWING');
+    updateBossHUD();
+    return true;
   }
 
   function setBossHudVisible(on) {
@@ -4848,11 +5072,12 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     var prof = bossProfileFor(bossBot);
     var phases = Math.max(1, prof.phases || 1);
     var phase = Math.max(1, Math.min(phases, bossBot.bossPhase || 1));
+    var growthStacks = bossBot.bossGrowthStacks || 0;
     var pct = Math.max(0, Math.min(1, bossBot.hp / bossBot.maxHp));
     setBossHudVisible(true);
     var bossVisNow = (bossBot.cls && bossBot.cls.visual) ? bossBot.cls.visual : BOSS_DEFAULT_VISUAL;
     setText(bossHudNameEl, bossVisNow.name);
-    setText(bossHudPhaseEl, 'PHASE ' + phase + '/' + phases);
+    setText(bossHudPhaseEl, 'PHASE ' + phase + '/' + phases + (growthStacks > 0 ? ' · ×' + growthStacks : ''));
     if (bossHudEl.style && bossHudEl.style.setProperty && bossHudEl._bossVisKey !== bossVisNow.key) {
       bossHudEl._bossVisKey = bossVisNow.key;
       bossHudEl.style.setProperty('--boss-primary', bossVisNow.primary);
@@ -4889,6 +5114,8 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       } else if (pct <= 0.15) {
         hint = 'CRITICAL — FINISH IT';
         danger = true;
+      } else if (growthStacks > 0) {
+        hint = 'ESCALATION ×' + growthStacks;
       }
       if (bossHudHintEl._lastHint !== hint) {
         bossHudHintEl._lastHint = hint;
@@ -4903,7 +5130,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     var atk = prof.attack || BOSS_DEFAULT_PROFILE.attack;
     bot.bossSlamState = 1;
     bot.bossSlamTimer = atk.telegraph || 1.1;
-    bot.bossSlamRadius = atk.radius || 8;
+    bot.bossSlamRadius = bossScaledRadius(bot, atk);
     bot.vel.x *= 0.25;
     bot.vel.z *= 0.25;
     bossSlamRing.position.set(bot.pos.x, Math.max(0.08, bot.pos.y - bot.classScale + 0.12), bot.pos.z);
@@ -4917,7 +5144,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
   function executeBossSlam(bot) {
     var prof = bossProfileFor(bot);
     var atk = prof.attack || BOSS_DEFAULT_PROFILE.attack;
-    var radius = atk.radius || 8;
+    var radius = bossScaledRadius(bot, atk);
     var reach = atk.verticalReach || 5;
     bossSlamRing.visible = false;
     bossShockMesh.position.set(bot.pos.x, bot.pos.y - bot.classScale + 0.2, bot.pos.z);
@@ -4931,7 +5158,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     var hd = Math.sqrt(dx * dx + dz * dz);
     var vy = Math.abs(playerPos.y - (bot.pos.y - bot.classScale * 0.4));
     if (!playerDead && hd <= radius && vy <= reach) {
-      damagePlayer(atk.damage || 15, 'BOSS', bot.pos);
+      damagePlayer(Math.round((atk.damage || 15) * (bot.bossDmgMul || 1)), 'BOSS', bot.pos);
       if (!playerDead) {
         var inv = hd > 0.05 ? 1 / hd : 0;
         velocity.x += dx * inv * (atk.knockback || 7);
@@ -5056,6 +5283,9 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     bot.bossSlamCd = 0;
     bot.bossSlamRadius = 0;
     bot.bossAddsSpawned = 0;
+    bot.bossGrowthStacks = 0;
+    bot.bossGrowthTimer = 0;
+    bot.bossDmgMul = 1;
     bot.hp = cls.hp;
     bot.maxHp = cls.hp;
     bot.alive = true;
@@ -6078,6 +6308,11 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     bot.pos.copy(sp);
     bot.vel.set(0, 0, 0);
     bot.cls = computeBotStats(bot.isBoss ? BOSS_CLASS : BOT_CLASSES[bot.id % BOT_CLASSES.length], difficultyPref);
+    bot.classScale = bot.cls.scale;
+    bot.bossGrowthStacks = 0;
+    bot.bossGrowthTimer = 0;
+    bot.bossDmgMul = 1;
+    if (bot.group) bot.group.scale.setScalar(bot.cls.scale);
     bot.maxHp = bot.cls.hp;
     bot.hp = bot.maxHp;
     bot.alive = true;
@@ -6470,6 +6705,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     pistolReloadLeft = 0;
     reloadTimer = 0;
     fireCooldown = 0;
+    spikeTickCd = 0;
     lastCentreHit = null;
     playerPos.set(0, PLAYER_HALF_H + 0.05, spawnZ);
     velocity.set(0, 0, 0);
@@ -8521,7 +8757,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       boltRec.prevPos.copy(muzzle);
       boltRec.vel.copy(dir).multiplyScalar(cls.boltSpeed);
       boltRec.life = 2.5;
-      boltRec.damage = cls.boltDamage;
+      boltRec.damage = Math.round(cls.boltDamage * (bot.isBoss ? (bot.bossDmgMul || 1) : 1));
       boltRec.sourceClass = cls.name.toUpperCase();
       boltRec.sourceBot = bot;
       boltRec.sentryRef = null;
@@ -11092,6 +11328,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     simNow += dt;
     expireSuperIfNeeded();
     updateBossDrop(dt);
+    updateArenaSpikes(dt);
     updateDeath(dt);
     if (gameMode === 'arena' && !bossBot && !tutorialActive && !playerDead && simNow >= bossNextAt) spawnBoss();
     updateBossCutscene(dt);
@@ -11666,7 +11903,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         var bAtk = bProf.attack || BOSS_DEFAULT_PROFILE.attack;
         if (bot.bossSlamState === 0) {
           bot.bossSlamCd -= dt;
-          if (bot.bossSlamCd <= 0 && attacksAllowed() && !playerDead && flatDist < (bAtk.radius || 8) * 0.95) {
+          if (bot.bossSlamCd <= 0 && attacksAllowed() && !playerDead && flatDist < bossScaledRadius(bot, bAtk) * 0.95) {
             startBossSlamTelegraph(bot);
           }
         } else if (bot.bossSlamState === 1) {
@@ -11688,6 +11925,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
             bot.bossSlamCd = bAtk.cooldown || 7;
           }
         }
+        updateBossGrowth(dt, bot);
         updateBossHUD();
       }
 
@@ -12174,6 +12412,8 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         riding: wallriding,
         normal: wallNormalV ? wallNormalV.toArray() : null,
         mode: gameMode,
+        hp: playerHealth,
+        dead: playerDead,
         scrap: playerScrap,
         unitsScrap: unitsScrap,
         multikill: multikillCount,
@@ -12306,6 +12546,17 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         phase: bossBot.bossPhase,
         slamState: bossBot.bossSlamState,
         slamCd: bossBot.bossSlamCd,
+        growthStacks: bossBot.bossGrowthStacks || 0,
+        growthIn: (function () {
+          var gg = bossGrowthConfig(bossBot);
+          if ((bossBot.bossGrowthStacks || 0) >= Math.max(0, gg.maxStacks || 0)) return 0;
+          return Math.max(0, (gg.interval || 12) - (bossBot.bossGrowthTimer || 0));
+        })(),
+        dmgMul: bossBot.bossDmgMul || 1,
+        scale: bossBot.classScale,
+        baseScale: (bossBot.cls && bossBot.cls.scale) ? bossBot.cls.scale : 1,
+        speedMul: (bossBot.cls && bossBot.cls.speedMul) ? bossBot.cls.speedMul : 1,
+        slamRadius: bossBot.bossSlamRadius || 0,
         adds: addCount,
         name: (bossBot.cls && bossBot.cls.visual) ? bossBot.cls.visual.name : '',
         visualKey: (bossBot.cls && bossBot.cls.visual) ? bossBot.cls.visual.key : '',
@@ -12354,7 +12605,17 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       return true;
     },
     collectDrop: function () { collectBossDrop(); return true; },
-    expireSuper: function () { if (superWeapon) superExpireAt = simNow - 0.001; return true; }
+    expireSuper: function () { if (superWeapon) superExpireAt = simNow - 0.001; return true; },
+    bossGrowNow: function () { return bossBot ? applyBossGrowthStep(bossBot) : false; },
+    bossSkipGrowth: function (sec) { if (!bossBot || !bossBot.alive) return false; bossBot.bossGrowthTimer += (typeof sec === 'number' ? sec : 60); return true; },
+    spikes: function () {
+      return {
+        radius: SPIKE_TRIGGER_RADIUS,
+        tickCd: spikeTickCd,
+        count: ARENA_SPIKES.length,
+        list: ARENA_SPIKES.map(function (s) { return [s[0], s[1], s[2]]; })
+      };
+    }
   };
 
   if (modeArenaBtnEl && modeArenaBtnEl.classList) modeArenaBtnEl.classList.add('active');

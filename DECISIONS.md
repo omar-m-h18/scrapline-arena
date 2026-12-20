@@ -542,3 +542,41 @@ end-of-match performance report).
 - Island boss spawn: spire RIG WARDEN at (−0.22, 2.65→ landing, 28.52) = approach deck; shatter VIADUCT MONARCH at (−0.14, 29.63) = plaza deck.
 - Perf (Low → adaptive, same harness): classic 55 draws / 5,430 tris; foundry 25 / 3,938; spire 33 / 6,178 (deck legs + extra decks added ~2k tris, same 3 merged colour meshes — draws unchanged at 33); crater 38 / 3,026; shatter 39 / 5,034 — all within ±2 draws of Module 17.
 - Screenshots reviewed: spire spawn (open view of the rig with step + approach deck, pulse pickup), high south view (connected decks on legs, stairs up to the helideck, boss bar RIG WARDEN 1/2), stairs view (pipe deck racks, drill floor with derrick, process deck, helideck with pad + pickup).
+
+---
+
+## Module 19 — Island base-plane readability, boss escalation, scattered floor spike hazards
+
+**Problems / requests**
+1. Arenas 3 (`spire`, Offshore Rig) and 5 (`shatter`, Viaduct Demolition) read as having an “invisible floor”: they skip the textured floor + markings used by arenas 1/2/4 (`floorStyle: none`, `floorTexture: none`) and only draw a flat single-colour `MeshBasicMaterial` liquid plane at y = −12 / −14. The dark uniform colour (0x2b4a5e / 0x34424d) blended into the sky and had no surface detail, so the space below the decks looked like empty void.
+2. Boss fights had no time pressure: the boss stayed the same size/HP/damage no matter how long the player stalled; escalation wanted — the longer alive, the bigger, stronger and harder to kill.
+3. Floor spikes — clarified by the user as **scattered floor spike hazards** across the arenas (not boss-attached), damaging the player when they get near them.
+
+**Decision**
+- **Island water surface** (`js/main.js`, `levels/arena-variants.json`):
+  - `makeFloorTexture()` gains a `'water'` kind (128×128 canvas: 12 tonal bands, 30 curved light crests with dark troughs, 70 foam specks) using the same repeat-wrapped CanvasTexture path as the other floor textures.
+  - `buildArenaRealism()` liquid block now builds a `MeshBasicMaterial({ color: 0xffffff, map: waterTex })` tiled at `liquidSize/16` when `realism.liquidTexture !== 'none'`, and merges optional `realism.liquidMarkings` (`[x, z, w, d, color]`) per colour into ≤ 3 flat meshes at `liquidY + 0.035 + i*0.004`.
+  - JSON: spire `liquidColor` → `0x3a6b88` + `liquidTexture: "water"` + 15 markings (foam wakes, deep channels, shoals); shatter → `0x4a6a7a` + `"water"` + 14 markings (river current streaks along Z, deep bands, bank silt shoals).
+- **Boss escalation** (`js/main.js`, `levels/arena-variants.json`):
+  - Each variant `boss.growth = { interval, maxStacks: 5, hpMul, dmgMul, speedMul, scaleMul }` (classic 11s/0.15/0.12/0.035/0.055 · foundry 12s/0.16/0.12/0.03/0.05 · spire 10s/0.14/0.14/0.04/0.06 · crater 11s/0.15/0.12/0.04/0.055 · shatter 10s/0.15/0.13/0.045/0.06); default in `BOSS_DEFAULT_PROFILE.growth`.
+  - `updateBossGrowth(dt, bot)` runs in the animate boss block after the slam state machine (only arena, alive, after entrance cutscene, not while player is dead). Every interval calls `applyBossGrowthStep(bot)` (cap `maxStacks`):
+    - HP: `maxHp = round(maxHp * (1 + hpMul))`, `hp = min(maxHp, hp + (newMax - oldMax))` (HP% preserved, genuinely more HP to burn).
+    - Damage: `bossDmgMul = 1 + n * dmgMul`, applied in `executeBossSlam` (`round(atk.damage * bossDmgMul)`) and `fireBotBolt` (`round(cls.boltDamage * bossDmgMul)` for the boss).
+    - Speed: `cls.speedMul *= (1 + speedMul)` per step (composes with phase enrage which also multiplies `cls.speedMul`; fresh cls on respawn).
+    - Size: `classScale = baseScale * (1 + n * scaleMul)` + `group.scale.setScalar(classScale)`; `bossScaledRadius(bot, atk)` scales the slam trigger and slam radius by the same ratio. All offsets (slam ring Y, shock mesh, hull bar) already read `classScale`.
+    - Feedback: primary-colour explosion, shock ring pulse (`bossShockT = 0.45`), killfeed `BOSS ESCALATION ×N`, toast `BOSS ESCALATING ×N — IT IS GROWING`, small trauma.
+  - HUD: boss bar phase label shows `PHASE p/m · ×N`; hint shows `ESCALATION ×N` when no higher-priority slam/recover/critical hint applies.
+  - State fields (`bossGrowthStacks`, `bossGrowthTimer`, `bossDmgMul`) initialised in `createBot`, reset in `reactivatePooledBot`, `resetBot` and `spawnBoss`; pooled reactivation also restores `classScale`/`group.scale` to the fresh class scale.
+- **Floor spike hazards** (`js/main.js`, `levels/arena-variants.json`):
+  - JSON `spikes: [[x, y, z], ...]` (y = supporting floor/deck top) per arena: classic 5 (incl. centre lane (0,8)), foundry 5, crater 5, spire 5 on its decks (spans 1.6/4.0/8.0 tops), shatter 4 (left/right highway decks + plaza). All verified clear of spawn/pads/pickups/botSpawns/blocks/props.
+  - `buildArenaSpikes(group, spikes, scale)` merges each patch's steel base plate + centre hub + 1 tall + 6 mid + 8 outer cone spikes into ONE steel Standard mesh (low-tier Lambert-swap registered) and merges the orange danger rings (TorusGeometry at the trigger radius) into ONE unlit transparent mesh → +2 draws per arena only (inactive variants are hidden).
+  - Runtime: `ARENA_SPIKES` filled in `applyArenaVariant` (scaled by `variant.scaleXZ`); `updateArenaSpikes(dt)` runs each frame in arena mode (skips cutscene-less states: not in run/pursuit/tutorial, not while dead): when the player's feet are within 1.25 m vertically of the spike's floor and horizontally inside `SPIKE_TRIGGER_RADIUS = 1.9`, `damagePlayer(8, 'SPIKES', {x,z})`, outward knockback 7.5 + upward 4.5, orange burst at the patch, trauma; `spikeTickCd = 0.8` between hits (reset in `resetGame`, `respawnPlayer`, `applyArenaVariant`). Bots ignore hazards.
+  - Debug: `ScraplineDebug.spikes()` → {radius, tickCd, count, list}; `state()` now includes `hp` and `dead`; `bossState()` exposes growth fields; `bossGrowNow()` / `bossSkipGrowth(sec)` hooks for tests.
+- Changelog **v0.21**.
+
+**Verification (headless Chromium, 1366×625, Low tier, window.onerror + CDP)**
+- `node --check js/main.js`, JSON parse — pass; zero page exceptions (only pre-existing favicon 404).
+- Draw/tri per arena: classic 57 / 8,390 · foundry 27 / 6,898 · spire 38 / 9,306 · crater 40 / 5,986 · shatter 45 / 7,570 (+2 draws and ~0.7k–2.4k tris vs Module 18 from the spike meshes). Spikes count: 5/5/5/5/4 with expected coordinates.
+- Screenshots reviewed: spire high view (bright waving water surface with foam/channels under the decks), shatter high view (river surface with current streaks + silt shoals under the viaduct), classic spike patch (grey cone cluster on dark base inside an orange danger ring).
+- Spike damage: hp 100 → 92 after teleporting onto classic spike (0, 0, 8), `tickCd 0.8`, upward knockback applied; stepping away → hp stays 92; standing 2.3 m away (outside 1.9 m trigger) → hp stays 92.
+- Boss escalation (classic): base maxHp 420, hp 420, scale 1.85, speedMul 0.58, dmgMul 1, `PHASE 1/3`, growthIn 10.8 s. After 1 forced step: maxHp 483 (+15%), hp 483, scale 1.952 (+5.5%), speedMul 0.6003 (×1.035), dmgMul 1.12, HUD `PHASE 1/3 · ×1` + hint `ESCALATION ×1`, toast `BOSS ESCALATING ×1 — IT IS GROWING`; slam radius 8.5 → 8.97 (scaled with size). Natural timer via `bossSkipGrowth(60)` → stacks 2, maxHp 555, hp 555. Cap: forced steps returned [true,true,true,false,false,false] at 5 stacks; final maxHp 844, scale 2.359, dmgMul 1.6, HUD `PHASE 1/3 · ×5`.
