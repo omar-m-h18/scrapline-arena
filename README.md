@@ -78,7 +78,7 @@ real colliders. Gauntlet Run and Pursuit Escape always use a separate frozen bas
 | --- | --- | --- |
 | Salvage Yard | 60×60 | Bespoke auto-salvage layout — entry container gates, crusher shed (roof pickup), car-cube piles, scrap-bale stack, gantry crane spanning the north yard, compactor hall, yard office (55m hook range). |
 | Steel Mill | 80×80 | Bespoke furnace hall — 13×18×13 blast furnace with a y=6 charging catwalk ring, twin brick chimneys, ladle bay (roof pickup), ingot stacks, rolling mill line, control pulpit (62m hook range). |
-| Offshore Rig | 88×88 | Bespoke island cluster over the sea — walkable approach → supply → pipe deck → drill floor (derrick + rig housing) → process deck, helideck on jacket legs, accommodation block, flare tower, pedestal crane. No floor; falling downs you (66m hook range). |
+| Offshore Rig | 88×88 | Bespoke island cluster over the sea — spawn step → approach deck → west spur → supply deck → pipe bridge → pipe deck (racks) → flush bridge → drill floor (derrick + rig housing) → flush bridge → process deck; stair route (gangway + 2 landings) up to the helideck; accommodation deck + bridge; all decks on legs reaching the sea, flare tower + pedestal crane standing in the water. No floor; falling downs you (66m hook range). |
 | Quarry Pit | 76×76 | Bespoke terraced quarry — crusher house + hopper (roof pickup), conveyor gantry, rock bench tiers (1.5 m / 3.0 m), three 12 m rock pillars, loading ramp, site magazine (58m hook range). |
 | Viaduct Demolition | 96×96 | Bespoke twin-viaduct layout over ravine water — plaza + rubble climb, west and east highway decks on concrete piers, two girder bridges, dropped broken span, jersey barriers, wrecking crane (70m hook range). |
 

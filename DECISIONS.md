@@ -508,3 +508,37 @@ end-of-match performance report).
 - Toast rects: with match strip only anchored at stack bottom (no overlap); in Run mode `compass 190–230`, `toast 238–282` (no overlap); with boss bar visible after settle `stack bottom 189`, `toast top 197` (no overlap).
 - Overlay secondary row renders as a horizontal flex row (3 buttons same top ~675–680 px).
 - CSS braces balanced (628/628); no duplicate DOM ids found.
+
+---
+
+## Module 18 — Fix: boss drop pickup (missing z), floor/visual z-fighting, Offshore Rig layout rebuild (+ Viaduct sea supports)
+
+**Problems (reported; confirmed by headless reproduction + code review)**
+1. **Boss drop not collectable.** `spawnBossDrop()` (`js/main.js:5247`) built `bossDrop = { kind, type, mesh, x, y, baseY, ttl }` — no `z` property. `updateBossDrop()` computed `dz = playerPos.z - bossDrop.z` → `NaN`, so `dx*dx + dz*dz < 4.84` was always false: the mesh rendered (it was positioned with the `z` argument) and blinked for 25 s, but walking onto it never picked it up. Headless: `state().bossDrop` showed no `z` key; teleporting to the exact drop x/z left `weapon: "pistol"` and TTL ticking.
+2. **Coplanar z-fighting on block skin bands/flanges.** In `collectBlockSkins()` the crate branch's top band (`top - 0.08`, h 0.16) and the beam branch's top flange (`top - 0.07`, h 0.14) landed their top face exactly on the block top; bottom bands/flanges exactly on the block bottom. Different-colour coplanar faces → shimmer on every crate/beam top while moving.
+3. **Misclassification: wide decks as beams.** `isBeam = h <= 1.6 && (w >= 20 || d >= 20)` ran before `isDeck`, so spire drill floor (20 wide), foundry catwalks (34), etc. never got the deck edge treatment.
+4. **Painted markings z-fighting.** `buildVariantTerrain()` pushed every mark box at `y: 0.02` (height 0.03) regardless of colour bucket → the joint grid added in Module 17 crossed yellow pad frames/lane lines/white lines at the same top plane (y 0.035).
+5. **Floating island structures / wall gaps.** Sea planes: spire `realism.liquidY = -12`, shatter `-14`. Blocks with bottom `y = 0` hover 12–14 m over the water (spire helideck legs, pedestal crane, flare tower, all decks unsupported; shatter piers, crane base, rubble climb blocks, plaza; island perimeter walls started at y = 0 leaving a gap beneath them).
+6. **Offshore Rig layout flaws:** spawn faced a 1.6 m sheer deck wall 0.5 m ahead; approach deck and west spur overlapped with the same top; bridges at top 3.9 vs decks 4.0 (0.1 m lips to jump); helideck reachable only by hook; nothing supported; pad 2 slab corner collided with a helideck leg.
+7. **Island boss spawn on a tiny auto slab.** `spawnBoss()`'s island slab search accepted the 5×5 automatic bot-spawn slabs (top 0.5 ≥ 0.5 threshold), so on spire the farthest "slab" from the player was the auto slab at (4, −28) — RIG WARDEN spawned in open sea, 60 m away.
+8. **Viaduct Demolition sea structures** (piers 0..5, wrecking crane base 0..8, rubble steps, plaza) hovered 14 m above the ravine plane.
+
+**Decision**
+- `js/main.js`
+  - `spawnBossDrop()` adds `z: z` to `bossDrop`.
+  - `collectBlockSkins()`: check `isDeck` before `isBeam` (`isBeam` now requires non-deck thin cross-section); crate bands `top - 0.115` / `bot + 0.115` and beam flanges `top - 0.095` / `bot + 0.095` (0.025–0.035 m block-colour lip: no shared plane).
+  - `buildVariantTerrain()` markings: bucket order recorded; each colour bucket mesh gets `position.y = bucketIndex * 0.0025`.
+  - `buildArenaVariant()`: for `def.islands`, perimeter walls extend from `WALL_HEIGHT` down to `realism.liquidY - 2` (bottom −14 spire / −16 shatter) so they meet the sea.
+  - `spawnBoss()` island slab filter raised to `bw < 7 || bd < 7` → ignores the 5×5 auto slabs and narrow landings; boss now lands on approach deck (spire) / plaza (shatter).
+- `levels/arena-variants.json`
+  - **spire (Offshore Rig) rebuilt:** 56 blocks — spawn step (top 0.8) → approach deck (1.6) → west spur (1.6, abuts) → supply deck (1.6) → pipe bridge → pipe deck (3.0 + orange/steel racks 3.8) → flush bridge (top 4.0) → drill floor (4.0, derrick tower + crown + orange rig housing) → flush bridge → process deck (4.0, two housings) → stair route: gangway A (4.0) → landing B (5.4, 8×4) → landing C (6.8, 6×4) → helideck (8.0, 12×12) with H pad; accommodation bridge → accommodation deck (2.0) + 10×10×10 block; flare tower + boom and pedestal crane + jib now span −13 → 6/16; 26 support legs (1.2–1.6 m) carry every deck from its underside to −13; pickups moved (pulse 0,2.9,29 · shotgun −26.8,4.3,−2.5 · railgun −1.5,5.3,−2 · rpg 12,9.3,16 · arc 24,5.3,−17.5); pad 2 moved to (24,16) (clear of helideck legs, launches toward helideck).
+  - **shatter:** piers, wrecking crane base, rubble climb blocks and plaza legs extended to −16 (below the −14 ravine plane); 2 new buttress piers under the dropped span.
+- Changelog **v0.20**, README Offshore Rig row updated.
+
+**Verification (headless Chromium, 1366×625)**
+- `node --check js/main.js`, JSON parse — pass; zero page errors (`window.onerror` + CDP).
+- **Boss drop:** `dropNow('weapon','shotgun',4,22)` → state now includes `z: 22`; teleport onto it → `drop: null, weapon: "shotgun", ammo: 8`. Super drop → `weapon/super: "super_minigun"`, `remain: 12`. Full kill flow: spawned SCRAP TYRANT → `damageBoss(99999)` → ragdoll → drop at boss pos with z (−16.6) → teleport → `weapon: "super_minigun", ammo: 240`, drop cleared.
+- `collisionAudit()`: **0 issues** in all 5 arenas; colliders classic 44, foundry 41, spire 72 (56 blocks + auto slabs), crater 30, shatter 43. Spire pickups/pads/bots/spawn all clear.
+- Island boss spawn: spire RIG WARDEN at (−0.22, 2.65→ landing, 28.52) = approach deck; shatter VIADUCT MONARCH at (−0.14, 29.63) = plaza deck.
+- Perf (Low → adaptive, same harness): classic 55 draws / 5,430 tris; foundry 25 / 3,938; spire 33 / 6,178 (deck legs + extra decks added ~2k tris, same 3 merged colour meshes — draws unchanged at 33); crater 38 / 3,026; shatter 39 / 5,034 — all within ±2 draws of Module 17.
+- Screenshots reviewed: spire spawn (open view of the rig with step + approach deck, pulse pickup), high south view (connected decks on legs, stairs up to the helideck, boss bar RIG WARDEN 1/2), stairs view (pipe deck racks, drill floor with derrick, process deck, helideck with pad + pickup).

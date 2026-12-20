@@ -1328,8 +1328,10 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       var w = b.w, h = b.h, d = b.d, x = b.x, y = b.y, z = b.z;
       var top = y + h * 0.5, bot = y - h * 0.5;
       var isPillar = (h >= 10 && w <= 4.6 && d <= 4.6);
-      var isBeam = !isPillar && h <= 1.6 && (w >= 20 || d >= 20);
-      var isDeck = !isPillar && !isBeam && h <= 1.4 && w >= 3 && d >= 3;
+      // Decks first: a 20–34 m wide platform is a deck, not a "beam" (it needs
+      // deck edge treatment, not flanges). Beams are long but thin cross-section.
+      var isDeck = !isPillar && h <= 1.4 && w >= 3 && d >= 3;
+      var isBeam = !isPillar && !isDeck && h <= 1.6 && (w >= 20 || d >= 20);
       var isBuilding = !isPillar && !isBeam && !isDeck && h >= 2.4 && (w > 4.6 || d > 4.6);
       if (isBuilding) {
         if (skin.cap) {
@@ -1345,8 +1347,10 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         }
       } else if (isBeam) {
         if (skin.band) {
-          _pBox(entries, w + 0.1, 0.14, d + 0.22, x, top - 0.07, z, skin.band);
-          _pBox(entries, w + 0.1, 0.14, d + 0.22, x, bot + 0.07, z, skin.band);
+          // Flanges end 0.025 m short of the block's top/bottom faces so the
+          // band colour never shares a plane with the block face (z-fighting).
+          _pBox(entries, w + 0.1, 0.14, d + 0.22, x, top - 0.095, z, skin.band);
+          _pBox(entries, w + 0.1, 0.14, d + 0.22, x, bot + 0.095, z, skin.band);
         }
       } else if (isDeck) {
         if (skin.band) {
@@ -1372,8 +1376,10 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         }
       } else {
         if (skin.band) {
-          _pBox(entries, w + 0.08, 0.16, d + 0.08, x, top - 0.08, z, skin.band);
-          _pBox(entries, w + 0.08, 0.16, d + 0.08, x, bot + 0.08, z, skin.band);
+          // Keep a 0.035 m lip of block colour: a band flush with the top face
+          // covered the whole top in a second colour and z-fought with it.
+          _pBox(entries, w + 0.08, 0.16, d + 0.08, x, top - 0.115, z, skin.band);
+          _pBox(entries, w + 0.08, 0.16, d + 0.08, x, bot + 0.115, z, skin.band);
         }
         if (skin.crateStrap) {
           if (w >= 1.8) {
@@ -1505,16 +1511,21 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     var marks = terrain.markings || [];
     if (marks.length) {
       var markBuckets = {};
+      var markBucketOrder = [];
       for (var mi = 0; mi < marks.length; mi++) {
         var m = marks[mi];
         var mKey = 'c' + m[4];
-        if (!markBuckets[mKey]) markBuckets[mKey] = { color: m[4], entries: [] };
+        if (!markBuckets[mKey]) { markBuckets[mKey] = { color: m[4], entries: [] }; markBucketOrder.push(mKey); }
         markBuckets[mKey].entries.push({ geom: boxGeom(m[2], 0.03, m[3]), x: m[0], y: 0.02, z: m[1] });
       }
-      for (var mk in markBuckets) {
-        if (!Object.prototype.hasOwnProperty.call(markBuckets, mk)) continue;
+      // Each colour bucket gets its own tiny Y step: overlapping markings of
+      // different colours (grid lines crossing lanes/pad frames) no longer
+      // share a coplanar top face, which caused z-fighting shimmer on the floor.
+      for (var mkbi = 0; mkbi < markBucketOrder.length; mkbi++) {
+        var mk = markBucketOrder[mkbi];
         var mBucket = markBuckets[mk];
         var markMesh = new THREE.Mesh(mergePartGeoms(mBucket.entries), new THREE.MeshBasicMaterial({ color: mBucket.color }));
+        markMesh.position.y = mkbi * 0.0025;
         markMesh.matrixAutoUpdate = false;
         markMesh.updateMatrix();
         markMesh.frustumCulled = false;
@@ -1595,11 +1606,20 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
 
     // Perimeter walls with trim along the top edge (realism themes drop the
     // sci-fi neon trim: blocks/walls/props carry realistic detail instead).
+    // Island maps have a sea plane far below y=0, so the walls extend down
+    // past the water instead of hovering with a gap underneath.
     var wallTrim = themed ? null : pal.trim;
-    addBoxBlock(0, WALL_HEIGHT * 0.5, -half - 1, half * 2 + 4, WALL_HEIGHT, 2, pal.wall, true, wallTrim, group, collector);
-    addBoxBlock(0, WALL_HEIGHT * 0.5, half + 1, half * 2 + 4, WALL_HEIGHT, 2, pal.wall, true, wallTrim, group, collector);
-    addBoxBlock(-half - 1, WALL_HEIGHT * 0.5, 0, 2, WALL_HEIGHT, half * 2, pal.wall, true, wallTrim, group, collector);
-    addBoxBlock(half + 1, WALL_HEIGHT * 0.5, 0, 2, WALL_HEIGHT, half * 2, pal.wall, true, wallTrim, group, collector);
+    var wallBottom = 0;
+    if (def.islands) {
+      var wallLiquidY = (def.realism && typeof def.realism.liquidY === 'number') ? def.realism.liquidY : null;
+      wallBottom = (wallLiquidY !== null) ? Math.min(-2, wallLiquidY - 2) : -16;
+    }
+    var wallH = WALL_HEIGHT - wallBottom;
+    var wallY = (WALL_HEIGHT + wallBottom) * 0.5;
+    addBoxBlock(0, wallY, -half - 1, half * 2 + 4, wallH, 2, pal.wall, true, wallTrim, group, collector);
+    addBoxBlock(0, wallY, half + 1, half * 2 + 4, wallH, 2, pal.wall, true, wallTrim, group, collector);
+    addBoxBlock(-half - 1, wallY, 0, 2, wallH, half * 2, pal.wall, true, wallTrim, group, collector);
+    addBoxBlock(half + 1, wallY, 0, 2, wallH, half * 2, pal.wall, true, wallTrim, group, collector);
 
     // Invisible tall perimeter extensions: collision only up to y=34 (same XZ footprints,
     // mesh:null so LOS skips them and grapple raycast never targets them)
@@ -4717,7 +4737,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         var bcol = colliders[bci];
         var bw = bcol.maxX - bcol.minX;
         var bd = bcol.maxZ - bcol.minZ;
-        if (bw < 4.4 || bd < 4.4) continue;
+        if (bw < 7 || bd < 7) continue;
         if (bcol.maxY - bcol.minY > 3.5) continue;
         if (bcol.maxY < 0.5 || bcol.maxY > 18) continue;
         var bmx = (bcol.minX + bcol.maxX) * 0.5;
@@ -5244,7 +5264,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     var baseY = y + 1.05;
     grp.position.set(x, baseY, z);
     scene.add(grp);
-    bossDrop = { kind: isSuper ? 'super' : 'weapon', type: type, mesh: grp, x: x, y: y, baseY: baseY, ttl: BOSS_DROP_TTL };
+    bossDrop = { kind: isSuper ? 'super' : 'weapon', type: type, mesh: grp, x: x, y: y, z: z, baseY: baseY, ttl: BOSS_DROP_TTL };
     addKillfeed('BOSS DROP — ' + w.name.toUpperCase());
     setStatus((isSuper ? 'BOSS SUPERWEAPON: ' : 'BOSS DROP: ') + w.name + ' — grab it!');
     return bossDrop;
