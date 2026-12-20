@@ -693,6 +693,401 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     collector.trimMeshes = [];
   }
 
+  // ---- Realistic arena dressing (art-pass layer; never touches colliders) ----
+  // Data lives in levels/arena-variants.json under `realism`: theme name,
+  // procedural floor texture kind, prop recipes and (island maps) a visual
+  // liquid plane. Everything here is decorative: no colliders, no LOS meshes,
+  // no grapple targets, and every prop/skin batch merges per colour so the
+  // draw-call budget stays roughly unchanged.
+  var REAL_COLORS = {
+    steel: 0x565b61, steelDark: 0x3c4045, steelLight: 0x7f858b,
+    concrete: 0x8a8b86, concreteDark: 0x63666a,
+    rust: 0x7c3a2e, rustDark: 0x633023,
+    hazard: 0xc8a52e, orange: 0xc96a20,
+    black: 0x222426, white: 0xb9b6a9,
+    blue: 0x3e5c6e, olive: 0x596b4a, wood: 0x7a6448
+  };
+  var floorTexCache = {};
+  function _rgba(hex, a) {
+    return 'rgba(' + ((hex >> 16) & 255) + ',' + ((hex >> 8) & 255) + ',' + (hex & 255) + ',' + a + ')';
+  }
+  // 128x128 procedural surface texture generated once per kind+base colour.
+  // Base colour is baked into the canvas; the floor material runs white so the
+  // texture carries the tint. Tiles via RepeatWrapping (repeat set per arena).
+  function makeFloorTexture(kind, baseHex) {
+    var key = kind + ':' + baseHex;
+    if (floorTexCache[key]) return floorTexCache[key];
+    if (typeof document === 'undefined') return null;
+    var size = 128;
+    var cv = document.createElement('canvas');
+    cv.width = size; cv.height = size;
+    var ctx = cv.getContext && cv.getContext('2d');
+    if (!ctx) return null;
+    var seed = (baseHex % 2147483) + 1337;
+    function rnd() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
+    ctx.fillStyle = _rgba(baseHex, 1);
+    ctx.fillRect(0, 0, size, size);
+    var i, x, y, x2, y2;
+    if (kind === 'asphalt') {
+      for (i = 0; i < 900; i++) {
+        x = Math.floor(rnd() * size); y = Math.floor(rnd() * size);
+        ctx.fillStyle = rnd() < 0.5 ? _rgba(0x000000, 0.05 + rnd() * 0.12) : _rgba(0xffffff, 0.03 + rnd() * 0.08);
+        ctx.fillRect(x, y, 1 + (rnd() < 0.2 ? 1 : 0), 1);
+      }
+      for (i = 0; i < 5; i++) {
+        ctx.fillStyle = _rgba(0x000000, 0.10 + rnd() * 0.10);
+        ctx.beginPath();
+        ctx.ellipse(rnd() * size, rnd() * size, 6 + rnd() * 14, 4 + rnd() * 9, rnd() * 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = _rgba(0x000000, 0.22);
+      ctx.lineWidth = 1;
+      for (i = 0; i < 3; i++) {
+        ctx.beginPath();
+        x = rnd() * size; y = rnd() * size;
+        ctx.moveTo(x, y);
+        for (var sg = 0; sg < 6; sg++) { x += (rnd() - 0.5) * 18; y += rnd() * 10; ctx.lineTo(x, y); }
+        ctx.stroke();
+      }
+    } else if (kind === 'concrete') {
+      for (i = 0; i < 700; i++) {
+        x = Math.floor(rnd() * size); y = Math.floor(rnd() * size);
+        ctx.fillStyle = rnd() < 0.5 ? _rgba(0x000000, 0.04 + rnd() * 0.09) : _rgba(0xffffff, 0.03 + rnd() * 0.07);
+        ctx.fillRect(x, y, 1 + (rnd() < 0.25 ? 1 : 0), 1);
+      }
+      for (i = 0; i < 4; i++) {
+        ctx.fillStyle = _rgba(0x000000, 0.07 + rnd() * 0.08);
+        ctx.beginPath();
+        ctx.ellipse(rnd() * size, rnd() * size, 8 + rnd() * 16, 5 + rnd() * 10, rnd() * 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // expansion joints (tile seams)
+      ctx.strokeStyle = _rgba(0x000000, 0.30);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0); ctx.lineTo(size, 0);
+      ctx.moveTo(0, size * 0.5); ctx.lineTo(size, size * 0.5);
+      ctx.moveTo(0, 0); ctx.lineTo(0, size);
+      ctx.moveTo(size * 0.5, 0); ctx.lineTo(size * 0.5, size);
+      ctx.stroke();
+    } else if (kind === 'dirt') {
+      for (i = 0; i < 800; i++) {
+        x = Math.floor(rnd() * size); y = Math.floor(rnd() * size);
+        ctx.fillStyle = rnd() < 0.55 ? _rgba(0x000000, 0.05 + rnd() * 0.10) : _rgba(0xffffff, 0.03 + rnd() * 0.09);
+        ctx.fillRect(x, y, 1 + (rnd() < 0.35 ? 1 : 0), 1);
+      }
+      // pebbles
+      for (i = 0; i < 34; i++) {
+        ctx.fillStyle = rnd() < 0.5 ? _rgba(0x000000, 0.14) : _rgba(0xffffff, 0.12);
+        ctx.beginPath();
+        ctx.arc(rnd() * size, rnd() * size, 1 + rnd() * 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // haul-road ruts
+      ctx.strokeStyle = _rgba(0x000000, 0.18);
+      ctx.lineWidth = 3;
+      for (i = 0; i < 2; i++) {
+        ctx.beginPath();
+        x = rnd() * size; y = 0;
+        ctx.moveTo(x, y);
+        for (var rg = 0; rg < 8; rg++) { x += (rnd() - 0.5) * 10; y += size / 8; ctx.lineTo(x, y); }
+        ctx.stroke();
+      }
+      // faint lighter strata bands
+      for (i = 0; i < 3; i++) {
+        ctx.fillStyle = _rgba(0xffffff, 0.06);
+        y = rnd() * size;
+        ctx.fillRect(0, y, size, 2 + Math.floor(rnd() * 3));
+      }
+    } else if (kind === 'grate') {
+      // steel decking / grating
+      ctx.strokeStyle = _rgba(0x000000, 0.34);
+      ctx.lineWidth = 2;
+      for (i = 0; i < size; i += 16) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, size); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(size, i); ctx.stroke();
+      }
+      ctx.strokeStyle = _rgba(0xffffff, 0.10);
+      ctx.lineWidth = 1;
+      for (i = 4; i < size; i += 16) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, size); ctx.stroke();
+      }
+    }
+    var tex = new THREE.CanvasTexture(cv);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    if (THREE.SRGBColorSpace !== undefined) tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 1;
+    floorTexCache[key] = tex;
+    return tex;
+  }
+
+  function _pBox(arr, w, h, d, x, y, z, color, rx, ry, rz) {
+    arr.push({ geom: boxGeom(w, h, d), x: x, y: y, z: z, rx: rx || 0, ry: ry || 0, rz: rz || 0, color: color });
+  }
+  function _pCyl(arr, rt, rb, h, seg, x, y, z, color, rx, ry, rz) {
+    arr.push({ geom: cylGeom(rt, rb, h, seg), x: x, y: y, z: z, rx: rx || 0, ry: ry || 0, rz: rz || 0, color: color });
+  }
+
+  // Prop builders: (a, b, color) -> local entries around origin (y=0). Positioned via
+  // `props` entries [name, x, y, z, rotY, a, b, color] in arena-variants.json.
+  var ARENA_PROP_BUILDERS = {
+    // gantryCrane: a = half-span (m), b = height (m), color = frame colour.
+    gantryCrane: function (a, b, color) {
+      var span = (typeof a === 'number' && a > 0) ? a : 12;
+      var H = (typeof b === 'number' && b > 0) ? b : 24;
+      var frame = (color != null) ? color : REAL_COLORS.hazard;
+      var dark = REAL_COLORS.steelDark;
+      var out = [];
+      for (var side = -1; side <= 1; side += 2) {
+        var lx = side * span;
+        _pBox(out, 1.5, 1.1, 1.5, lx, 0.55, 0, dark);
+        _pBox(out, 0.85, H, 0.85, lx, H * 0.5, 0, frame);
+        _pBox(out, 0.95, 0.5, 0.95, lx, 2.2, 0, dark);
+        // angled A-frame braces
+        _pBox(out, 0.22, H * 0.55, 0.22, lx, H * 0.42, 1.9, frame, 0.32, 0, 0);
+        _pBox(out, 0.22, H * 0.55, 0.22, lx, H * 0.42, -1.9, frame, -0.32, 0, 0);
+        // hazard stripe at base
+        _pBox(out, 0.9, 0.4, 0.9, lx, 1.1, 0, REAL_COLORS.hazard);
+      }
+      // top girder + trolley + cable + magnet/claw
+      _pBox(out, span * 2 + 2.6, 1.15, 1.15, 0, H + 0.55, 0, frame);
+      _pBox(out, span * 2 + 2.6, 0.2, 1.25, 0, H + 1.2, 0, dark);
+      _pBox(out, 2.2, 1.0, 1.5, span * 0.02, H - 0.55, 0, dark);
+      _pCyl(out, 0.07, 0.07, 4.6, 6, span * 0.02 - 0.5, H - 3.2, 0, dark);
+      _pCyl(out, 0.07, 0.07, 4.6, 6, span * 0.02 + 0.5, H - 3.2, 0, dark);
+      _pBox(out, 1.15, 0.62, 1.15, span * 0.02, H - 5.65, 0, dark);
+      _pBox(out, 0.35, 0.7, 0.35, span * 0.02, H - 6.2, 0, REAL_COLORS.steel);
+      return out;
+    },
+    // containerStack: a = levels (1-3), b = colour selector (0-2), color override.
+    containerStack: function (a, b, color) {
+      var levels = (typeof a === 'number' && a >= 1) ? Math.min(6, Math.floor(a)) : 2;
+      var pick = (b != null) ? b : 0;
+      var cols = [REAL_COLORS.rust, REAL_COLORS.blue, REAL_COLORS.olive];
+      var baseColor = (color != null) ? color : cols[pick % 3];
+      var W = 6.06, Hc = 2.59, D = 2.44;
+      var out = [];
+      for (var lv = 0; lv < levels; lv++) {
+        var cy = 1.3 + lv * 2.62;
+        var c = (lv === 0) ? baseColor : cols[(pick + lv) % 3];
+        _pBox(out, W, Hc, D, 0, cy, 0, c);
+        // corrugation ribs on both long sides
+        for (var rb = 0; rb < 7; rb++) {
+          var rx = -W * 0.42 + rb * (W * 0.84 / 6);
+          _pBox(out, 0.12, Hc * 0.86, 0.06, rx, cy, D * 0.5 + 0.03, c);
+          _pBox(out, 0.12, Hc * 0.86, 0.06, rx, cy, -D * 0.5 - 0.03, c);
+        }
+        // corner posts + door lock bars on +X end
+        _pBox(out, W + 0.08, 0.12, D + 0.08, 0, cy + Hc * 0.5 - 0.06, 0, REAL_COLORS.steelDark);
+        _pBox(out, W + 0.08, 0.12, D + 0.08, 0, cy - Hc * 0.5 + 0.06, 0, REAL_COLORS.steelDark);
+        _pBox(out, 0.1, Hc, 0.1, W * 0.5 + 0.02, cy, D * 0.44, REAL_COLORS.steelDark);
+        _pBox(out, 0.1, Hc, 0.1, W * 0.5 + 0.02, cy, -D * 0.44, REAL_COLORS.steelDark);
+        _pBox(out, 0.06, Hc * 0.8, 0.07, W * 0.5 + 0.07, cy, 0.24, REAL_COLORS.steelDark);
+        _pBox(out, 0.06, Hc * 0.8, 0.07, W * 0.5 + 0.07, cy, -0.24, REAL_COLORS.steelDark);
+      }
+      return out;
+    },
+    // drumCluster: a = count (1-4), color override (oil drums).
+    drumCluster: function (a, b, color) {
+      var count = (typeof a === 'number' && a >= 1) ? Math.min(4, Math.floor(a)) : 2;
+      var c = (color != null) ? color : REAL_COLORS.rust;
+      var offs = [[0, 0], [0.72, 0.14], [0.3, 0.72], [-0.42, 0.55]];
+      var out = [];
+      for (var i = 0; i < count; i++) {
+        _pCyl(out, 0.3, 0.3, 0.92, 10, offs[i][0], 0.46, offs[i][1], c);
+        _pCyl(out, 0.32, 0.32, 0.07, 10, offs[i][0], 0.9, offs[i][1], REAL_COLORS.steelDark);
+      }
+      return out;
+    },
+    // tireStack: a = layers (2-6), color override.
+    tireStack: function (a, b, color) {
+      var count = (typeof a === 'number' && a >= 1) ? Math.min(6, Math.floor(a)) : 4;
+      var c = (color != null) ? color : REAL_COLORS.black;
+      var out = [];
+      for (var i = 0; i < count; i++) {
+        _pCyl(out, 0.56, 0.56, 0.22, 12, (i % 2 ? 0.05 : -0.04), 0.11 + i * 0.23, (i % 3 === 0 ? 0.04 : -0.03), c);
+      }
+      return out;
+    },
+    // officeCabin: a = width, b = depth, color = wall colour.
+    officeCabin: function (a, b, color) {
+      var W = (typeof a === 'number' && a > 0) ? a : 6;
+      var D = (typeof b === 'number' && b > 0) ? b : 3;
+      var c = (color != null) ? color : REAL_COLORS.steel;
+      var out = [];
+      _pBox(out, W, 2.6, D, 0, 1.3, 0, c);
+      _pBox(out, W + 0.3, 0.16, D + 0.3, 0, 2.68, 0, REAL_COLORS.steelDark);
+      _pBox(out, W * 0.5, 0.75, 0.08, -W * 0.16, 1.55, D * 0.5 + 0.03, REAL_COLORS.steelDark);
+      _pBox(out, 0.9, 2.0, 0.08, W * 0.3, 1.0, D * 0.5 + 0.03, REAL_COLORS.steelDark);
+      _pBox(out, W * 0.9, 0.22, D * 0.9, 0, 0.11, 0, REAL_COLORS.concreteDark);
+      return out;
+    },
+    // pole: a = height (m), color override (utility pole with crossarm + transformer).
+    pole: function (a, b, color) {
+      var H = (typeof a === 'number' && a > 0) ? a : 9;
+      var c = (color != null) ? color : REAL_COLORS.steelDark;
+      var out = [];
+      _pCyl(out, 0.1, 0.15, H, 6, 0, H * 0.5, 0, c);
+      _pBox(out, 2.2, 0.11, 0.11, 0, H - 0.55, 0, c);
+      _pBox(out, 1.6, 0.11, 0.11, 0, H - 1.25, 0, c);
+      _pCyl(out, 0.28, 0.28, 0.7, 8, 0.34, H - 1.9, 0, REAL_COLORS.steel);
+      return out;
+    },
+    // railCar: a = length (m), color = body colour.
+    railCar: function (a, b, color) {
+      var L = (typeof a === 'number' && a > 0) ? a : 10;
+      var c = (color != null) ? color : REAL_COLORS.rust;
+      var out = [];
+      _pBox(out, L, 2.5, 2.8, 0, 2.35, 0, c);
+      _pBox(out, L + 0.3, 0.18, 3.0, 0, 3.68, 0, REAL_COLORS.steelDark);
+      _pBox(out, L, 0.32, 2.3, 0, 1.0, 0, REAL_COLORS.steelDark);
+      for (var wx = -1; wx <= 1; wx += 2) {
+        for (var wz = -1; wz <= 1; wz += 2) {
+          _pCyl(out, 0.44, 0.44, 0.24, 10, wx * L * 0.3, 0.5, wz * 1.0, REAL_COLORS.black, 0, 0, Math.PI / 2);
+        }
+      }
+      return out;
+    }
+  };
+
+  // Block skinning: add real-world detail to the gameplay blocks (still exact
+  // same colliders; detail boxes sit just outside the AABB and merge per colour).
+  var ARENA_SKIN_THEMES = {
+    salvage: {
+      band: REAL_COLORS.steelDark, cap: REAL_COLORS.steelDark, hazard: REAL_COLORS.hazard,
+      pillarCap: true, pillarBand: true, deckEdge: true, deckHazard: true, crateStrap: true, beamFlange: true
+    }
+  };
+
+  function collectBlockSkins(entries, blocks, skin) {
+    for (var i = 0; i < blocks.length; i++) {
+      var b = blocks[i];
+      var w = b.w, h = b.h, d = b.d, x = b.x, y = b.y, z = b.z;
+      var top = y + h * 0.5, bot = y - h * 0.5;
+      var isPillar = (h >= 10 && w <= 4.6 && d <= 4.6);
+      var isBeam = !isPillar && h <= 1.6 && (w >= 20 || d >= 20);
+      var isDeck = !isPillar && !isBeam && h <= 1.4 && w >= 3 && d >= 3;
+      if (isPillar) {
+        if (skin.cap) _pBox(entries, w + 0.3, 0.3, d + 0.3, x, top + 0.15, z, skin.cap);
+        if (skin.band) {
+          _pBox(entries, w + 0.4, 0.5, d + 0.4, x, bot + 0.25, z, skin.band);
+          _pBox(entries, w + 0.12, 0.22, d + 0.12, x, y + h * 0.28, z, skin.band);
+          _pBox(entries, w + 0.12, 0.22, d + 0.12, x, y - h * 0.28, z, skin.band);
+        }
+      } else if (isBeam) {
+        if (skin.band) {
+          _pBox(entries, w + 0.1, 0.14, d + 0.22, x, top - 0.07, z, skin.band);
+          _pBox(entries, w + 0.1, 0.14, d + 0.22, x, bot + 0.07, z, skin.band);
+        }
+      } else if (isDeck) {
+        if (skin.band) {
+          _pBox(entries, w * 0.94, 0.16, d * 0.94, x, bot - 0.08, z, skin.band);
+          _pBox(entries, w + 0.14, 0.3, 0.12, x, top - 0.16, z - d * 0.5, skin.band);
+          _pBox(entries, w + 0.14, 0.3, 0.12, x, top - 0.16, z + d * 0.5, skin.band);
+          _pBox(entries, 0.12, 0.3, d + 0.14, x - w * 0.5, top - 0.16, z, skin.band);
+          _pBox(entries, 0.12, 0.3, d + 0.14, x + w * 0.5, top - 0.16, z, skin.band);
+        }
+        if (skin.deckHazard) {
+          var hz = skin.hazard || REAL_COLORS.hazard;
+          if (w >= d) {
+            for (var hs = -1; hs <= 1; hs++) {
+              _pBox(entries, w * 0.2, 0.2, 0.16, x + hs * w * 0.32, top - 0.16, z + d * 0.5, hz);
+              _pBox(entries, w * 0.2, 0.2, 0.16, x + hs * w * 0.32, top - 0.16, z - d * 0.5, hz);
+            }
+          } else {
+            for (var hsd = -1; hsd <= 1; hsd++) {
+              _pBox(entries, 0.16, 0.2, d * 0.2, x + w * 0.5, top - 0.16, z + hsd * d * 0.32, hz);
+              _pBox(entries, 0.16, 0.2, d * 0.2, x - w * 0.5, top - 0.16, z + hsd * d * 0.32, hz);
+            }
+          }
+        }
+      } else {
+        if (skin.band) {
+          _pBox(entries, w + 0.08, 0.16, d + 0.08, x, top - 0.08, z, skin.band);
+          _pBox(entries, w + 0.08, 0.16, d + 0.08, x, bot + 0.08, z, skin.band);
+        }
+        if (skin.crateStrap) {
+          if (w >= 1.8) {
+            _pBox(entries, 0.12, h + 0.06, d + 0.1, x - w * 0.28, y, z, skin.band);
+            _pBox(entries, 0.12, h + 0.06, d + 0.1, x + w * 0.28, y, z, skin.band);
+          } else if (d >= 1.8) {
+            _pBox(entries, w + 0.1, h + 0.06, 0.12, x, y, z - d * 0.28, skin.band);
+            _pBox(entries, w + 0.1, h + 0.06, 0.12, x, y, z + d * 0.28, skin.band);
+          }
+        }
+      }
+    }
+  }
+
+  function buildArenaRealism(group, def, scaledBlocks) {
+    var r = def.realism;
+    if (!r) return;
+    var entries = [];
+    var skin = ARENA_SKIN_THEMES[r.theme || ''];
+    if (skin && scaledBlocks) collectBlockSkins(entries, scaledBlocks, skin);
+    var props = r.props || [];
+    for (var pi = 0; pi < props.length; pi++) {
+      var p = props[pi];
+      if (!p || !p.length) continue;
+      var builder = ARENA_PROP_BUILDERS[p[0]];
+      if (!builder) continue;
+      var local = builder(p[5], p[6], p[7]);
+      if (!local || !local.length) continue;
+      var px = p[1] || 0, py = p[2] || 0, pz = p[3] || 0;
+      var rot = p[4] || 0;
+      if (rot) {
+        var cs = Math.cos(rot), sn = Math.sin(rot);
+        for (var li = 0; li < local.length; li++) {
+          var e = local[li];
+          var ex = e.x * cs + e.z * sn;
+          var ez = -e.x * sn + e.z * cs;
+          entries.push({ geom: e.geom, x: px + ex, y: py + e.y, z: pz + ez, rx: e.rx, ry: e.ry + rot, rz: e.rz, color: e.color });
+        }
+      } else {
+        for (var lj = 0; lj < local.length; lj++) {
+          var e2 = local[lj];
+          entries.push({ geom: e2.geom, x: px + e2.x, y: py + e2.y, z: pz + e2.z, rx: e2.rx, ry: e2.ry, rz: e2.rz, color: e2.color });
+        }
+      }
+    }
+    if (entries.length) {
+      var buckets = {};
+      var order = [];
+      for (var ei = 0; ei < entries.length; ei++) {
+        var en = entries[ei];
+        var key = 'c' + en.color;
+        if (!buckets[key]) { buckets[key] = { color: en.color, entries: [] }; order.push(key); }
+        buckets[key].entries.push({ geom: en.geom, x: en.x, y: en.y, z: en.z, rx: en.rx, ry: en.ry, rz: en.rz });
+      }
+      for (var oi = 0; oi < order.length; oi++) {
+        var bkt = buckets[order[oi]];
+        var bMat = new THREE.MeshStandardMaterial({ color: bkt.color, roughness: 0.85, metalness: 0.1 });
+        var bMesh = new THREE.Mesh(mergePartGeoms(bkt.entries), bMat);
+        bMesh.castShadow = false;
+        bMesh.receiveShadow = false;
+        bMesh.frustumCulled = false;
+        bMesh.matrixAutoUpdate = false;
+        bMesh.updateMatrix();
+        registerLambertMesh(bMesh, false);
+        group.add(bMesh);
+      }
+    }
+    if (r.liquidY !== undefined && r.liquidY !== null) {
+      var liquidSize = Math.max(320, def.half * 7);
+      var lMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(liquidSize, liquidSize),
+        new THREE.MeshBasicMaterial({ color: r.liquidColor != null ? r.liquidColor : 0x2f4a5c })
+      );
+      lMesh.rotation.x = -Math.PI / 2;
+      lMesh.position.y = r.liquidY;
+      lMesh.matrixAutoUpdate = false;
+      lMesh.updateMatrix();
+      lMesh.frustumCulled = false;
+      group.add(lMesh);
+    }
+  }
+
   // Terrain identity per arena variant (data-driven): non-colliding floor markings
   // (unlit, merged per colour = 1-2 draws) + distant backdrop silhouettes outside
   // the walls (Lambert-merged per colour, never in colliders/LOS/grapple lists).
@@ -746,6 +1141,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
   function buildArenaVariant(def) {
     var half = def.half;
     var pal = def.palette;
+    var themed = !!(def.realism && def.realism.theme);
     var group = new THREE.Group();
     group.visible = false;
     scene.add(group);
@@ -754,14 +1150,23 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     // Floor & grid (island maps skip both: platforms float over the void).
     // terrain.floorStyle controls the floor treatment: 'grid' = GridHelper,
     // 'plates' / 'concentric' / 'fracture' = no grid (markings define the surface),
-    // 'none' = islands / bare floor.
+    // 'none' = islands / bare floor. Realism themes can add a procedural surface
+    // texture (baked base colour, tiled by floor size) instead of the flat colour.
     var terrainDef = def.terrain || {};
     var floorStyle = terrainDef.floorStyle || (def.islands ? 'none' : 'grid');
     if (!def.islands) {
-      var floorMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(half * 2, half * 2),
-        new THREE.MeshStandardMaterial({ color: def.floorColor, roughness: 0.8, metalness: 0.08 })
-      );
+      var floorMat = new THREE.MeshStandardMaterial({ color: def.floorColor, roughness: 0.84, metalness: 0.06 });
+      var texKind = def.realism && def.realism.floorTexture;
+      if (texKind && texKind !== 'none') {
+        var ftex = makeFloorTexture(texKind, def.floorColor);
+        if (ftex) {
+          var frep = Math.max(4, Math.round(half / 5));
+          ftex.repeat.set(frep, frep);
+          floorMat.map = ftex;
+          floorMat.color.setHex(0xffffff);
+        }
+      }
+      var floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(half * 2, half * 2), floorMat);
       floorMesh.rotation.x = -Math.PI / 2;
       floorMesh.receiveShadow = true;
       floorMesh.matrixAutoUpdate = false;
@@ -771,7 +1176,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       collector.grappleMeshes.push(floorMesh);
       collector.losMeshes.push(floorMesh);
 
-      if (floorStyle === 'grid') {
+      if (floorStyle === 'grid' && !themed) {
         var grid = new THREE.GridHelper(half * 2, half, pal.gridCenter, pal.gridLine);
         grid.position.y = 0.02;
         grid.matrixAutoUpdate = false;
@@ -780,11 +1185,13 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       }
     }
 
-    // Perimeter walls with trim along the top edge
-    addBoxBlock(0, WALL_HEIGHT * 0.5, -half - 1, half * 2 + 4, WALL_HEIGHT, 2, pal.wall, true, pal.trim, group, collector);
-    addBoxBlock(0, WALL_HEIGHT * 0.5, half + 1, half * 2 + 4, WALL_HEIGHT, 2, pal.wall, true, pal.trim, group, collector);
-    addBoxBlock(-half - 1, WALL_HEIGHT * 0.5, 0, 2, WALL_HEIGHT, half * 2, pal.wall, true, pal.trim, group, collector);
-    addBoxBlock(half + 1, WALL_HEIGHT * 0.5, 0, 2, WALL_HEIGHT, half * 2, pal.wall, true, pal.trim, group, collector);
+    // Perimeter walls with trim along the top edge (realism themes drop the
+    // sci-fi neon trim: blocks/walls/props carry realistic detail instead).
+    var wallTrim = themed ? null : pal.trim;
+    addBoxBlock(0, WALL_HEIGHT * 0.5, -half - 1, half * 2 + 4, WALL_HEIGHT, 2, pal.wall, true, wallTrim, group, collector);
+    addBoxBlock(0, WALL_HEIGHT * 0.5, half + 1, half * 2 + 4, WALL_HEIGHT, 2, pal.wall, true, wallTrim, group, collector);
+    addBoxBlock(-half - 1, WALL_HEIGHT * 0.5, 0, 2, WALL_HEIGHT, half * 2, pal.wall, true, wallTrim, group, collector);
+    addBoxBlock(half + 1, WALL_HEIGHT * 0.5, 0, 2, WALL_HEIGHT, half * 2, pal.wall, true, wallTrim, group, collector);
 
     // Invisible tall perimeter extensions: collision only up to y=34 (same XZ footprints,
     // mesh:null so LOS skips them and grapple raycast never targets them)
@@ -797,32 +1204,37 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     // scale footprints + positions by half/baseHalf. Distances grow with the
     // map while heights stay authored, so routes between decks need grapples.
     var scaleXZ = def.baseHalf ? (half / def.baseHalf) : 1;
+    var scaledBlocks = [];
     for (var bbi = 0; bbi < def.blocks.length; bbi++) {
       var bb = def.blocks[bbi];
       var bw = bb[3] > 20 ? bb[3] * scaleXZ : bb[3];
       var bd = bb[5] > 20 ? bb[5] * scaleXZ : bb[5];
-      addBoxBlock(bb[0] * scaleXZ, bb[1], bb[2] * scaleXZ, bw, bb[4], bd, bb[6], true, bb[7], group, collector);
+      addBoxBlock(bb[0] * scaleXZ, bb[1], bb[2] * scaleXZ, bw, bb[4], bd, bb[6], true, themed ? null : bb[7], group, collector);
+      scaledBlocks.push({ x: bb[0] * scaleXZ, y: bb[1], z: bb[2] * scaleXZ, w: bw, h: bb[4], d: bd });
     }
 
     // Island maps: the authored blocks float as islands over the void; add
     // landable slabs under the player spawn, jump pads and bot spawns.
     if (def.islands) {
-      addBoxBlock(0, -0.5, half - 8, 7, 1, 7, pal.wall, true, pal.trim, group, collector);
+      addBoxBlock(0, -0.5, half - 8, 7, 1, 7, pal.wall, true, themed ? null : pal.trim, group, collector);
       for (var isi = 0; isi < def.padPositions.length; isi++) {
-        addBoxBlock(def.padPositions[isi][0] * scaleXZ, -0.5, def.padPositions[isi][1] * scaleXZ, 5, 1, 5, pal.wall, true, pal.trim, group, collector);
+        addBoxBlock(def.padPositions[isi][0] * scaleXZ, -0.5, def.padPositions[isi][1] * scaleXZ, 5, 1, 5, pal.wall, true, themed ? null : pal.trim, group, collector);
       }
       for (var isj = 0; isj < def.botSpawns.length; isj++) {
-        addBoxBlock(def.botSpawns[isj][0] * scaleXZ, 0, def.botSpawns[isj][2] * scaleXZ, 5, 1, 5, pal.wall, true, pal.trim, group, collector);
+        addBoxBlock(def.botSpawns[isj][0] * scaleXZ, 0, def.botSpawns[isj][2] * scaleXZ, 5, 1, 5, pal.wall, true, themed ? null : pal.trim, group, collector);
       }
     }
 
     mergeStaticBoxes(group, collector);
     buildVariantTerrain(group, def);
+    buildArenaRealism(group, def, scaledBlocks);
 
     var rings = [];
-    for (var rgi = 0; rgi < def.rings.length; rgi++) {
-      var rg = def.rings[rgi];
-      createVariantHoloRing(group, rings, rg[0] * scaleXZ, rg[1], rg[2] * scaleXZ, rg[3], rg[4]);
+    if (!(def.realism && def.realism.holoRings === false)) {
+      for (var rgi = 0; rgi < def.rings.length; rgi++) {
+        var rg = def.rings[rgi];
+        createVariantHoloRing(group, rings, rg[0] * scaleXZ, rg[1], rg[2] * scaleXZ, rg[3], rg[4]);
+      }
     }
 
     ARENA_VARIANTS[def.id] = {
@@ -7527,9 +7939,14 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       var emScaled = stdMat.emissive.clone().multiplyScalar(0.6);
       emHex = emScaled.getHex();
     }
-    var key = cHex + '|' + emHex;
+    // Procedural floor textures must survive the low-tier swap: include the
+    // map identity in the cache key and copy it onto the Lambert material.
+    var mapUuid = stdMat.map ? stdMat.map.uuid : '';
+    var key = cHex + '|' + emHex + '|' + mapUuid;
     if (!lambertCache[key]) {
-      lambertCache[key] = new THREE.MeshLambertMaterial({ color: cHex, emissive: emHex });
+      var lmMat = new THREE.MeshLambertMaterial({ color: cHex, emissive: emHex });
+      if (stdMat.map) lmMat.map = stdMat.map;
+      lambertCache[key] = lmMat;
     }
     return lambertCache[key];
   }

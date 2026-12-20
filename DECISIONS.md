@@ -210,3 +210,34 @@ end-of-match performance report).
   help/settings panels, arena click switches to Crater, DEPLOY hides overlay, boss =
   CRATER COLOSSUS (HUD name/phase/target `/200`, Lambert low-tier material), damage to
   phase 2 spawns 1 escort, run/pursuit/arena mode switches work — zero errors.
+
+---
+
+## Module 5 — Realistic arena overhaul I: framework + Salvage Yard (`classic`)
+
+**Research**
+- The Level Design Book — Research (`book.leveldesignbook.com/process/preproduction/research`): gather real-world reference before blockout/art pass (photos, plans, flow).
+- The Level Design Book — Environment Art (`book.leveldesignbook.com/process/env-art`): theme/time-of-day/palette first; art pass iteratively, "start big"; **readability** (busy art hurts legibility; reserve colour coding for gameplay); clustering; materiality; one hero prop/landmark per map.
+- World of Level Design — "Seeing the World as a Level Designer": landmarks orient the player; set-dressing tells the story of a place; photo reference makes places feel real.
+
+**Decision**
+- Keep every gameplay collider, block AABB, spawn, pickup and jump-pad position unchanged — this is an art pass over the locked blockout (layout is the game).
+- Add a `realism` block per arena in `levels/arena-variants.json`: `{ theme, floorTexture, holoRings, props[] }` plus existing `palette` / `blocks` / `terrain` colours retuned to natural, lower-saturation real-world materials.
+- New JS framework in `js/main.js` (inserted before `buildVariantTerrain`):
+  - `makeFloorTexture(kind, baseHex)` — 128×128 procedural `CanvasTexture` once per kind+colour (`asphalt|concrete|dirt|grate`), baked base tint, `RepeatWrapping`, tiled `repeat = max(4, round(half/5))`, applied to the floor material as `map` with material colour white. `lambertForMat` extended so low-tier Lambert swaps include the texture map in the cache key and copy `map` (textured floor survives Low / Performance tiers).
+  - `ARENA_PROP_BUILDERS` — primitive builders `(a,b,color) -> entries[]`: `gantryCrane`, `containerStack`, `drumCluster`, `tireStack`, `officeCabin`, `pole`, `railCar`. Placed by `props` entries `[name, x, y, z, rotY, a, b, color]`, merged per colour into one mesh per colour bucket via `mergePartGeoms` (cached `boxGeom`/`cylGeom`, Standard material registered for Lambert swap, `frustumCulled=false`, `matrixAutoUpdate=false`, no shadows, never added to colliders/LOS/grapple targets).
+  - `ARENA_SKIN_THEMES` + `collectBlockSkins` — block detail (pillar caps/base/bands, deck fascia/underside/hazard stripes, crate straps/lids, beam flanges) placed just outside each block AABB and merged into the same colour buckets.
+  - `buildArenaRealism(group, def, scaledBlocks)` — runs after `buildVariantTerrain`, buckets skin+prop entries per colour, adds optional non-colliding visual liquid plane (`liquidY`/`liquidColor`, for island maps later).
+- `buildArenaVariant` changes: themed arenas pass `trimColor = null` (no sci-fi neon trim boxes), skip the floor `GridHelper`, skip `createVariantHoloRing` when `realism.holoRings === false`, collect scaled blocks for skinning, call `buildArenaRealism`.
+- `classic` → **SALVAGE YARD** (Auto salvage / scrap metal yard, overcast late afternoon): asphalt textured floor (`floorStyle: "plain"`); blocks re-coloured to architecture (concrete pillars, rust/blue/olive container roofs, steel gantry decks/rails, crushed-car cubes, scrap bales, pipe bundles); markings = faded yellow perimeter lanes, white dashed centre lanes, yellow pad outlines, oil/tire stains; backdrop = warehouse sheds, stacked containers, scrap heaps; props = gantry crane behind north wall (hero landmark), containers along inside walls, office cabin on east wall, corner utility poles, drum clusters, tire stacks, tall container stacks above the wall. Remove the 3 holo rings. Menu row `index.html` updated to SALVAGE YARD + new idea copy.
+
+**Why**
+- Real-world reference & art-pass principles (above) make the arena read as a scrapyard while keeping layouts/routes identical.
+- Hero landmark (gantry crane) + clustered props + muted palette keep gameplay colours (enemy class colours, pickups, telegraphs) loud.
+- Merging by colour and reusing cached geometry keeps draw calls near baseline.
+
+**Verification (headless Chromium + SwiftShader, 1366×625, Performance tier)**
+- `node --check js/main.js` passed; JSON parse passed.
+- Zero runtime exceptions (only pre-existing favicon 404); menu row reads `SALVAGE YARD`.
+- `ScraplineDebug.perf()` classic: **50 draws / 10,550 tris** (baseline before module: 46 draws / 3,450 tris) → +4 draws (+8.7%, within the +10% budget); tris from added prop/skin detail.
+- Screenshots reviewed: asphalt texture + painted dashed lanes + oil stains, concrete yard walls, container stacks (rust/blue/olive), office cabin, poles, drums, tires, gantry crane above north wall — reads as a salvage yard.
