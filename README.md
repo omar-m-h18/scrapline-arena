@@ -69,16 +69,18 @@ when the timer runs out or the last round is fired.
 
 Pick an arena on the overlay before Play (Arena Combat only; Gauntlet Run always uses
 the Salvage Yard layout its courses are built on). Your pick persists across visits.
-Every arena keeps the same collider layout and routes — the overhaul is an art pass with
-real-world themes, procedural floor textures, props and a hero landmark.
+Each arena has its own authored blockout (colliders, spawn points, pads, pickups, bot spawns)
+and realistic theme. Solid props (containers, cabins, tanks, silos, boulders, machinery) are
+real colliders. Gauntlet Run and Pursuit Escape always use a separate frozen base layout
+(`levels/run-base-variant.json`), so arena layouts are independent of the courses.
 
 | Arena | Size | Notes |
 | --- | --- | --- |
-| Salvage Yard | 60×60 | Auto salvage yard, overcast afternoon — asphalt yard with painted lanes, container stacks, a gantry crane, office cabin and tyre/drum corners (55m hook range). |
-| Steel Mill | 80×80 | Night-shift steel mill — concrete floor, glowing molten channels, brick furnace columns, catwalks and a blast-furnace/chimney skyline (62m hook range). |
-| Offshore Rig | 88×88 | Steel decks and a helipad over open sea — no floor, falling downs you. Derrick, flare boom and distant platforms; long swings (66m hook range). |
-| Quarry Pit | 76×76 | Open-pit quarry at golden hour — dirt floor, stepped rock benches, conveyor, haul truck and excavator on the rim (58m hook range). |
-| Viaduct Demolition | 96×96 | Severed highway deck segments over ravine water — concrete piers, steel girders, rebar and a wrecking crane; the longest swings (70m hook range). |
+| Salvage Yard | 60×60 | Bespoke auto-salvage layout — entry container gates, crusher shed (roof pickup), car-cube piles, scrap-bale stack, gantry crane spanning the north yard, compactor hall, yard office (55m hook range). |
+| Steel Mill | 80×80 | Bespoke furnace hall — 13×18×13 blast furnace with a y=6 charging catwalk ring, twin brick chimneys, ladle bay (roof pickup), ingot stacks, rolling mill line, control pulpit (62m hook range). |
+| Offshore Rig | 88×88 | Bespoke island cluster over the sea — walkable approach → supply → pipe deck → drill floor (derrick + rig housing) → process deck, helideck on jacket legs, accommodation block, flare tower, pedestal crane. No floor; falling downs you (66m hook range). |
+| Quarry Pit | 76×76 | Bespoke terraced quarry — crusher house + hopper (roof pickup), conveyor gantry, rock bench tiers (1.5 m / 3.0 m), three 12 m rock pillars, loading ramp, site magazine (58m hook range). |
+| Viaduct Demolition | 96×96 | Bespoke twin-viaduct layout over ravine water — plaza + rubble climb, west and east highway decks on concrete piers, two girder bridges, dropped broken span, jersey barriers, wrecking crane (70m hook range). |
 
 Movement is deliberately a touch slower than a pure speedrun feel: gravity is gentler
 in Arena Combat, jumps arc slower, and grapple pull/reel are toned down so swings stay
