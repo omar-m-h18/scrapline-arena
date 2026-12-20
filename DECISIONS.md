@@ -435,3 +435,21 @@ end-of-match performance report).
 - `bossCandidateCounts().crater`: **8 clear / 8 blocked**.
 - Perf: **41 draws / 3,170 tris** (pre-overhaul baseline 51 / 3,614; realistic shared blockout 55 / 4,810 — net reduction).
 - Screenshot reviewed: crusher house + conveyor at centre, terrace benches and rock pillars, dirt floor and lane markings.
+
+---
+
+## Module 15 — Bespoke arena blockout IV: Offshore Rig (`spire`)
+
+**Decision (new island-cluster blockout, half 44)**
+- Replaced the shared pillar/deck scatter with a real offshore platform cluster over the sea plane (y −12):
+  - **spawn apron → approach deck (top 1.6) → west spur → supply deck (top 2.0)** walkable run west, then a running jump up to the **pipe deck** (8×18, top 3.5) with two pipe-rack blocks;
+  - **main drill floor** (20×16, top 4.0) with a 12 m **derrick tower** (crown block at 16.5) and an orange drill-rig housing; pipe-deck bridge; **process deck** (16×14, top 4.0) with orange/steel equipment housings and a steel bridge from the drill floor;
+  - **helideck** (12×12, top 8.0) on four 7 m jacket legs + yellow H marking prop; **accommodation block** (10×10×10) on a 16×12 deck (north-east); **flare tower** (16 m mast + 9 m boom arm) east; **pedestal crane** with 10 m jib north-west.
+  - new spawn/pickup/pad/bot positions: Pulse on the approach deck, Shotgun on the pipe deck west lane, Railgun on the drill floor, RPG on the helideck, Arc on the process deck; pads unchanged on (-20,-20)/(20,20) auto slabs; bot auto-slabs moved into open sea positions around the rig; 3-colour palette (steel, deck, safety orange).
+- Menu copy updated.
+
+**Verification (headless Chromium, Performance tier, 1366×625)**
+- `node --check js/main.js`, JSON parse pass; `collisionAudit().spire`: 42 colliders (2 prop), **0 issues**.
+- `bossCandidateCounts().spire`: **10 clear / 6 blocked**.
+- Perf: **35 draws / 4,222 tris** (pre-overhaul baseline 36 / 3,184; realistic shared blockout 39 / 4,754 — at/below baseline).
+- Screenshot reviewed from spawn: approach deck, pipe racks, drill floor with derrick + housing, process deck, flare tower boom and crane over the sea plane.
