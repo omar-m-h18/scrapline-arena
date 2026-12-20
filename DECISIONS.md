@@ -625,3 +625,33 @@ end-of-match performance report).
 - Secret pickups: classic `eggPickups()` lists both crates; teleporting onto gold crate → `weapon: "golden_pistol", ammo: 12`, crate marked collected; party crate → `party_popper`, ammo 10.
 - Cheat codes: real key events `g o l d` → `weapon: "golden_pistol"`, `cheated: true`, toast `GOLD — GOLDEN SCRAPPER UNLOCKED`; debug `cheat('party')` equips Party Popper; `cheat('idkfa')` unlocks all 8 slots (pistol..party all not locked); `cheat('iddqd')` → `invulnRemain: 20`, standing on a spike while invulnerable leaves hp 100.
 - Killstreak: `killBot(0)` → streak 1, HUD `1` / `NEXT: DRONE 2 TO GO`; `killBot(1)` → streak 2; 3rd kill → `droneActive: true`, `droneRemain: 17.9`, HUD `DRONE 18s`; drone damaged Assault (120→113); 5th kill → `mortarShells: 3`, `MORTAR INBOUND`; mortar impact dealt 55 (Assault 113→44 after combined hits), shells decrement; 7th kill → `aegisRemain: 11.95`, `overshield: 60`, HUD `AEGIS 12s`; standing on a spike with the shield up absorbed the hit (`overshield 60→52`, hp unchanged 100).
+
+---
+
+## Module 21 — Dash ability, synthesized event SFX (no music), killstreak reset on death
+
+**Requests**
+1. Add a dash ability.
+2. Add more sound effects — strictly not music or music-based.
+3. Killstreak (COD-style scorestreak) rewards must only work if earned without dying and the counter must reset when the player dies.
+
+**Decision — dash ability**
+- New bind action `dash` in `DEFAULT_BINDS` defaulting to `ShiftLeft`; added a Keyboard settings bind row (`Dash` → SHIFT) and removed `ShiftLeft` from the hard-coded fire fallback in `actionForCode` (KeyE / ShiftRight still alt-fire). `tryStartDash()` runs from the keydown action branch on non-repeat press.
+- Constants: `DASH_SPEED = 24`, `DASH_TIME = 0.16`, `DASH_COOLDOWN = 1.2`; state `dashUntil`, `dashReadyAt`, `dashDirX/Z`.
+- Direction: `currentMoveWish()` returns the normalized WASD/touch/gamepad input direction, or facing direction (yaw forward) when idle.
+- Integration (player movement step): if `dashingNow`, sets horizontal velocity to `dashDir * DASH_SPEED`, zeroes acceleration, skips xz damping and the non-hook speed cap for the burst; gravity and hook constraints untouched. Active hooks are released at dash start, sliding is cancelled. After the burst normal damping/caps apply (arena soft cap decays excess toward 12; run hard cap 22).
+- HUD: existing SPEED stat's sub-label now includes `<span id="dashState">`; `updateDashHud()` (called every frame in animate) shows `DASH READY` (cyan, `.ready`) or `DASH n.ns`. State resets in `resetGame` and `respawnPlayer`. Debug hook `dashNow()`.
+
+**Decision — SFX expansion (no music)**
+- Added `playGameSfx(name)` next to `playDamageSfx`: uses only existing `sfxTone` / `sfxNoise` Web Audio oscillator + filtered-noise primitives with per-event throttling (`gameSfxLastAt`, 55–160 ms gaps), respects `sfxEnabled`, `ensureAudio`, `unlockAudio` and `audioMasterGain`. No audio files, no sequencer, no melodies/music.
+- Events wired: `dash` (tryStartDash), `jump` (grounded jump + hook-jump boost in doJumpOrBoost), `land` (transition air→grounded with pre-resolve velocity.y < −5), `footstep` (grounded + horizontal speed > 3.2 every 0.32 s sim), `pickup` (floor pickup loop + collectBossDrop), `drop` (spawnBossDrop), `secret` (unlockSecretWeapon announce), `cheat` (triggerCheat), `bossIncoming` (spawnBoss), `bossLanding` (finishBossCutscene), `bossPhase` (advanceBossPhaseIfNeeded + applyBossGrowthStep), `bossSlam` (executeBossSlam), `multikill` (triggerBotRagdoll mkBonus), `spikeHit` (updateArenaSpikes damage), `shieldHit` (damagePlayer overshield absorb), `streakDrone` (activateWatchdogDrone), `mortarIncoming` (callMortarStrike), `mortarImpact` (updateMortarStrike impact), `aegis` (activateAegisOverdrive), `win` / `lose` (showMatchWin), `respawn` (respawnPlayer).
+
+**Decision — killstreak reset at moment of death**
+- `damagePlayer()` lethal branch now calls `resetStreakRewards()` immediately after `playerDead = true` (in addition to the existing call in `respawnPlayer()`), so on death the streak immediately becomes 0 and any active Watchdog Drone is hidden, pending mortar shells/rings are cleared and cancelled, and Aegis Overdrive timer/overshield are zeroed.
+- `registerStreakKill()` now also early-returns when `playerDead` is true, so kills caused while dead / by residual effects can never rebuild the counter before respawn.
+- Debug hook `hurtPlayer(dmg)` added for death-path verification.
+
+**Verification (headless Chromium, 1366×625, Performance tier, window.onerror + CDP)**
+- `node --check js/main.js`, `js/changelog.js`, JSON parse — pass; zero runtime exceptions (only pre-existing favicon 404 on first page load).
+- Dash (classic arena): teleport (0, 1.05, 22), yaw 0; HUD `DASH READY`; real `ShiftLeft` keydown → after 450 ms `pos` z 22 → 20.8, `vel = [0, 0, -24]`, HUD `DASH 1.1s`; immediate `dashNow()` returned `false` (on cooldown); after cooldown HUD `DASH READY` and `dashNow()` returned `true`.
+- Streak reset on death: after 5 forced streak kills, `lifeStreak: 5, droneActive: true, mortarShells: 3, dead: false, hud "5"`. `hurtPlayer(9999)` → immediately `lifeStreak: 0, droneActive: false, mortarShells: 0, aegisRemain: 0, overshield: 0, dead: true, hp: 0, hud "0", hudNext "NEXT: DRONE 3 TO GO"`. A forced kill while dead left `lifeStreak` at 0.

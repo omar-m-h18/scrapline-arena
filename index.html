@@ -250,7 +250,7 @@
           <div class="hud-stat">
             <span class="hud-label">SPEED</span>
             <span id="speedState"></span>
-            <span class="speed-sub">slide 3+</span>
+            <span class="speed-sub"><span id="dashState">DASH READY</span> · slide 3+</span>
             <span id="hudSpeed" class="hud-value">0 m/s</span>
           </div>
           <div class="hud-stat" id="streakStat">
@@ -355,7 +355,7 @@
               <li><span class="control-name">Scoreboard</span><span class="control-keys"><span class="control-note">Hold</span><kbd>Tab</kbd></span></li>
               <li class="run-only-row"><span class="control-name">Gauntlet</span><span class="control-keys"><kbd>R</kbd><span class="control-note">Restart run ·</span><kbd>C</kbd><span class="control-note">Slide ·</span><kbd>Space</kbd><span class="control-note">wallride-jump ·</span><span class="control-note">Shoot orange cores (</span><kbd>F</kbd><span class="control-note">/ smart-LMB)</span></span></li>
               </ul>
-              <p class="controls-advanced">C slide · hold Space to bhop · Q last weapon · B shotgun choke · E/Shift hold-fire · M mute SFX</p>
+              <p class="controls-advanced">Shift dash · C slide · hold Space to bhop · Q last weapon · B shotgun choke · E/Shift hold-fire · M mute SFX</p>
               <p class="controls-training">Training: follow the cyan arrow · Skip anytime in the training HUD</p>
               <div id="touchHelp">Touch — left stick move · drag canvas to look · GRAPPLE smart-clicks · guns auto-equip on pickup · tap a gun slot to equip · SLIDE button: slide on longer runs · SWAP cycles guns · drag anywhere left to move</div>
             </section>
@@ -398,6 +398,7 @@
                 <div class="bind-row"><span>Strafe right</span><button class="bind-btn" type="button" data-action="right">D</button></div>
                 <div class="bind-row"><span>Jump</span><button class="bind-btn" type="button" data-action="jump">SPACE</button></div>
                 <div class="bind-row"><span>Slide</span><button class="bind-btn" type="button" data-action="slide">C</button></div>
+                <div class="bind-row"><span>Dash</span><button class="bind-btn" type="button" data-action="dash">SHIFT</button></div>
                 <div class="bind-row"><span>Fire</span><button class="bind-btn" type="button" data-action="fire">F</button></div>
                 <div class="bind-row"><span>Grapple left</span><button class="bind-btn" type="button" data-action="grappleL">LMB</button></div>
                 <div class="bind-row"><span>Grapple right</span><button class="bind-btn" type="button" data-action="grappleR">RMB</button></div>
@@ -459,6 +460,7 @@
       <p class="overlay-kicker">Scrapline Arena // Patch Notes</p>
       <h2>Changelog</h2>
       <ul class="changelog-list">
+        <li><strong>v0.23</strong> — Added the <strong>Dash</strong> ability (Shift, or rebind in Settings): short 24 m/s directional burst with a 1.2 s cooldown and a HUD readiness pill. Added synthesized event sound effects (dash, jump, landing, footsteps, pickups, secret crates, cheats, boss incoming/landing/phase/slam, killstreak rewards, shield hits, spikes, win/lose, respawn — no music). Killstreak rewards now reset the instant the player dies: the counter drops to 0 and any active drone, mortar shells, Aegis shield or overdrive are cleared, so streaks only work if earned without dying.</li>
         <li><strong>v0.22</strong> — Arenas 3 and 5 now have a real grounded floor: Offshore Rig is a solid steel-deck floor and Viaduct Demolition a concrete floor at ground level like arenas 1/2/4 (structures rest on the floor, painted lane markings and hazard strips, no scenery water plane, no void). Added two secret weapons (Golden Scrapper pistol, Party Popper cannon) hidden on high landmarks — find the glowing crates or use the cheat codes. Cheat codes (arena): GOLD, PARTY, IDDQD (20s invulnerable), IDKFA (full arsenal), Konami (Golden Age). Killstreak rewards: 3 kills Watchdog Drone, 5 kills Mortar Strike, 7 kills Aegis Overdrive (shield + faster fire).</li>
         <li><strong>v0.21</strong> — Offshore Rig and Viaduct Demolition now have a clearly visible textured water/river surface with foam wakes, channels and shoals instead of a flat dark plane; the boss escalates the longer it stays alive after its entrance (bigger, more max HP + healed by the gain, stronger slams/bolts, faster, up to 5 stacks, shown as <strong>×N</strong> in the boss bar); scattered floor-spike hazards (orange danger ring, 8 damage + knockback on a short tick) added across all five arenas; HUD/README decisions logged.</li>
         <li><strong>v0.20</strong> — Fixed the boss drop being impossible to collect (the drop object was missing its Z coordinate, so the pickup check compared against NaN and the weapon always expired after 25 s). Fixed visual z-fighting on crate/beam tops (skin bands sat flush on block faces) and where painted floor markings cross (each colour layer now has its own tiny height); wide decks/catwalks are treated as decks, not beams. Offshore Rig layout rebuilt: a real connected rig — spawn step and approach deck, supply deck and pipe deck, flush bridges to the drill floor and process deck, a stair route up to the helideck, accommodation deck with bridge, every deck on legs reaching the sea, flare tower and pedestal crane standing in the water, pickup/pad positions updated; the island boss now spawns on a full deck, not a tiny auto slab. Viaduct Demolition piers, crane, rubble steps and plaza legs now reach down into the sea, and island arena walls extend below the water line.</li>

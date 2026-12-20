@@ -3512,3 +3512,7 @@ body.pursuit-mode #streakStat,
 body.tutorial-mode #streakStat { display: none; }
 body.run-mode #hudShield,
 body.pursuit-mode #hudShield { display: none !important; }
+
+/* ===== Module 21: dash + SFX ===== */
+#dashState { color: var(--text-muted); }
+#dashState.ready { color: #67e8f9; }

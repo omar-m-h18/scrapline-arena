@@ -20,6 +20,7 @@
   var hudShieldEl = document.getElementById('hudShield');
   var streakHudEl = document.getElementById('streakHud');
   var streakNextEl = document.getElementById('streakNext');
+  var dashStateEl = document.getElementById('dashState');
 
   // --- Designer-lane DOM contract (guarded: may be absent, never fatal) ---
   var minimapEl = document.getElementById('minimap');
@@ -1727,6 +1728,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     ammoStore[type] = (ammoStore[type] && ammoStore[type] > 0) ? ammoStore[type] : w.maxAmmo;
     equipWeapon(type);
     if (announce) {
+      playGameSfx('secret');
       addKillfeed('SECRET UNLOCKED — ' + w.name.toUpperCase());
       showToast('SECRET WEAPON — ' + w.name.toUpperCase());
     }
@@ -1774,6 +1776,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     } else {
       return false;
     }
+    playGameSfx('cheat');
     addKillfeed('CHEAT: ' + label.split(' — ')[0]);
     showToast(label);
     setStatus(label + ' · records off for this match');
@@ -1848,6 +1851,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
   }
 
   function activateWatchdogDrone() {
+    playGameSfx('streakDrone');
     var d = ensureWatchdogDrone();
     d.active = true;
     d.expireAt = simNow + WATCHDOG_DURATION;
@@ -1935,6 +1939,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       return;
     }
     targets.sort(function (a, c) { return a.pos.distanceToSquared(playerPos) - c.pos.distanceToSquared(playerPos); });
+    playGameSfx('mortarIncoming');
     for (var k = 0; k < 3; k++) {
       var t = targets[k % targets.length];
       var jitter = (k > 0) ? 2.6 : 0;
@@ -1964,6 +1969,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         if (s.ring) s.ring.visible = false;
         spawnExplosion(watchdogTmpTo.set(s.x, s.y + 0.35, s.z), 0xff7a2a, 2.2);
         addTrauma(0.35);
+        playGameSfx('mortarImpact');
         var aliveSnapshot = bots.slice();
         for (var bi = 0; bi < aliveSnapshot.length; bi++) {
           var b = aliveSnapshot[bi];
@@ -1982,6 +1988,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
   }
 
   function activateAegisOverdrive() {
+    playGameSfx('aegis');
     aegisUntil = simNow + AEGIS_DURATION;
     playerOvershield = AEGIS_SHIELD;
     updateHUD();
@@ -1995,7 +2002,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
   }
 
   function registerStreakKill() {
-    if (gameMode !== 'arena' || tutorialActive) return;
+    if (gameMode !== 'arena' || tutorialActive || playerDead) return;
     lifeKillStreak += 1;
     var s = lifeKillStreak;
     if (s === STREAK_DRONE_AT) {
@@ -2066,6 +2073,55 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     updateStreakHud();
   }
 
+  // ---- Dash ability ----
+  function currentMoveWish() {
+    var fwdX = -Math.sin(yaw), fwdZ = -Math.cos(yaw);
+    var rightX = Math.cos(yaw), rightZ = -Math.sin(yaw);
+    var mx = 0, mz = 0;
+    if (actionsDown.forward) { mx += fwdX; mz += fwdZ; }
+    if (actionsDown.back) { mx -= fwdX; mz -= fwdZ; }
+    if (actionsDown.right) { mx += rightX; mz += rightZ; }
+    if (actionsDown.left) { mx -= rightX; mz -= rightZ; }
+    if (touchMoveX !== 0 || touchMoveY !== 0) {
+      mx += -fwdX * touchMoveY + rightX * touchMoveX;
+      mz += -fwdZ * touchMoveY + rightZ * touchMoveX;
+    }
+    if (pollGamepad._mx || pollGamepad._my) {
+      mx += -fwdX * pollGamepad._my + rightX * pollGamepad._mx;
+      mz += -fwdZ * pollGamepad._my + rightZ * pollGamepad._mx;
+    }
+    var l = Math.sqrt(mx * mx + mz * mz);
+    if (l > 0.05) { mx /= l; mz /= l; } else { mx = fwdX; mz = fwdZ; }
+    return [mx, mz];
+  }
+  function tryStartDash() {
+    if (playerDead || bossCutsceneT > 0 || paused) return false;
+    if (simNow < dashReadyAt) return false;
+    var wish = currentMoveWish();
+    dashDirX = wish[0];
+    dashDirZ = wish[1];
+    dashUntil = simNow + DASH_TIME;
+    dashReadyAt = simNow + DASH_COOLDOWN;
+    if (hooks[0].active) releaseHook(0);
+    if (hooks[1].active) releaseHook(1);
+    if (isSliding) isSliding = false;
+    markPlayerActed();
+    if ((gameMode === 'run' || gameMode === 'pursuit') && !runStarted) startRunTimer();
+    playGameSfx('dash');
+    updateDashHud();
+    return true;
+  }
+  function updateDashHud() {
+    if (!dashStateEl) return;
+    var ready = simNow >= dashReadyAt;
+    var txt = ready ? 'DASH READY' : ('DASH ' + Math.max(0, dashReadyAt - simNow).toFixed(1) + 's');
+    if (txt !== lastDashHudTxt) {
+      lastDashHudTxt = txt;
+      dashStateEl.textContent = txt;
+    }
+    if (dashStateEl.classList) dashStateEl.classList.toggle('ready', ready);
+  }
+
   function updateArenaSpikes(dt) {
     if (spikeTickCd > 0) spikeTickCd = Math.max(0, spikeTickCd - dt);
     if (gameMode !== 'arena' || tutorialActive || playerDead) return;
@@ -2078,6 +2134,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       var dz = playerPos.z - s[2];
       if (dx * dx + dz * dz > SPIKE_TRIGGER_RADIUS * SPIKE_TRIGGER_RADIUS) continue;
       spikeTickCd = SPIKE_TICK_CD;
+      playGameSfx('spikeHit');
       damagePlayer(SPIKE_DAMAGE, 'SPIKES', { x: s[0], z: s[2] });
       if (!playerDead) {
         var d = Math.sqrt(dx * dx + dz * dz) || 0.001;
@@ -3392,6 +3449,16 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
   }
   var spaceHeld = false;
   var isSliding = false;
+  // Dash ability: short directional burst with a cooldown (works in all modes)
+  var DASH_SPEED = 24;
+  var DASH_TIME = 0.16;
+  var DASH_COOLDOWN = 1.2;
+  var dashUntil = -9999;
+  var dashReadyAt = -9999;
+  var dashDirX = 0;
+  var dashDirZ = 0;
+  var lastDashHudTxt = '';
+  var lastFootstepAt = -9999;
   var slideHintShown = false;
   var eyeOff = EYE_OFFSET;
   var lastPassedCenter = new THREE.Vector3(0, PLAYER_HALF_H + 0.15, 16);
@@ -3755,6 +3822,94 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     } catch (eDmgSfx) {}
   }
 
+  // Short synthesized event sound effects (SFX only — no music, no melodies).
+  // Each is a brief tone/noise sweep throttled per event name.
+  var gameSfxLastAt = {};
+  function playGameSfx(name) {
+    if (!sfxEnabled) return;
+    var nowMs = performance.now();
+    var minGap = 55;
+    if (name === 'footstep') minGap = 160;
+    if (name === 'land') minGap = 120;
+    if (nowMs - (gameSfxLastAt[name] || 0) < minGap) return;
+    var ctx = ensureAudio();
+    if (!ctx || !audioMasterGain) return;
+    if (ctx.state === 'suspended') unlockAudio();
+    gameSfxLastAt[name] = nowMs;
+    try {
+      var t0 = ctx.currentTime;
+      if (name === 'dash') {
+        sfxNoise(ctx, t0, 0.2, 0.28, 'bandpass', 2200, 420, 0.9);
+        sfxTone(ctx, t0, 0.14, 'sine', 520, 130, 0.2);
+      } else if (name === 'jump') {
+        sfxNoise(ctx, t0, 0.09, 0.14, 'lowpass', 900, 350);
+        sfxTone(ctx, t0, 0.1, 'triangle', 240, 420, 0.12, 'lowpass', 900, 500);
+      } else if (name === 'land') {
+        sfxNoise(ctx, t0, 0.14, 0.24, 'lowpass', 520, 160);
+        sfxTone(ctx, t0, 0.14, 'sine', 120, 46, 0.26);
+      } else if (name === 'pickup') {
+        sfxTone(ctx, t0, 0.08, 'triangle', 660, 880, 0.16);
+        sfxTone(ctx, t0 + 0.07, 0.12, 'triangle', 990, 1320, 0.14);
+      } else if (name === 'drop') {
+        sfxTone(ctx, t0, 0.09, 'triangle', 880, 1100, 0.14);
+        sfxTone(ctx, t0 + 0.08, 0.12, 'triangle', 1100, 1480, 0.12);
+      } else if (name === 'secret') {
+        sfxTone(ctx, t0, 0.08, 'triangle', 990, 1320, 0.16);
+        sfxTone(ctx, t0 + 0.06, 0.09, 'triangle', 1480, 1760, 0.15);
+        sfxTone(ctx, t0 + 0.12, 0.16, 'sine', 1980, 2200, 0.12);
+      } else if (name === 'cheat') {
+        sfxTone(ctx, t0, 0.07, 'square', 880, 880, 0.11, 'lowpass', 2400, 2400);
+        sfxTone(ctx, t0 + 0.08, 0.12, 'square', 1320, 1320, 0.11, 'lowpass', 2400, 2400);
+      } else if (name === 'spikeHit') {
+        sfxNoise(ctx, t0, 0.1, 0.24, 'highpass', 2200, 1400);
+        sfxTone(ctx, t0, 0.12, 'triangle', 980, 220, 0.2, 'bandpass', 1600, 700);
+      } else if (name === 'bossIncoming') {
+        sfxTone(ctx, t0, 0.55, 'sawtooth', 130, 78, 0.24, 'lowpass', 600, 320);
+        sfxTone(ctx, t0, 0.45, 'square', 98, 74, 0.13, 'lowpass', 420, 300);
+        sfxNoise(ctx, t0, 0.6, 0.18, 'lowpass', 380, 120);
+      } else if (name === 'bossPhase') {
+        sfxTone(ctx, t0, 0.35, 'sawtooth', 220, 640, 0.22, 'bandpass', 900, 2200);
+        sfxNoise(ctx, t0, 0.3, 0.22, 'bandpass', 800, 2000, 1.2);
+      } else if (name === 'bossSlam') {
+        sfxNoise(ctx, t0, 0.45, 0.36, 'lowpass', 700, 170);
+        sfxTone(ctx, t0, 0.4, 'sine', 95, 32, 0.38);
+        sfxTone(ctx, t0, 0.24, 'square', 180, 60, 0.15, 'lowpass', 600, 220);
+      } else if (name === 'bossLanding') {
+        sfxNoise(ctx, t0, 0.4, 0.32, 'lowpass', 620, 160);
+        sfxTone(ctx, t0, 0.34, 'sine', 110, 38, 0.34);
+      } else if (name === 'streakDrone') {
+        sfxTone(ctx, t0, 0.07, 'square', 980, 980, 0.12, 'lowpass', 2600, 2600);
+        sfxTone(ctx, t0 + 0.08, 0.08, 'square', 1240, 1460, 0.13, 'lowpass', 2800, 2800);
+        sfxNoise(ctx, t0, 0.22, 0.12, 'bandpass', 1400, 900, 1.2);
+      } else if (name === 'mortarIncoming') {
+        sfxTone(ctx, t0, 0.5, 'sine', 1500, 420, 0.12);
+      } else if (name === 'mortarImpact') {
+        sfxNoise(ctx, t0, 0.42, 0.34, 'lowpass', 620, 160);
+        sfxTone(ctx, t0, 0.34, 'sine', 88, 30, 0.34);
+      } else if (name === 'aegis') {
+        sfxTone(ctx, t0, 0.35, 'sawtooth', 200, 720, 0.2, 'lowpass', 950, 2600);
+        sfxNoise(ctx, t0, 0.26, 0.16, 'highpass', 1400, 2600);
+        sfxTone(ctx, t0 + 0.16, 0.2, 'sine', 1040, 1320, 0.13);
+      } else if (name === 'shieldHit') {
+        sfxTone(ctx, t0, 0.1, 'sine', 920, 1240, 0.17);
+        sfxNoise(ctx, t0, 0.07, 0.14, 'highpass', 2600, 1600);
+      } else if (name === 'multikill') {
+        sfxTone(ctx, t0, 0.09, 'square', 740, 1110, 0.12, 'lowpass', 2200, 2600);
+      } else if (name === 'win') {
+        sfxTone(ctx, t0, 0.3, 'sawtooth', 240, 980, 0.2, 'lowpass', 1200, 3200);
+        sfxNoise(ctx, t0, 0.3, 0.16, 'highpass', 1200, 2600);
+      } else if (name === 'lose') {
+        sfxTone(ctx, t0, 0.4, 'sawtooth', 520, 110, 0.22, 'lowpass', 1400, 420);
+        sfxNoise(ctx, t0, 0.3, 0.16, 'lowpass', 600, 180);
+      } else if (name === 'respawn') {
+        sfxNoise(ctx, t0, 0.24, 0.18, 'bandpass', 600, 1800, 1.0);
+        sfxTone(ctx, t0, 0.2, 'sine', 300, 720, 0.16);
+      } else if (name === 'footstep') {
+        sfxNoise(ctx, t0, 0.05, 0.07, 'lowpass', 420, 220);
+      }
+    } catch (eGameSfx) {}
+  }
+
   // --- Directional damage indicator & last-hit helpers ---
   function findBotBySourceLabel(label) {
     if (!label) return null;
@@ -3952,9 +4107,12 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     deathTimer = 0;
     deathAnimT = 0;
     hideDeathScreen();
+    playGameSfx('respawn');
     multikillCount = 0;
     multikillUntil = 0;
     resetStreakRewards();
+    dashUntil = -9999;
+    dashReadyAt = -9999;
     playerHealth = 100;
     playerBattery = 100;
     vignetteAmt = 0;
@@ -4017,6 +4175,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       var absorbedShield = Math.min(playerOvershield, dmg);
       playerOvershield = Math.max(0, playerOvershield - absorbedShield);
       dmg -= absorbedShield;
+      playGameSfx('shieldHit');
       updateHUD();
       if (dmg <= 0) {
         addTrauma(0.18);
@@ -4064,6 +4223,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       playerHealth = 0;
       deathCause = (sourceLabel || 'UNIT').toUpperCase();
       playerDead = true;
+      resetStreakRewards();
       pendingRunRespawn = false;
       deathTimer = ARENA_DEATH_COOLDOWN;
       deathAnimT = 0;
@@ -5416,6 +5576,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     setText(bossBannerTitleEl, bossVis.name + ' INCOMING');
     setText(bossBannerSubEl, 'Heavy hull · ' + (bossBot.bossProfile.phases || 1) + ' phases · down it for +' + BOSS_SCRAP + ' scrap');
     spawnExplosion(best, bossPrimary, 2.5);
+    playGameSfx('bossIncoming');
     addKillfeed(bossVis.name + ' INCOMING');
   }
   var BOSS_CUTSCENE_LEN = 3.4;
@@ -5510,6 +5671,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     bossShockMesh.material.opacity = 0.7;
     bossShockMesh.visible = true;
     addTrauma(0.25);
+    playGameSfx('bossPhase');
     addKillfeed('BOSS ESCALATION ×' + n);
     showToast('BOSS ESCALATING ×' + n + ' — IT IS GROWING');
     updateBossHUD();
@@ -5611,6 +5773,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     bossShockT = 0.7;
     bossShockMesh.visible = true;
     addTrauma(0.65);
+    playGameSfx('bossSlam');
     var dx = playerPos.x - bot.pos.x;
     var dz = playerPos.z - bot.pos.z;
     var hd = Math.sqrt(dx * dx + dz * dz);
@@ -5848,6 +6011,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       bossShockT = 0.7;
       bossShockMesh.visible = true;
       addTrauma(0.5);
+      playGameSfx('bossPhase');
       addKillfeed('BOSS PHASE ' + bot.bossPhase);
       showToast('BOSS PHASE ' + bot.bossPhase + ' — IT IS ANGRY');
       bot.bossSlamCd = Math.min(bot.bossSlamCd, 1.2);
@@ -5886,6 +6050,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       bossShockMesh.visible = true;
     }
     addTrauma(0.7);
+    playGameSfx('bossLanding');
     showToast('BOSS UNIT — DOWN IT FOR +40 SCRAP');
     updateBossHUD();
   }
@@ -5953,6 +6118,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     grp.position.set(x, baseY, z);
     scene.add(grp);
     bossDrop = { kind: isSuper ? 'super' : 'weapon', type: type, mesh: grp, x: x, y: y, z: z, baseY: baseY, ttl: BOSS_DROP_TTL };
+    playGameSfx('drop');
     addKillfeed('BOSS DROP — ' + w.name.toUpperCase());
     setStatus((isSuper ? 'BOSS SUPERWEAPON: ' : 'BOSS DROP: ') + w.name + ' — grab it!');
     return bossDrop;
@@ -5987,6 +6153,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       addKillfeed('BOSS DROP — ' + nm.toUpperCase());
       setStatus('Picked up ' + nm + ' from the boss!');
     }
+    playGameSfx('pickup');
     incrementStat('pickups', 1);
   }
   function updateBossDrop(dt) {
@@ -6844,6 +7011,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         playerScrap += mkBonus;
         addKillfeed(mkName + ' +' + mkBonus + ' SCRAP');
         showToast(mkName + ' +' + mkBonus);
+        playGameSfx('multikill');
       }
     }
     bumpArenaBest();
@@ -7166,6 +7334,8 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     fireCooldown = 0;
     spikeTickCd = 0;
     resetStreakRewards();
+    dashUntil = -9999;
+    dashReadyAt = -9999;
     cheatInvulnUntil = 0;
     cheatBuffer = '';
     cheatBufferAt = -9999;
@@ -7408,7 +7578,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
   }
 
   // --- Remappable keys (physical e.code, AZERTY-safe) ---
-  var DEFAULT_BINDS = { forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', jump: 'Space', slide: 'KeyC', fire: 'KeyF', grappleL: '', grappleR: '', prevWeapon: 'KeyQ', restartMatch: 'Backspace' };
+  var DEFAULT_BINDS = { forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', jump: 'Space', slide: 'KeyC', dash: 'ShiftLeft', fire: 'KeyF', grappleL: '', grappleR: '', prevWeapon: 'KeyQ', restartMatch: 'Backspace' };
   var binds = {};
   for (var dbk in DEFAULT_BINDS) binds[dbk] = DEFAULT_BINDS[dbk];
   try {
@@ -7436,7 +7606,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     if (code === 'ArrowRight') return 'right';
     if (bindCodeToAction[code]) return bindCodeToAction[code];
     if (code === 'ControlLeft' || code === 'ControlRight') return 'slide';
-    if (code === 'KeyE' || code === 'ShiftLeft' || code === 'ShiftRight') return 'fire';
+    if (code === 'KeyE' || code === 'ShiftRight') return 'fire';
     return null;
   }
   function codeToLabel(code) {
@@ -7844,6 +8014,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       }
       releaseAllHooks();
       velocity.y = Math.max(velocity.y + HOOK_JUMP_BOOST, HOOK_JUMP_BOOST);
+      playGameSfx('jump');
     } else if (((gameMode === 'run' || gameMode === 'pursuit') || tutorialActive) && wallriding && spacePressedEdge) {
       var vnRide = velocity.x * wallNormalV.x + velocity.z * wallNormalV.z;
       if (vnRide < 0) {
@@ -7874,6 +8045,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     } else if (grounded) {
       velocity.y = ((gameMode === 'run' || gameMode === 'pursuit') ? 11.5 : JUMP_SPEED);
       grounded = false;
+      playGameSfx('jump');
     } else if ((gameMode === 'run' || gameMode === 'pursuit') && (simNow - lastGroundedAt) <= 0.12) {
       // Coyote jump (run + pursuit only)
       velocity.y = 11.5;
@@ -8250,6 +8422,8 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
 
     if (actDown === 'jump') {
       if (!e.repeat) doJumpOrBoost();
+    } else if (actDown === 'dash') {
+      if (!e.repeat) tryStartDash();
     } else if (k === 'r') {
       releaseAllHooks();
     } else if (actDown === 'fire') {
@@ -10130,6 +10304,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         winStatsEl.innerHTML = '<div>YOUR SCRAP ' + playerScrap + '</div><div>UNIT SCRAP ' + unitsScrap + '</div><div>KILLS ' + matchKills + '</div><div>REBOOTS ' + matchDeaths + '</div><div>TIME ' + fmtTime(matchTime) + '</div>';
       } catch (eWinStats) {}
     }
+    playGameSfx(won ? 'win' : 'lose');
     showToast(won ? 'MATCH WON' : 'UNITS WIN');
     setStatus(won ? ('Match won — first to ' + matchProfile.target + ' scrap!') : ('Units reached ' + matchProfile.target + ' scrap first — match lost'));
     if (matchSubEl) setText(matchSubEl, 'Match decided — freeplay scoring continues');
@@ -11815,6 +11990,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     updateArenaSpikes(dt);
     updateEggPickups(dt);
     updateStreakSystems(dt);
+    updateDashHud();
     updateDeath(dt);
     if (gameMode === 'arena' && !bossBot && !tutorialActive && !playerDead && simNow >= bossNextAt) spawnBoss();
     updateBossCutscene(dt);
@@ -11899,6 +12075,11 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       moveX /= moveLen;
       moveZ /= moveLen;
     }
+    var dashingNow = simNow < dashUntil;
+    if (dashingNow) {
+      velocity.x = dashDirX * DASH_SPEED;
+      velocity.z = dashDirZ * DASH_SPEED;
+    }
 
     var anyHooked = hooks[0].active || hooks[1].active;
     var accel;
@@ -11956,6 +12137,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         }
       }
     }
+    if (dashingNow) { accXNow = 0; accZNow = 0; }
     velocity.x += accXNow * dt;
     velocity.z += accZNow * dt;
 
@@ -12036,12 +12218,14 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     }
     // Sliding keeps momentum but bleeds speed; it no longer uses near-zero air friction
     if (isSliding && !anyHooked) xzDamp *= Math.exp(-0.8 * dt); // slide bleeds speed slowly; hard cap handles the rest
-    velocity.x *= xzDamp;
-    velocity.z *= xzDamp;
+    if (!dashingNow) {
+      velocity.x *= xzDamp;
+      velocity.z *= xzDamp;
+    }
 
     // Horizontal speed cap for non-hook movement (prevents runaway air/slide speed):
     // run/pursuit clamp hard; arena decays excess toward 12 (~0.25s) to keep swing momentum.
-    if (!anyHooked) {
+    if (!anyHooked && !dashingNow) {
       var spdH = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
       if (gameMode === 'run' || gameMode === 'pursuit') {
         var capH = MAX_HSPEED_RUN * surgeMul;
@@ -12062,6 +12246,8 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
 
     // Integrate player & resolve AABB collisions. Sub-step fast motion (max 0.2 m
     // per pass) so 22 m/s grapple swings cannot tunnel through thin gauntlet walls.
+    var preLandVelY = velocity.y;
+    var wasGroundedBeforeStep = grounded;
     var frameDist = Math.sqrt(velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z) * dt;
     var subSteps = Math.max(1, Math.ceil(frameDist / 0.15));
     var subDt = dt / subSteps;
@@ -12079,6 +12265,11 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       clampToArena(playerPos, velocity);
     }
     grounded = groundedThisFrame;
+    if (!wasGroundedBeforeStep && grounded && preLandVelY < -5 && !playerDead) playGameSfx('land');
+    if (grounded && !playerDead && simNow - lastFootstepAt >= 0.32 && Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z) > 3.2) {
+      lastFootstepAt = simNow;
+      playGameSfx('footstep');
+    }
     // Island maps: the void kills — falling below the islands (or flinging
     // out of bounds) downs the unit like any other death.
     if (currentVariantIslands && !playerDead && gameMode === 'arena' && (playerPos.y < -8 || Math.abs(playerPos.x) > ARENA_HALF + 2 || Math.abs(playerPos.z) > ARENA_HALF + 2)) {
@@ -12190,6 +12381,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         pk.mesh.visible = false;
         pk.respawnTimer = 25;
         setStatus('Picked up ' + WEAPONS[pk.type].name + '!');
+        playGameSfx('pickup');
         incrementStat('pickups', 1);
       }
     }
@@ -13119,7 +13311,9 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         invulnRemain: Math.max(0, cheatInvulnUntil - simNow)
       };
     },
-    forceStreakKill: function () { registerStreakKill(); return lifeKillStreak; }
+    forceStreakKill: function () { registerStreakKill(); return lifeKillStreak; },
+    hurtPlayer: function (dmg) { damagePlayer(typeof dmg === 'number' ? dmg : 20, 'TEST', null); return playerHealth; },
+    dashNow: function () { return tryStartDash(); }
   };
 
   if (modeArenaBtnEl && modeArenaBtnEl.classList) modeArenaBtnEl.classList.add('active');
