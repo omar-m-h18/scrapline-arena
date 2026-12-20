@@ -481,3 +481,30 @@ end-of-match performance report).
 - All five arenas: `collisionAudit()` → **0 spawn/pad/bot-spawn/pickup issues**; boss candidate counts classic 8, foundry 12, spire 10, crater 8, shatter 6 clear ring points.
 - Headless Chromium (Performance tier): all 5 arena clicks load, zero runtime exceptions; mode switches `run → pursuit → arena` work against the frozen `runbase` variant.
 - Layout block counts: classic 27 → 29 bespoke blocks; foundry 27 → 26; spire 27 → 27 (decks/towers/supports); crater 23 → 16; shatter 20 → 21 — crucially **each arena's structure is now its own** (buildings, towers, bridges, catwalks, decks/piers), not the shared pillars/decks/crates/beams pattern.
+
+---
+
+## Module 17 — Fix: stray pillars (outside walls + one non-solid pillar in Steel Mill), Salvage Yard floor clarity, toast overlap + CSS cleanup
+
+**Problems (reported + confirmed by gstack investigate/review)**
+- **Phase-through pillar:** `foundry.terrain.backdrop` had `[30, 17, 0, 1.2, 34, 1.2]` — a 34 m pillar inside the Steel Mill playable area built by `buildVariantTerrain()` (visual-only, never in `collector.colliders`). It was the only backdrop box overlapping playable bounds across all five arenas.
+- **Pillars outside the map:** leftover Module 5–7 skyline from `terrain.backdrop[]` (59 boxes total across the five arenas) plus six outside-wall props from `realism.props` (`classic` 2 outside container stacks; `foundry` furnaceTower, gantryCrane, 2 chimneys) showed as stray columns above the 14 m walls.
+- **Arena 1 floor unclear:** `classic` had `floorStyle: 'plain'`, dark `floorColor 0x3d4043`, and low-contrast `asphalt` noise. Sampled pixels: floor (37,39,41) ≈ wall (42,43,43); on Low/Performance the surface read as flat dark with floating lane lines.
+- **Toast overlapped the top-centre HUD:** measured `#toast` 123–165 px over `#topCentreStack` 118–143 px; also covered the boss bar when it appeared during a toast.
+- **CSS cascade bug + leftovers:** Module 2/3 HUD overrides were appended *after* all `@media` blocks, overriding responsive rules (measured at 500 px: `#matchHud` 360 px instead of `min(300px,92vw)`); 10 dead selectors from the tabbed-menu redesign (`building-head`, `help-details`, `howto-details`, `missions-details`, `mode-note`, `overlay-changelog-row`, `overlay-foot`, `race-row`, `training-row`, `control-wide`); typo “12 m rock pillows”.
+
+**Decision**
+- `levels/arena-variants.json`: emptied every `terrain.backdrop` array and removed all `realism.props` entries outside `±half`; classic `floorColor → 0x5b5f63`, `palette.hemiGround → 0x5b5e61`, added an expansion-joint painted grid (every 8 m, colour `0x7b8186`) + 4 worn lane-edge marks to `terrain.markings`. Kept all interior props (now all colliding).
+- `js/main.js`: `makeFloorTexture('asphalt')` now draws high-contrast aggregate speckle (1800 pts), dark and light worn patches, 5 cracks and two tar seams; `ARENA_PROP_HITBOXES` tightened for `boulder` (1.58×0.78×1.46 S) and `drumCluster` (1.96×0.92×1.15, centred z 0.15) so rocks/outer drums no longer stick out of their colliders.
+- **Toast anchoring:** `#toast` is now `position: fixed`; new `positionToast()` sets its top just below the lowest visible top-centre element (`topCentreStack`, `compass`, `tutorialHud`, each read from `getBoundingClientRect`); called in `showToast()`, on `resize`, and every 0.12 s while `.show` in `supportTimers()` so a boss bar / slam hint appearing mid-toast pushes it down.
+- `css/style.css`: moved the Module 2/3 block (compact match strip/boss bar/per-variant boss colours) to before the responsive `@media` section so media rules win again; removed 19 dead rules via a selector-matched rule scanner (restoring the shared `.overlay-secondary-row` flex rule that had ridden along with the dead `.training-row` selector, since `.overlay-secondary-row` is live in `index.html`); `#toast` base top 9.5rem fallback while fixed.
+- `index.html`: “12 m rock pillows” → “12 m rock pillars”; changelog **v0.19**.
+
+**Verification (headless Chromium, 1366×625 + 500 px responsive probe)**
+- `node --check js/main.js`, JSON parse — pass; runtime errors: only pre-existing favicon 404.
+- `collisionAudit()`: 0 issues in all five arenas; prop colliders now classic 7, foundry 6, spire 2, crater 4, shatter 2 (outside props gone). `bossCandidateCounts()` unchanged (classic 8, foundry 12, spire 10, crater 8, shatter 6 clear).
+- Draw calls (Low→Performance adaptive, same test sequence): classic 57 → **55**, foundry 31 → **25**, spire 35 → **33**, crater 41 → **33**, shatter 41 → **39**; triangles classic 8,130 → 5,430, foundry 4,330 → 3,506, spire 4,222 → 4,090, crater 3,170 → 4,090 (tier scale difference at sample), shatter 4,614 → 4,482.
+- Classic floor screenshot (Low): clearly lit asphalt with visible patches, painted joint grid and lane/pad markings. Foundry east-view screenshot: the 34 m stray column is gone.
+- Toast rects: with match strip only anchored at stack bottom (no overlap); in Run mode `compass 190–230`, `toast 238–282` (no overlap); with boss bar visible after settle `stack bottom 189`, `toast top 197` (no overlap).
+- Overlay secondary row renders as a horizontal flex row (3 buttons same top ~675–680 px).
+- CSS braces balanced (628/628); no duplicate DOM ids found.

@@ -730,26 +730,41 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     ctx.fillRect(0, 0, size, size);
     var i, x, y, x2, y2;
     if (kind === 'asphalt') {
-      for (i = 0; i < 900; i++) {
+      // High-contrast asphalt: aggregate speckle, lighter worn patches, dark
+      // tar patches, cracks and two tar seams so the floor reads clearly and
+      // shows motion even on Low/Performance tiers with tone mapping off.
+      for (i = 0; i < 1800; i++) {
         x = Math.floor(rnd() * size); y = Math.floor(rnd() * size);
-        ctx.fillStyle = rnd() < 0.5 ? _rgba(0x000000, 0.05 + rnd() * 0.12) : _rgba(0xffffff, 0.03 + rnd() * 0.08);
-        ctx.fillRect(x, y, 1 + (rnd() < 0.2 ? 1 : 0), 1);
+        ctx.fillStyle = rnd() < 0.5 ? _rgba(0x000000, 0.10 + rnd() * 0.22) : _rgba(0xffffff, 0.07 + rnd() * 0.16);
+        ctx.fillRect(x, y, 1 + (rnd() < 0.3 ? 1 : 0), 1 + (rnd() < 0.15 ? 1 : 0));
       }
-      for (i = 0; i < 5; i++) {
-        ctx.fillStyle = _rgba(0x000000, 0.10 + rnd() * 0.10);
+      for (i = 0; i < 6; i++) {
+        ctx.fillStyle = _rgba(0x000000, 0.16 + rnd() * 0.14);
         ctx.beginPath();
-        ctx.ellipse(rnd() * size, rnd() * size, 6 + rnd() * 14, 4 + rnd() * 9, rnd() * 3, 0, Math.PI * 2);
+        ctx.ellipse(rnd() * size, rnd() * size, 7 + rnd() * 16, 4 + rnd() * 10, rnd() * 3, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.strokeStyle = _rgba(0x000000, 0.22);
-      ctx.lineWidth = 1;
-      for (i = 0; i < 3; i++) {
+      for (i = 0; i < 5; i++) {
+        ctx.fillStyle = _rgba(0xffffff, 0.08 + rnd() * 0.08);
+        ctx.beginPath();
+        ctx.ellipse(rnd() * size, rnd() * size, 8 + rnd() * 18, 5 + rnd() * 10, rnd() * 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = _rgba(0x000000, 0.38);
+      ctx.lineWidth = 1.4;
+      for (i = 0; i < 5; i++) {
         ctx.beginPath();
         x = rnd() * size; y = rnd() * size;
         ctx.moveTo(x, y);
-        for (var sg = 0; sg < 6; sg++) { x += (rnd() - 0.5) * 18; y += rnd() * 10; ctx.lineTo(x, y); }
+        for (var sg = 0; sg < 6; sg++) { x += (rnd() - 0.5) * 20; y += rnd() * 11; ctx.lineTo(x, y); }
         ctx.stroke();
       }
+      ctx.strokeStyle = _rgba(0x000000, 0.34);
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, size * 0.33); ctx.lineTo(size, size * 0.33);
+      ctx.moveTo(size * 0.68, 0); ctx.lineTo(size * 0.68, size);
+      ctx.stroke();
     } else if (kind === 'concrete') {
       for (i = 0; i < 700; i++) {
         x = Math.floor(rnd() * size); y = Math.floor(rnd() * size);
@@ -838,7 +853,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       var levels = (typeof a === 'number' && a >= 1) ? Math.min(6, Math.floor(a)) : 2;
       return [[0, levels * 1.31, 0, 6.2, levels * 2.62, 2.56]];
     },
-    drumCluster: function (a, b) { return [[0, 0.46, 0.3, 1.35, 0.92, 1.35]]; },
+    drumCluster: function (a, b) { return [[0, 0.46, 0.15, 1.96, 0.92, 1.15]]; },
     tireStack: function (a, b) {
       var count = (typeof a === 'number' && a >= 1) ? Math.min(6, Math.floor(a)) : 4;
       return [[0, count * 0.115, 0, 1.15, count * 0.23, 1.15]];
@@ -900,7 +915,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     },
     boulder: function (a, b) {
       var S = (typeof a === 'number' && a > 0) ? a : 1.4;
-      return [[0, S * 0.38, 0, S * 1.25, S * 0.78, S * 1.12]];
+      return [[0, S * 0.38, 0, S * 1.58, S * 0.78, S * 1.46]];
     },
     helipad: function (a, b) {
       var R = (typeof a === 'number' && a > 0) ? a : 3.2;
@@ -2837,12 +2852,36 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
   var lastKillAirborne = false;
   var lastKillAirStyle = false;
 
+  // Anchor the toast just below whatever top-centre HUD is currently visible
+  // (compass, scrap-race strip, boss bar, tutorial card) so it can never cover
+  // them. Toast is position:fixed, so the computed bottom is a viewport top.
+  function positionToast() {
+    if (!toastEl || !toastEl.style) return;
+    var ids = ['topCentreStack', 'compass', 'tutorialHud'];
+    var maxBottom = 0;
+    for (var i = 0; i < ids.length; i++) {
+      var el = document.getElementById(ids[i]);
+      if (!el) continue;
+      try {
+        var cs = window.getComputedStyle(el);
+        if (!cs || cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) continue;
+        var r = el.getBoundingClientRect();
+        if (r.height > 0 && r.bottom > maxBottom && r.bottom < window.innerHeight * 0.6) maxBottom = r.bottom;
+      } catch (ePosToast) {}
+    }
+    if (maxBottom > 0) toastEl.style.top = Math.round(maxBottom + 8) + 'px';
+  }
+  window.addEventListener('resize', function () {
+    if (toastEl && toastEl.classList && toastEl.classList.contains('show')) positionToast();
+  });
+
   function showToast(msg, opts) {
     if (toastEl) {
       toastEl.textContent = msg;
       if (toastEl.classList) {
         if (opts && opts.death) toastEl.classList.add('death');
         else toastEl.classList.remove('death');
+        positionToast();
         toastEl.classList.add('show');
       }
     }
@@ -12041,8 +12080,17 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
   }
 
   // Toast / hitmarker / vignette / directional damage decay (extracted so animate stays readable)
+  var toastReposAcc = 0;
   function supportTimers(dt) {
     if (toastTimer > 0) {
+      // Keep the toast anchored below the top-centre HUD while it is visible:
+      // the boss bar / slam hint / match strip can appear or resize mid-toast.
+      if (toastEl && toastEl.classList && toastEl.classList.contains('show')) {
+        toastReposAcc += dt;
+        if (toastReposAcc >= 0.12) { toastReposAcc = 0; positionToast(); }
+      } else {
+        toastReposAcc = 0;
+      }
       toastTimer -= dt;
       if (toastTimer <= 0 && toastEl && toastEl.classList) {
         toastEl.classList.remove('show');

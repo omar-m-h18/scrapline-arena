@@ -300,8 +300,8 @@ canvas { display: block; }
 
 /* Toast announcements */
 #toast {
-  position: absolute;
-  top: 4.25rem;
+  position: fixed;
+  top: 9.5rem;
   left: 50%;
   z-index: 26;
   max-width: min(560px, 84vw);
@@ -1362,8 +1362,6 @@ body.pursuit-mode .controls-list li.run-only-row { display: flex; }
   color: var(--text-muted);
 }
 
-.controls-list li.control-wide { grid-column: span 2; }
-
 .controls-list kbd {
   display: inline-block;
   padding: 0.16rem 0.45rem;
@@ -1409,32 +1407,12 @@ body.pursuit-mode .controls-list li.run-only-row { display: flex; }
   color: var(--hook-left);
 }
 
-/* Collapsed long-form help: Missions + How to play (summaries reuse .settings-heading) */
-.help-details {
-  margin-top: 0.65rem;
-  padding: 0.55rem 0.85rem 0.65rem;
-  background: var(--panel-bg-soft);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 8px;
-  text-align: left;
-}
-
 .help-summary {
   margin: 0;
   cursor: pointer;
 }
 
-.help-details[open] .help-summary { margin-bottom: 0.6rem; }
-
 .help-summary::marker { color: var(--hook-right); }
-
-/* Closed details must stay hidden even where mode/coarse rules set display on children */
-.help-details:not([open]) > *:not(summary) { display: none !important; }
-
-.howto-details .controls-list { margin: 0 0 0.7rem; }
-.howto-details .controls-advanced { margin: 0; }
-.howto-details .controls-training { margin: 0.3rem 0 0.6rem; }
-.howto-details #touchHelp { margin: 0; }
 
 /* Settings */
 .settings-group {
@@ -1662,18 +1640,6 @@ body.reduced-motion .arena-row {
   background: rgba(11, 17, 27, 0.96);
 }
 
-/* Compact secondary rows under Play: restart match + training */
-.overlay-secondary-row,
-.training-row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 0.45rem 0.8rem;
-  margin-top: 0.5rem;
-  text-align: left;
-}
-
 .btn.secondary {
   background: rgba(0, 229, 255, 0.08);
   border-color: rgba(0, 229, 255, 0.55);
@@ -1708,14 +1674,6 @@ body.reduced-motion .arena-row {
   padding: 0.7rem 1.5rem;
   font-size: 1rem;
   letter-spacing: 0.1em;
-}
-
-.overlay-foot {
-  margin: 0.6rem 0 0;
-  font-family: var(--mono);
-  font-size: 0.68rem;
-  letter-spacing: 0.06em;
-  color: var(--text-muted);
 }
 
 /* Gauntlet Run: mode select cards */
@@ -2096,7 +2054,6 @@ body.tutorial-mode #bossHud { display: none !important; }
   to { opacity: 1; }
 }
 
-
 #matchTitle {
   font-family: var(--mono);
   font-size: 0.84em;
@@ -2104,13 +2061,6 @@ body.tutorial-mode #bossHud { display: none !important; }
   letter-spacing: 0.14em;
   text-align: center;
   color: #ffffff;
-}
-
-.race-row {
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-  margin-top: 0.55rem;
 }
 
 .race-label {
@@ -2366,23 +2316,6 @@ body.pursuit-mode #courseSelect { display: none; }
   background: linear-gradient(180deg, rgba(0, 229, 255, 0.55), rgba(0, 229, 255, 0.18));
 }
 
-.building-head strong {
-  display: block;
-  font-family: var(--mono);
-  font-size: 0.78rem;
-  font-weight: 800;
-  letter-spacing: 0.18em;
-  color: var(--quest);
-}
-
-.building-head span {
-  display: block;
-  margin-top: 0.25rem;
-  font-size: 0.72rem;
-  line-height: 1.45;
-  color: var(--text-muted);
-}
-
 /* MVP rooms: tower floor rows stay in DOM (JS dormant) but hidden; rooms 01/02 visible */
 #courseSelect .course-row { display: none; }
 #courseSelect .course-row[data-course="4"],
@@ -2551,9 +2484,6 @@ body.pursuit-mode #courseSelect { display: none; }
   color: var(--text-main);
 }
 
-/* Goal boxes live inside the collapsed Missions details: show only when open + mode matches */
-body.run-mode .missions-details[open] #runGoalBox { display: block; }
-
 /* Pursuit goal strip: sits under the mode cards, shown only in pursuit mode */
 #pursuitGoalBox {
   display: none;
@@ -2571,14 +2501,6 @@ body.run-mode .missions-details[open] #runGoalBox { display: block; }
 
 body.pursuit-mode #pursuitGoalBox { display: block; }
 
-.mode-note {
-  margin: 0.55rem 0 0;
-  font-size: 0.72rem;
-  line-height: 1.45;
-  text-align: left;
-  color: var(--text-muted);
-}
-
 #arenaGoalBox {
   display: none;
   margin-top: 0.5rem;
@@ -2591,8 +2513,6 @@ body.pursuit-mode #pursuitGoalBox { display: block; }
   text-align: left;
   color: var(--text-main);
 }
-
-body:not(.run-mode):not(.pursuit-mode) .missions-details[open] #arenaGoalBox { display: block; }
 
 #arenaGoalBox strong {
   color: var(--hook-left);
@@ -3009,6 +2929,93 @@ body.run-mode #runGrades { display: block; }
 
 .win-actions .btn { flex: 1 1 100%; }
 
+/* ===== Module 2: compact top-centre HUD (single-line scrap strip + slim boss bar) ===== */
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+#topCentreStack { width: min(390px, 94vw); gap: 0.3rem; }
+#matchHud {
+  width: min(360px, 100%);
+  padding: 0.24rem 0.55rem 0.3rem;
+  background: rgba(9, 15, 24, 0.82);
+  border-radius: 7px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+.race-strip { display: flex; align-items: center; gap: 0.45rem; }
+.race-side { display: flex; align-items: center; gap: 0.3rem; flex: 0 0 auto; }
+.race-label { flex: none; font-size: 0.56rem; letter-spacing: 0.1em; }
+.race-score {
+  flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.08em;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  white-space: nowrap;
+}
+.race-sep { opacity: 0.55; }
+.race-target { opacity: 0.78; font-weight: 700; }
+.race-tracks { flex: 1 1 auto; min-width: 56px; display: flex; flex-direction: column; gap: 3px; }
+.race-tracks .race-track { height: 5px; border-radius: 2px; }
+#bossHud { padding: 0.28rem 0.6rem 0.32rem; border-top-width: 2px; border-radius: 7px; }
+.boss-hud-head { font-size: 0.64rem; letter-spacing: 0.12em; }
+.boss-hud-track { height: 7px; margin-top: 0.25rem; }
+.boss-hud-ticks { margin-top: 3px; gap: 3px; }
+.boss-hud-tick { height: 2px; }
+.boss-hud-hint { min-height: 0; margin-top: 0.15rem; font-size: 0.58rem; line-height: 1.25; }
+.boss-hud-hint:empty { display: none; }
+
+/* ===== Module 3: per-variant boss identity colours (HUD bar + incoming banner) ===== */
+#bossHud {
+  --boss-primary: #ff3355;
+  --boss-accent: #ffb3b3;
+  border-color: var(--boss-primary);
+  border-top-color: var(--boss-primary);
+  background: rgba(10, 8, 14, 0.88);
+}
+#bossHudName { color: #fff; letter-spacing: 0.1em; }
+#bossHudPhase { color: var(--boss-accent); }
+.boss-hud-fill {
+  background: linear-gradient(90deg, var(--boss-primary), var(--boss-accent));
+  box-shadow: 0 0 10px var(--boss-primary);
+}
+.boss-hud-tick.done { background: var(--boss-primary); box-shadow: 0 0 6px var(--boss-primary); }
+.boss-hud-hint { color: var(--boss-accent); }
+.boss-hud-hint.danger { color: #ff5a5a; }
+
+#bossBanner {
+  --boss-primary: #ff3355;
+  --boss-accent: #ff8fa3;
+  border-color: var(--boss-primary);
+  border-top-color: var(--boss-primary);
+  background: rgba(10, 8, 14, 0.84);
+  box-shadow: 0 14px 44px rgba(0, 0, 0, 0.65), 0 0 22px var(--boss-primary);
+}
+.boss-banner-kicker { color: var(--boss-accent); }
+.boss-banner-title { color: #fff; text-shadow: 0 0 14px var(--boss-primary); }
+.boss-banner-sub { color: var(--boss-accent); }
+
+.overlay-secondary-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.8rem;
+  margin-top: 0.5rem;
+  text-align: left;
+}
+
 /* Responsive: stack the bottom HUD, shrink corner panels */
 @media (max-width: 1100px) {
   #hud {
@@ -3104,7 +3111,6 @@ body.run-mode #runGrades { display: block; }
   .sb-bot-row { grid-template-columns: minmax(90px, 1.3fr) minmax(72px, 1fr) 0.6fr 0.65fr 0.65fr; font-size: 0.68em; gap: 0.3rem; }
   .controls-list { grid-template-columns: minmax(0, 1fr); }
   .controls-list li { align-items: flex-start; }
-  .controls-list li.control-wide { grid-column: span 1; }
   .control-keys { justify-content: flex-start; text-align: left; }
   .control-name { padding-top: 0.18rem; }
   #controlHint { bottom: 4.7rem; font-size: 0.68em; }
@@ -3286,15 +3292,8 @@ body.touch-ui #controlHint { bottom: 12rem; }
 }
 
 @media (pointer: coarse) {
-  .howto-details[open] #touchHelp { display: block; }
   .weapon-slot { pointer-events: auto; cursor: pointer; }
   #coachTip { bottom: 14.3rem; }
-}
-
-/* Player-visible changelog */
-.overlay-changelog-row {
-  margin: 0.35rem 0 0.55rem;
-  text-align: right;
 }
 .changelog-btn {
   padding: 0.3rem 0.7rem;
@@ -3357,7 +3356,6 @@ body.touch-ui #controlHint { bottom: 12rem; }
   cursor: pointer;
 }
 .changelog-close:hover { color: #fff; }
-
 
 /* ===== Module 1: Menu UX pass — tabbed overlay (PLAY / HOW TO PLAY / SETTINGS) ===== */
 .overlay-card {
@@ -3500,79 +3498,3 @@ body.pursuit-mode #overlayHelpPanel #runGoalBox { display: block; }
   .play-hint { display: none; }
 }
 
-/* ===== Module 2: compact top-centre HUD (single-line scrap strip + slim boss bar) ===== */
-.sr-only {
-  position: absolute !important;
-  width: 1px !important;
-  height: 1px !important;
-  padding: 0 !important;
-  margin: -1px !important;
-  overflow: hidden !important;
-  clip: rect(0, 0, 0, 0) !important;
-  white-space: nowrap !important;
-  border: 0 !important;
-}
-#topCentreStack { width: min(390px, 94vw); gap: 0.3rem; }
-#matchHud {
-  width: min(360px, 100%);
-  padding: 0.24rem 0.55rem 0.3rem;
-  background: rgba(9, 15, 24, 0.82);
-  border-radius: 7px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
-}
-.race-strip { display: flex; align-items: center; gap: 0.45rem; }
-.race-side { display: flex; align-items: center; gap: 0.3rem; flex: 0 0 auto; }
-.race-label { flex: none; font-size: 0.56rem; letter-spacing: 0.1em; }
-.race-score {
-  flex: none;
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.08em;
-  font-family: var(--mono);
-  font-size: 0.74rem;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  color: #fff;
-  white-space: nowrap;
-}
-.race-sep { opacity: 0.55; }
-.race-target { opacity: 0.78; font-weight: 700; }
-.race-tracks { flex: 1 1 auto; min-width: 56px; display: flex; flex-direction: column; gap: 3px; }
-.race-tracks .race-track { height: 5px; border-radius: 2px; }
-#bossHud { padding: 0.28rem 0.6rem 0.32rem; border-top-width: 2px; border-radius: 7px; }
-.boss-hud-head { font-size: 0.64rem; letter-spacing: 0.12em; }
-.boss-hud-track { height: 7px; margin-top: 0.25rem; }
-.boss-hud-ticks { margin-top: 3px; gap: 3px; }
-.boss-hud-tick { height: 2px; }
-.boss-hud-hint { min-height: 0; margin-top: 0.15rem; font-size: 0.58rem; line-height: 1.25; }
-.boss-hud-hint:empty { display: none; }
-
-/* ===== Module 3: per-variant boss identity colours (HUD bar + incoming banner) ===== */
-#bossHud {
-  --boss-primary: #ff3355;
-  --boss-accent: #ffb3b3;
-  border-color: var(--boss-primary);
-  border-top-color: var(--boss-primary);
-  background: rgba(10, 8, 14, 0.88);
-}
-#bossHudName { color: #fff; letter-spacing: 0.1em; }
-#bossHudPhase { color: var(--boss-accent); }
-.boss-hud-fill {
-  background: linear-gradient(90deg, var(--boss-primary), var(--boss-accent));
-  box-shadow: 0 0 10px var(--boss-primary);
-}
-.boss-hud-tick.done { background: var(--boss-primary); box-shadow: 0 0 6px var(--boss-primary); }
-.boss-hud-hint { color: var(--boss-accent); }
-.boss-hud-hint.danger { color: #ff5a5a; }
-
-#bossBanner {
-  --boss-primary: #ff3355;
-  --boss-accent: #ff8fa3;
-  border-color: var(--boss-primary);
-  border-top-color: var(--boss-primary);
-  background: rgba(10, 8, 14, 0.84);
-  box-shadow: 0 14px 44px rgba(0, 0, 0, 0.65), 0 0 22px var(--boss-primary);
-}
-.boss-banner-kicker { color: var(--boss-accent); }
-.boss-banner-title { color: #fff; text-shadow: 0 0 14px var(--boss-primary); }
-.boss-banner-sub { color: var(--boss-accent); }
