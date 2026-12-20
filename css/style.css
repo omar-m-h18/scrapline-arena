@@ -3498,3 +3498,17 @@ body.pursuit-mode #overlayHelpPanel #runGoalBox { display: block; }
   .play-hint { display: none; }
 }
 
+
+
+/* ===== Module 20: grounded floors for arenas 3/5, secret weapons, cheats, killstreaks ===== */
+#hudShield { color: #67e8f9; font-size: 0.92em; margin-left: auto; margin-right: 0.45rem; }
+#streakHud { color: #ffb020; }
+#streakNext { color: var(--text-muted); }
+#streakNext.alert { color: #67e8f9; }
+.weapon-slot[data-weapon="golden_pistol"] .slot-key { color: #ffc83d; }
+.weapon-slot[data-weapon="party_popper"] .slot-key { color: #ff4fd8; }
+body.run-mode #streakStat,
+body.pursuit-mode #streakStat,
+body.tutorial-mode #streakStat { display: none; }
+body.run-mode #hudShield,
+body.pursuit-mode #hudShield { display: none !important; }

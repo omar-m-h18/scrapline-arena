@@ -191,6 +191,7 @@
         <div class="hud-group hud-left vitals-panel">
           <div class="vital-row">
             <span class="hud-label">HULL</span>
+            <span id="hudShield" class="hud-value" style="display:none;">+0</span>
             <span id="hudHealth" class="hud-value">100</span>
           </div>
           <div class="bar-track">
@@ -241,6 +242,8 @@
             <span class="slot-ammo">—</span>
           </div>
           <div class="weapon-slot locked" data-weapon="arc"><span class="slot-key">6</span><span class="slot-name">Arc Lance</span><span class="slot-lock">LOCKED</span><span class="slot-ammo">—</span></div>
+          <div class="weapon-slot locked" data-weapon="golden_pistol"><span class="slot-key">7</span><span class="slot-name">Golden</span><span class="slot-lock">SECRET</span><span class="slot-ammo">—</span></div>
+          <div class="weapon-slot locked" data-weapon="party_popper"><span class="slot-key">8</span><span class="slot-name">Party</span><span class="slot-lock">SECRET</span><span class="slot-ammo">—</span></div>
         </div>
 
         <div class="hud-group hud-right">
@@ -249,6 +252,11 @@
             <span id="speedState"></span>
             <span class="speed-sub">slide 3+</span>
             <span id="hudSpeed" class="hud-value">0 m/s</span>
+          </div>
+          <div class="hud-stat" id="streakStat">
+            <span class="hud-label">STREAK</span>
+            <span id="streakHud" class="hud-value">0</span>
+            <span id="streakNext" class="speed-sub">NEXT: DRONE 3</span>
           </div>
           <div class="hud-stat run-hide arena-hide-score">
             <span class="hud-label">Score</span>
@@ -300,9 +308,9 @@
             <div id="arenaSelect" role="group" aria-label="Arena">
               <button class="arena-row active" type="button" data-arena="classic"><span class="arena-num">01</span><span class="arena-name">SALVAGE YARD</span><span class="arena-idea">Auto salvage yard — entry container gates, crusher shed, car-cube piles, gantry crane.</span><span class="arena-size">60&times;60</span></button>
               <button class="arena-row" type="button" data-arena="foundry"><span class="arena-num">02</span><span class="arena-name">STEEL MILL</span><span class="arena-idea">Furnace hall — blast furnace + charging catwalk ring, brick chimneys, ladle bay, ingot stacks.</span><span class="arena-size">80&times;80</span></button>
-              <button class="arena-row" type="button" data-arena="spire"><span class="arena-num">03</span><span class="arena-name">OFFSHORE RIG</span><span class="arena-idea">Offshore platform — drill floor + derrick, pipe deck, helideck and accommodation block over open sea.</span><span class="arena-size">88&times;88</span></button>
+              <button class="arena-row" type="button" data-arena="spire"><span class="arena-num">03</span><span class="arena-name">OFFSHORE RIG</span><span class="arena-idea">Offshore platform on a grounded steel-deck floor — drill floor + derrick, pipe deck, helideck and accommodation block.</span><span class="arena-size">88&times;88</span></button>
               <button class="arena-row" type="button" data-arena="crater"><span class="arena-num">04</span><span class="arena-name">QUARRY PIT</span><span class="arena-idea">Terraced quarry — crusher house + conveyor gantry, rock bench tiers, 12 m rock pillars.</span><span class="arena-size">76&times;76</span></button>
-              <button class="arena-row" type="button" data-arena="shatter"><span class="arena-num">05</span><span class="arena-name">VIADUCT DEMOLITION</span><span class="arena-idea">Twin severed viaduct decks over the ravine — piers, girder bridges, dropped span, wrecking crane.</span><span class="arena-size">96&times;96</span></button>
+              <button class="arena-row" type="button" data-arena="shatter"><span class="arena-num">05</span><span class="arena-name">VIADUCT DEMOLITION</span><span class="arena-idea">Twin severed viaduct decks on a grounded concrete works floor — piers, girder bridges, dropped span, wrecking crane.</span><span class="arena-size">96&times;96</span></button>
             </div>
             <div id="courseSelect">
               <button class="course-row" type="button" data-course="5"><span class="course-num">02</span><span class="course-name course-title">ROOM 02 · LONG SHOT</span><span class="course-idea">Pad · grapple · wallride — harder line, exit straight ahead</span><span class="course-best">--:--</span><span class="course-grade"></span><span class="course-targets"></span></button>
@@ -451,6 +459,7 @@
       <p class="overlay-kicker">Scrapline Arena // Patch Notes</p>
       <h2>Changelog</h2>
       <ul class="changelog-list">
+        <li><strong>v0.22</strong> — Arenas 3 and 5 now have a real grounded floor: Offshore Rig is a solid steel-deck floor and Viaduct Demolition a concrete floor at ground level like arenas 1/2/4 (structures rest on the floor, painted lane markings and hazard strips, no scenery water plane, no void). Added two secret weapons (Golden Scrapper pistol, Party Popper cannon) hidden on high landmarks — find the glowing crates or use the cheat codes. Cheat codes (arena): GOLD, PARTY, IDDQD (20s invulnerable), IDKFA (full arsenal), Konami (Golden Age). Killstreak rewards: 3 kills Watchdog Drone, 5 kills Mortar Strike, 7 kills Aegis Overdrive (shield + faster fire).</li>
         <li><strong>v0.21</strong> — Offshore Rig and Viaduct Demolition now have a clearly visible textured water/river surface with foam wakes, channels and shoals instead of a flat dark plane; the boss escalates the longer it stays alive after its entrance (bigger, more max HP + healed by the gain, stronger slams/bolts, faster, up to 5 stacks, shown as <strong>×N</strong> in the boss bar); scattered floor-spike hazards (orange danger ring, 8 damage + knockback on a short tick) added across all five arenas; HUD/README decisions logged.</li>
         <li><strong>v0.20</strong> — Fixed the boss drop being impossible to collect (the drop object was missing its Z coordinate, so the pickup check compared against NaN and the weapon always expired after 25 s). Fixed visual z-fighting on crate/beam tops (skin bands sat flush on block faces) and where painted floor markings cross (each colour layer now has its own tiny height); wide decks/catwalks are treated as decks, not beams. Offshore Rig layout rebuilt: a real connected rig — spawn step and approach deck, supply deck and pipe deck, flush bridges to the drill floor and process deck, a stair route up to the helideck, accommodation deck with bridge, every deck on legs reaching the sea, flare tower and pedestal crane standing in the water, pickup/pad positions updated; the island boss now spawns on a full deck, not a tiny auto slab. Viaduct Demolition piers, crane, rubble steps and plaza legs now reach down into the sea, and island arena walls extend below the water line.</li>
         <li><strong>v0.19</strong> — Removed leftover skyline pillars/props outside the arena walls and the stray non-solid column inside Steel Mill; Salvage Yard’s floor is brighter with a higher-contrast asphalt texture and painted expansion-joint grid so it reads clearly on low tiers; toast notifications now anchor below the top-centre HUD (never covering the compass/scrap strip/boss bar); HUD CSS cleaned up (responsive rules restored, dead rules removed); Quarry Pit blurb typo fixed.</li>

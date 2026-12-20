@@ -101,5 +101,32 @@
     "infinite": false,
     "super": true,
     "duration": 12
+  },
+  "golden_pistol": {
+    "name": "Golden Scrapper",
+    "kind": "hitscan",
+    "maxAmmo": 12,
+    "cooldown": 0.3,
+    "reloadTime": 2.2,
+    "damage": 55,
+    "knockback": 12,
+    "color": 16762941,
+    "vmColor": 14260754,
+    "infinite": true,
+    "secret": true
+  },
+  "party_popper": {
+    "name": "Party Popper",
+    "kind": "spread",
+    "maxAmmo": 10,
+    "cooldown": 0.55,
+    "damage": 16,
+    "pellets": 9,
+    "spread": 0.12,
+    "knockback": 10,
+    "color": 16732120,
+    "vmColor": 16732120,
+    "infinite": false,
+    "secret": true
   }
 }

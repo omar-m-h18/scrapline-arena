@@ -78,9 +78,9 @@ real colliders. Gauntlet Run and Pursuit Escape always use a separate frozen bas
 | --- | --- | --- |
 | Salvage Yard | 60×60 | Bespoke auto-salvage layout — entry container gates, crusher shed (roof pickup), car-cube piles, scrap-bale stack, gantry crane spanning the north yard, compactor hall, yard office (55m hook range). |
 | Steel Mill | 80×80 | Bespoke furnace hall — 13×18×13 blast furnace with a y=6 charging catwalk ring, twin brick chimneys, ladle bay (roof pickup), ingot stacks, rolling mill line, control pulpit (62m hook range). |
-| Offshore Rig | 88×88 | Bespoke island cluster over the sea — spawn step → approach deck → west spur → supply deck → pipe bridge → pipe deck (racks) → flush bridge → drill floor (derrick + rig housing) → flush bridge → process deck; stair route (gangway + 2 landings) up to the helideck; accommodation deck + bridge; all decks on legs reaching the sea, flare tower + pedestal crane standing in the water. No floor; falling downs you (66m hook range). |
+| Offshore Rig | 88×88 | Grounded steel-deck rig yard (solid textured floor, painted lane/hazard markings) — spawn bay → approach deck → west spur → supply deck → pipe bridge → pipe deck (racks) → flush bridge → drill floor (derrick + rig housing) → flush bridge → process deck; stair route up to the helideck; accommodation deck + bridge; decks on floor-rooted legs, flare tower + pedestal crane standing on the deck floor (66m hook range). |
 | Quarry Pit | 76×76 | Bespoke terraced quarry — crusher house + hopper (roof pickup), conveyor gantry, rock bench tiers (1.5 m / 3.0 m), three 12 m rock pillars, loading ramp, site magazine (58m hook range). |
-| Viaduct Demolition | 96×96 | Bespoke twin-viaduct layout over ravine water — plaza + rubble climb, west and east highway decks on concrete piers, two girder bridges, dropped broken span, jersey barriers, wrecking crane (70m hook range). |
+| Viaduct Demolition | 96×96 | Grounded twin-viaduct works on a solid concrete floor with painted road/perimeter/hazard markings — spawn apron + plaza, rubble climb, west and east highway decks on piers, two girder bridges, dropped broken span, jersey barriers, wrecking crane (70m hook range). |
 
 Movement is deliberately a touch slower than a pure speedrun feel: gravity is gentler
 in Arena Combat, jumps arc slower, and grapple pull/reel are toned down so swings stay
@@ -392,6 +392,12 @@ baseline in the table above (Juggernaut 180 hull shotgun volleys; Assault 120 hu
 pulse bursts; Sniper 90 hull with a 0.85s telegraph). Changes apply when a bot next
 reboots — mid-burst behavior never mutates — and persist under
 `scraplineDifficulty.v1`.
+
+### Secret weapons, cheat codes & killstreak rewards (v0.22)
+
+- **Secret weapon crates** — each arena hides two glowing crates on high landmarks: the gold crate unlocks the **Golden Scrapper** (infinite-ammo high-damage pistol, slot 7); the pink crate unlocks the **Party Popper** (9-pellet pink cannon, slot 8). Crates can be found by grappling up or granted by cheat codes.
+- **Cheat codes** (typed letters, arena gameplay only, 2.5 s between keys; a cheated match is flagged and does not save arena best scores): `GOLD` → Golden Scrapper, `PARTY` → Party Popper, `IDDQD` → 20 s invulnerability, `IDKFA` → all six normal weapons with full ammo, Konami `↑ ↑ ↓ ↓ ← → ← → B A` → Golden Age (all weapons + both secrets).
+- **Killstreak rewards** (consecutive kills in one life, reset on death): 3 kills → **Watchdog Drone** (orbits the player 18 s, auto-fires weak bolts at the nearest bot); 5 kills → **Mortar Strike** (three telegraphed shells on bot positions, 55 dmg, 5.5 m blast, bots only); 7 kills → **Aegis Overdrive** (12 s 60-point overshield absorbed before hull + faster fire-rate). Every +3 kills after 7 relaunches the drone. The right-hand HUD panel shows `STREAK`, the next tier, and active reward timers; streak-reward kills do not advance the streak.
 
 ## Structure
 

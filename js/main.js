@@ -17,6 +17,9 @@
   var hudSpeedEl = document.getElementById('hudSpeed');
   var hudChargeEl = document.getElementById('hudCharge');
   var hudScoreEl = document.getElementById('hudScore');
+  var hudShieldEl = document.getElementById('hudShield');
+  var streakHudEl = document.getElementById('streakHud');
+  var streakNextEl = document.getElementById('streakNext');
 
   // --- Designer-lane DOM contract (guarded: may be absent, never fatal) ---
   var minimapEl = document.getElementById('minimap');
@@ -1673,6 +1676,396 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     group.add(ringMesh);
   }
 
+  // ---- Secret (easter-egg) weapon crates, cheat codes, killstreak rewards ----
+
+  function buildEggPickups(group, list, scale) {
+    var out = [];
+    if (!list || !list.length) return out;
+    var sps = (typeof scale === 'number' && scale > 0) ? scale : 1;
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i];
+      if (!e || !e.length) continue;
+      var type = e[0];
+      var color = (type === 'golden_pistol') ? 0xffc83d : 0xff4fd8;
+      var x = e[1] * sps, y = e[2], z = e[3] * sps;
+      var entries = [
+        { geom: boxGeom(0.62, 0.62, 0.62), x: 0, y: 0, z: 0 },
+        { geom: boxGeom(0.8, 0.16, 0.8), x: 0, y: 0.04, z: 0 },
+        { geom: boxGeom(0.16, 0.86, 0.16), x: 0, y: 0.04, z: 0 },
+        { geom: boxGeom(0.14, 0.14, 0.9), x: 0, y: 0.2, z: 0 }
+      ];
+      var mesh = new THREE.Mesh(mergePartGeoms(entries), new THREE.MeshStandardMaterial({ color: color, emissive: color, emissiveIntensity: 0.55, roughness: 0.35, metalness: 0.4 }));
+      mesh.position.set(x, y, z);
+      group.add(mesh);
+      registerLambertMesh(mesh, false);
+      out.push({ type: type, x: x, y: y, baseY: y, z: z, mesh: mesh, collected: false });
+    }
+    return out;
+  }
+
+  function updateEggPickups(dt) {
+    if (gameMode !== 'arena' || tutorialActive) return;
+    if (!EGG_PICKUPS.length) return;
+    for (var i = 0; i < EGG_PICKUPS.length; i++) {
+      var e = EGG_PICKUPS[i];
+      if (e.collected || !e.mesh) continue;
+      e.mesh.rotation.y += 1.5 * dt;
+      e.mesh.position.y = e.baseY + Math.sin(simNow * 2.2 + i) * 0.12;
+      var dx = playerPos.x - e.x, dy = playerPos.y - e.y, dz = playerPos.z - e.z;
+      if (dx * dx + dy * dy + dz * dz < 2.4 * 2.4) {
+        e.collected = true;
+        e.mesh.visible = false;
+        unlockSecretWeapon(e.type, true);
+      }
+    }
+  }
+
+  function unlockSecretWeapon(type, announce) {
+    var w = WEAPONS[type];
+    if (!w) return false;
+    ownedWeapons[type] = true;
+    ammoStore[type] = (ammoStore[type] && ammoStore[type] > 0) ? ammoStore[type] : w.maxAmmo;
+    equipWeapon(type);
+    if (announce) {
+      addKillfeed('SECRET UNLOCKED — ' + w.name.toUpperCase());
+      showToast('SECRET WEAPON — ' + w.name.toUpperCase());
+    }
+    updateHUD();
+    return true;
+  }
+
+  function grantFullArsenal() {
+    var ids = ['pistol', 'pulse', 'shotgun', 'railgun', 'rpg', 'arc'];
+    for (var i = 0; i < ids.length; i++) {
+      var t = ids[i];
+      ownedWeapons[t] = true;
+      ammoStore[t] = WEAPONS[t] ? WEAPONS[t].maxAmmo : 0;
+    }
+    updateHUD();
+  }
+
+  function triggerCheat(kind) {
+    if (gameMode !== 'arena' || tutorialActive) return false;
+    if (overlayEl && overlayEl.classList && !overlayEl.classList.contains('hidden')) return false;
+    matchCheated = true;
+    var label = '';
+    if (kind === 'golden') {
+      unlockSecretWeapon('golden_pistol', false);
+      matchCheatFlags.golden = true;
+      label = 'GOLD — GOLDEN SCRAPPER UNLOCKED';
+    } else if (kind === 'party') {
+      unlockSecretWeapon('party_popper', false);
+      matchCheatFlags.party = true;
+      label = 'PARTY — PARTY POPPER UNLOCKED';
+    } else if (kind === 'invuln') {
+      cheatInvulnUntil = simNow + 20;
+      matchCheatFlags.invuln = true;
+      label = 'IDDQD — INVULNERABLE FOR 20s';
+    } else if (kind === 'arsenal') {
+      grantFullArsenal();
+      matchCheatFlags.arsenal = true;
+      label = 'IDKFA — FULL ARSENAL';
+    } else if (kind === 'goldenage') {
+      unlockSecretWeapon('golden_pistol', false);
+      unlockSecretWeapon('party_popper', false);
+      grantFullArsenal();
+      matchCheatFlags.goldenage = true;
+      label = 'GOLDEN AGE — EVERY WEAPON UNLOCKED';
+    } else {
+      return false;
+    }
+    addKillfeed('CHEAT: ' + label.split(' — ')[0]);
+    showToast(label);
+    setStatus(label + ' · records off for this match');
+    cheatBuffer = '';
+    return true;
+  }
+
+  function triggerCheatByName(codeRaw) {
+    var code = String(codeRaw || '').toLowerCase();
+    if (code === 'gold' || code === 'golden') return triggerCheat('golden');
+    if (code === 'party') return triggerCheat('party');
+    if (code === 'iddqd') return triggerCheat('invuln');
+    if (code === 'idkfa') return triggerCheat('arsenal');
+    if (code === 'uuddlrlrba' || code === 'konami' || code === 'goldenage') return triggerCheat('goldenage');
+    return false;
+  }
+
+  // Typed cheat-code buffer: letters (a-z) and arrow keys as u/d/l/r,
+  // flushed after 2.5s of inactivity. Observed passively from keydown; only
+  // fires in live arena gameplay (menu hidden, not tutorial/run/pursuit).
+  function cheatFeed(e, tagNow) {
+    if (!e || e.repeat) return;
+    if (tagNow === 'INPUT' || tagNow === 'SELECT' || tagNow === 'TEXTAREA') return;
+    if (simNow - cheatBufferAt > 2.5) cheatBuffer = '';
+    var ch = '';
+    if (e.key && e.key.length === 1) ch = e.key.toLowerCase();
+    else if (e.code === 'ArrowUp') ch = 'u';
+    else if (e.code === 'ArrowDown') ch = 'd';
+    else if (e.code === 'ArrowLeft') ch = 'l';
+    else if (e.code === 'ArrowRight') ch = 'r';
+    if (!ch || ch < 'a' || ch > 'z') return;
+    cheatBufferAt = simNow;
+    cheatBuffer = (cheatBuffer + ch).slice(-24);
+    if (gameMode !== 'arena' || tutorialActive) return;
+    if (overlayEl && overlayEl.classList && !overlayEl.classList.contains('hidden')) return;
+    var codes = ['gold', 'party', 'iddqd', 'idkfa', 'uuddlrlrba'];
+    for (var ci = 0; ci < codes.length; ci++) {
+      var cd = codes[ci];
+      if (cheatBuffer.length >= cd.length && cheatBuffer.slice(-cd.length) === cd) {
+        triggerCheatByName(cd);
+        break;
+      }
+    }
+  }
+
+  // ---- Killstreak rewards (COD-style): 3 drone, 5 mortar, 7 Aegis ----
+
+  function ensureWatchdogDrone() {
+    if (watchdogDrone) return watchdogDrone;
+    var g = new THREE.Group();
+    var armEntries = [
+      { geom: boxGeom(0.34, 0.12, 0.34), x: 0, y: 0, z: 0 },
+      { geom: boxGeom(0.7, 0.045, 0.07), x: 0, y: 0.03, z: 0.06 },
+      { geom: boxGeom(0.07, 0.045, 0.7), x: 0.06, y: 0.03, z: 0 }
+    ];
+    var bodyMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.5, metalness: 0.45 });
+    var eyeMat = new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x22d3ee, emissiveIntensity: 0.9, roughness: 0.3 });
+    var body = new THREE.Mesh(mergePartGeoms(armEntries), bodyMat);
+    registerLambertMesh(body, false);
+    var eye = new THREE.Mesh(sphereGeom(0.09, 8, 6), eyeMat);
+    eye.position.set(0, -0.08, 0.12);
+    registerLambertMesh(eye, false);
+    var ring = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.035, 5, 18), new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.55, depthWrite: false }));
+    ring.rotation.x = Math.PI / 2;
+    g.add(body);
+    g.add(eye);
+    g.add(ring);
+    g.visible = false;
+    scene.add(g);
+    watchdogDrone = { group: g, active: false, expireAt: 0, nextShotAt: 0, pos: new THREE.Vector3(), initialized: false };
+    return watchdogDrone;
+  }
+
+  function activateWatchdogDrone() {
+    var d = ensureWatchdogDrone();
+    d.active = true;
+    d.expireAt = simNow + WATCHDOG_DURATION;
+    d.nextShotAt = simNow + 0.45;
+    d.group.visible = true;
+    if (!d.initialized) {
+      d.initialized = true;
+      d.pos.set(playerPos.x + 1.6, playerPos.y + 2.6, playerPos.z - 1.4);
+    }
+    updateStreakHud();
+  }
+
+  function updateWatchdogDrone(dt) {
+    var d = watchdogDrone;
+    if (!d) return;
+    if (!d.active) {
+      if (d.group.visible) d.group.visible = false;
+      return;
+    }
+    if (simNow >= d.expireAt) {
+      d.active = false;
+      d.group.visible = false;
+      updateStreakHud();
+      return;
+    }
+    var orbitAng = simNow * 1.25;
+    var wantX = playerPos.x + Math.cos(orbitAng) * 2.1;
+    var wantY = playerPos.y + 2.5 + Math.sin(simNow * 2.6) * 0.18;
+    var wantZ = playerPos.z + Math.sin(orbitAng) * 2.1;
+    var follow = Math.min(1, 6.5 * dt);
+    d.pos.x += (wantX - d.pos.x) * follow;
+    d.pos.y += (wantY - d.pos.y) * follow;
+    d.pos.z += (wantZ - d.pos.z) * follow;
+    d.group.position.copy(d.pos);
+    d.group.rotation.y = -(orbitAng + Math.PI / 2);
+    if (simNow < d.nextShotAt) return;
+    var best = null, bestD = 32 * 32;
+    for (var i = 0; i < bots.length; i++) {
+      var b = bots[i];
+      if (!b || !b.alive) continue;
+      var bx = b.pos.x - d.pos.x, bz = b.pos.z - d.pos.z;
+      var dd = bx * bx + bz * bz;
+      if (dd < bestD) { bestD = dd; best = b; }
+    }
+    if (!best) { d.nextShotAt = simNow + 0.35; return; }
+    d.nextShotAt = simNow + 0.55;
+    watchdogTmpFrom.set(d.pos.x, d.pos.y - 0.08, d.pos.z);
+    watchdogTmpTo.set(best.pos.x, best.pos.y + 0.3 * best.classScale, best.pos.z);
+    spawnTracer(watchdogTmpFrom, watchdogTmpTo, 0x22d3ee, 0.035, 0.12);
+    spawnExplosion(watchdogTmpTo, 0x22d3ee, 0.32);
+    watchdogTmpDir.subVectors(watchdogTmpTo, watchdogTmpFrom).normalize();
+    damageBot(best, 7, watchdogTmpDir, 2, true);
+  }
+
+  function acquireMortarRing() {
+    for (var i = 0; i < mortarRingPool.length; i++) {
+      if (!mortarRingPool[i].visible) return mortarRingPool[i];
+    }
+    var mat = new THREE.MeshBasicMaterial({ color: 0xff7a2a, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false });
+    var ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.075, 6, 32), mat);
+    ring.rotation.x = Math.PI / 2;
+    ring.visible = false;
+    scene.add(ring);
+    mortarRingPool.push(ring);
+    return ring;
+  }
+
+  function clearMortarStrike() {
+    for (var i = 0; i < MORTAR_SHELLS.length; i++) {
+      var s = MORTAR_SHELLS[i];
+      if (s.ring) s.ring.visible = false;
+    }
+    MORTAR_SHELLS.length = 0;
+  }
+
+  function callMortarStrike() {
+    clearMortarStrike();
+    var targets = [];
+    for (var i = 0; i < bots.length; i++) {
+      var b = bots[i];
+      if (b && b.alive) targets.push(b);
+    }
+    if (!targets.length) {
+      showToast('MORTAR STRIKE — NO TARGETS');
+      return;
+    }
+    targets.sort(function (a, c) { return a.pos.distanceToSquared(playerPos) - c.pos.distanceToSquared(playerPos); });
+    for (var k = 0; k < 3; k++) {
+      var t = targets[k % targets.length];
+      var jitter = (k > 0) ? 2.6 : 0;
+      var tx = t.pos.x + (jitter ? (Math.random() - 0.5) * jitter : 0);
+      var tz = t.pos.z + (jitter ? (Math.random() - 0.5) * jitter : 0);
+      var ty = Math.max(0.05, t.pos.y - (t.classScale || 1) * 0.4);
+      var ring = acquireMortarRing();
+      ring.position.set(tx, ty + 0.14, tz);
+      ring.scale.setScalar(MORTAR_RADIUS * 0.25);
+      ring.material.opacity = 0.45;
+      ring.visible = true;
+      MORTAR_SHELLS.push({ x: tx, y: ty, z: tz, radius: MORTAR_RADIUS, startAt: simNow, at: simNow + 1.15 + k * 0.65, ring: ring });
+    }
+  }
+
+  function updateMortarStrike(dt) {
+    if (!MORTAR_SHELLS.length) return;
+    for (var j = MORTAR_SHELLS.length - 1; j >= 0; j--) {
+      var s = MORTAR_SHELLS[j];
+      var total = Math.max(0.01, s.at - s.startAt);
+      var p = Math.max(0, Math.min(1, 1 - (s.at - simNow) / total));
+      if (s.ring) {
+        s.ring.scale.setScalar(s.radius * (0.25 + 0.75 * p));
+        s.ring.material.opacity = 0.3 + 0.45 * p;
+      }
+      if (simNow >= s.at) {
+        if (s.ring) s.ring.visible = false;
+        spawnExplosion(watchdogTmpTo.set(s.x, s.y + 0.35, s.z), 0xff7a2a, 2.2);
+        addTrauma(0.35);
+        var aliveSnapshot = bots.slice();
+        for (var bi = 0; bi < aliveSnapshot.length; bi++) {
+          var b = aliveSnapshot[bi];
+          if (!b || !b.alive) continue;
+          var bdx = b.pos.x - s.x, bdz = b.pos.z - s.z;
+          var bdy = b.pos.y - s.y;
+          if (bdx * bdx + bdz * bdz <= s.radius * s.radius && Math.abs(bdy) <= 5) {
+            var dist = Math.sqrt(bdx * bdx + bdz * bdz) || 0.001;
+            watchdogTmpDir.set(bdx / dist, 0.2, bdz / dist);
+            damageBot(b, MORTAR_DAMAGE, watchdogTmpDir, 10, true);
+          }
+        }
+        MORTAR_SHELLS.splice(j, 1);
+      }
+    }
+  }
+
+  function activateAegisOverdrive() {
+    aegisUntil = simNow + AEGIS_DURATION;
+    playerOvershield = AEGIS_SHIELD;
+    updateHUD();
+    updateStreakHud();
+  }
+
+  function announceStreak(label, msg) {
+    addKillfeed(label + ' — STREAK REWARD');
+    showToast(msg);
+    setStatus(msg);
+  }
+
+  function registerStreakKill() {
+    if (gameMode !== 'arena' || tutorialActive) return;
+    lifeKillStreak += 1;
+    var s = lifeKillStreak;
+    if (s === STREAK_DRONE_AT) {
+      activateWatchdogDrone();
+      announceStreak('WATCHDOG DRONE', 'STREAK 3 — WATCHDOG DRONE ONLINE');
+    } else if (s === STREAK_MORTAR_AT) {
+      callMortarStrike();
+      announceStreak('MORTAR STRIKE', 'STREAK 5 — MORTAR STRIKE INBOUND');
+    } else if (s === STREAK_AEGIS_AT) {
+      activateAegisOverdrive();
+      announceStreak('AEGIS OVERDRIVE', 'STREAK 7 — AEGIS OVERDRIVE: SHIELD + FAST FIRE');
+    } else if (s > STREAK_AEGIS_AT && (s - STREAK_AEGIS_AT) % 3 === 0) {
+      activateWatchdogDrone();
+      announceStreak('WATCHDOG DRONE', 'STREAK ' + s + ' — WATCHDOG DRONE RELAUNCHED');
+    }
+    updateStreakHud();
+  }
+
+  function updateStreakHud() {
+    if (!streakHudEl && !streakNextEl) return;
+    var s = lifeKillStreak || 0;
+    var droneRem = (watchdogDrone && watchdogDrone.active) ? Math.max(0, watchdogDrone.expireAt - simNow) : 0;
+    var aegisRem = Math.max(0, aegisUntil - simNow);
+    var parts = [];
+    if (droneRem > 0) parts.push('DRONE ' + Math.ceil(droneRem) + 's');
+    if (aegisRem > 0) parts.push('AEGIS ' + Math.ceil(aegisRem) + 's');
+    if (MORTAR_SHELLS.length > 0) parts.push('MORTAR INBOUND');
+    var nextTxt;
+    if (s < STREAK_DRONE_AT) nextTxt = 'NEXT: DRONE ' + (STREAK_DRONE_AT - s) + ' TO GO';
+    else if (s < STREAK_MORTAR_AT) nextTxt = 'NEXT: MORTAR ' + (STREAK_MORTAR_AT - s) + ' TO GO';
+    else if (s < STREAK_AEGIS_AT) nextTxt = 'NEXT: AEGIS ' + (STREAK_AEGIS_AT - s) + ' TO GO';
+    else nextTxt = 'MAX TIER';
+    if (parts.length) nextTxt = parts.join(' · ');
+    var key = s + '|' + nextTxt;
+    if (key === lastStreakHudKey) return;
+    lastStreakHudKey = key;
+    setText(streakHudEl, String(s));
+    setText(streakNextEl, nextTxt);
+  }
+
+  function updateStreakSystems(dt) {
+    if (gameMode !== 'arena') {
+      if (watchdogDrone && watchdogDrone.active) { watchdogDrone.active = false; watchdogDrone.group.visible = false; }
+      if (MORTAR_SHELLS.length) clearMortarStrike();
+      if (aegisUntil || playerOvershield) { aegisUntil = 0; playerOvershield = 0; }
+      return;
+    }
+    updateWatchdogDrone(dt);
+    updateMortarStrike(dt);
+    if (aegisUntil && simNow >= aegisUntil) {
+      aegisUntil = 0;
+      if (playerOvershield > 0) playerOvershield = 0;
+      updateHUD();
+    }
+    updateStreakHud();
+  }
+
+  function resetStreakRewards() {
+    lifeKillStreak = 0;
+    aegisUntil = 0;
+    playerOvershield = 0;
+    if (watchdogDrone && watchdogDrone.active) {
+      watchdogDrone.active = false;
+      watchdogDrone.group.visible = false;
+    }
+    clearMortarStrike();
+    lastStreakHudKey = '';
+    updateStreakHud();
+  }
+
   function updateArenaSpikes(dt) {
     if (spikeTickCd > 0) spikeTickCd = Math.max(0, spikeTickCd - dt);
     if (gameMode !== 'arena' || tutorialActive || playerDead) return;
@@ -1798,6 +2191,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     buildVariantTerrain(group, def);
     buildArenaRealism(group, def, scaledBlocks, collector);
     buildArenaSpikes(group, def.spikes, scaleXZ);
+    var eggPickupsBuilt = buildEggPickups(group, def.eggPickups, scaleXZ);
 
     var rings = [];
     if (!(def.realism && def.realism.holoRings === false)) {
@@ -1823,7 +2217,8 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       pickupPositions: def.pickupPositions,
       padPositions: def.padPositions,
       botSpawns: def.botSpawns,
-      spikes: def.spikes || []
+      spikes: def.spikes || [],
+      eggPickups: eggPickupsBuilt
     };
   }
 
@@ -1928,6 +2323,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       }
     }
     spikeTickCd = 0;
+    EGG_PICKUPS = variant.eggPickups || [];
     if (pickups && variant.pickupPositions) {
       for (var pui = 0; pui < variant.pickupPositions.length && pui < pickups.length; pui++) {
         var pp = variant.pickupPositions[pui];
@@ -3070,6 +3466,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
   }
 
   function bumpArenaBest() {
+    if (matchCheated) return;
     if (score > arenaBestScore) {
       arenaBestScore = score;
       try {
@@ -3083,7 +3480,9 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       pulse: 'Pulse locked — grab the yellow pulse icon ahead (low crate)',
       shotgun: 'Shotgun locked — grab the orange shotgun icon (west platform)',
       railgun: 'Railgun locked — grab the cyan railgun icon (center platform)',
-      rpg: 'RPG locked — grab the red RPG icon (east platform)'
+      rpg: 'RPG locked — grab the red RPG icon (east platform)',
+      golden_pistol: 'Golden Scrapper is a secret — find the hidden gold crate on a high landmark or type GOLD',
+      party_popper: 'Party Popper is a secret — find the hidden party crate on a high landmark or type PARTY'
     };
     return msgs[wt] || (WEAPONS[wt] ? WEAPONS[wt].name + ' locked' : 'Weapon locked');
   }
@@ -3288,6 +3687,12 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         sfxTone(ctx, t0, 0.28, 'sawtooth', 1200, 140, 0.34, 'bandpass', 1400, 380);
         sfxTone(ctx, t0, 0.22, 'sine', 110, 38, 0.4);
         sfxNoise(ctx, t0, 0.2, 0.3, 'highpass', 2000, 800);
+      } else if (weaponType === 'golden_pistol') {
+        sfxTone(ctx, t0, 0.14, 'triangle', 920, 240, 0.36, 'lowpass', 3000, 1200);
+        sfxTone(ctx, t0, 0.1, 'sine', 220, 90, 0.25);
+      } else if (weaponType === 'party_popper') {
+        sfxTone(ctx, t0, 0.16, 'square', 520, 1100, 0.26, 'bandpass', 1800, 2600);
+        sfxNoise(ctx, t0, 0.18, 0.3, 'highpass', 1600, 900);
       } else if (weaponType === 'pulse') {
         sfxTone(ctx, t0, 0.075, 'sawtooth', 1180, 310, 0.26, 'lowpass', 2600, 900);
       } else if (weaponType === 'shotgun') {
@@ -3549,6 +3954,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     hideDeathScreen();
     multikillCount = 0;
     multikillUntil = 0;
+    resetStreakRewards();
     playerHealth = 100;
     playerBattery = 100;
     vignetteAmt = 0;
@@ -3604,6 +4010,19 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
 
   function damagePlayer(dmg, sourceLabel, sourcePos) {
     if (playerDead) return;
+    // IDDQD cheat: temporary invulnerability
+    if (simNow < cheatInvulnUntil) return;
+    // AEGIS overdrive overshield absorbs damage before hull (not void falls)
+    if (playerOvershield > 0 && sourceLabel !== 'VOID') {
+      var absorbedShield = Math.min(playerOvershield, dmg);
+      playerOvershield = Math.max(0, playerOvershield - absorbedShield);
+      dmg -= absorbedShield;
+      updateHUD();
+      if (dmg <= 0) {
+        addTrauma(0.18);
+        return;
+      }
+    }
     addTrauma(0.3);
     playDamageSfx(dmg);
     // Compute attacker bearing BEFORE any death respawn resets playerPos/yaw
@@ -3681,7 +4100,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     console.error('Weapon data missing — check weapons.json');
   }
 
-  var WEAPON_ORDER = ['pistol', 'pulse', 'shotgun', 'railgun', 'rpg', 'arc'];
+  var WEAPON_ORDER = ['pistol', 'pulse', 'shotgun', 'railgun', 'rpg', 'arc', 'golden_pistol', 'party_popper'];
   // Temporary superweapons dropped by the boss (never cycled by Q/digits; the
   // pickup equips them and they expire on timer or ammo depletion).
   var SUPER_WEAPON_IDS = ['super_minigun', 'super_rail'];
@@ -3700,6 +4119,34 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
   var reloadTimer = 0;
   var pistolReloadLeft = 0;
   var playerChoke = false;
+
+  // ---- Module 20: secret (easter-egg) weapons, cheat codes, killstreak rewards ----
+  var SECRET_WEAPON_IDS = ['golden_pistol', 'party_popper'];
+  var EGG_PICKUPS = [];          // active variant: [{type, x, y, z, baseY, mesh, collected}]
+  var cheatInvulnUntil = 0;
+  var matchCheated = false;
+  var cheatBuffer = '';
+  var cheatBufferAt = -9999;
+  var matchCheatFlags = { golden: false, party: false, invuln: false, arsenal: false, goldenage: false };
+  var lifeKillStreak = 0;
+  var aegisUntil = 0;
+  var playerOvershield = 0;
+  var AEGIS_DURATION = 12;
+  var AEGIS_SHIELD = 60;
+  var AEGIS_FIRE_RATE = 0.7;
+  var WATCHDOG_DURATION = 18;
+  var MORTAR_RADIUS = 5.5;
+  var MORTAR_DAMAGE = 55;
+  var STREAK_DRONE_AT = 3;
+  var STREAK_MORTAR_AT = 5;
+  var STREAK_AEGIS_AT = 7;
+  var watchdogDrone = null;
+  var MORTAR_SHELLS = [];
+  var mortarRingPool = [];
+  var watchdogTmpFrom = new THREE.Vector3();
+  var watchdogTmpTo = new THREE.Vector3();
+  var watchdogTmpDir = new THREE.Vector3();
+  var lastStreakHudKey = '';
 
   for (var vmwi = 0; vmwi < WEAPON_ORDER.length; vmwi++) {
     var vwt = WEAPON_ORDER[vmwi];
@@ -3898,6 +4345,17 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       pBox(0.46, 0.44, 0.14, 0, 0, 0.49, glowMat);
       pTube(0.07, 0.5, 0, 0, 0.8);
       pBox(0.24, 0.5, 0.28, 0, -0.35, -0.3, null, 0.35);
+    } else if (type === 'golden_pistol') {
+      pBox(0.4, 0.34, 1.05, 0, 0, 0, glowMat);
+      pBox(0.14, 0.14, 0.7, 0, 0.1, 0.75, glowMat);
+      pBox(0.5, 0.08, 0.16, 0, 0.22, 0.1, glowMat);
+      pBox(0.3, 0.55, 0.3, 0, -0.35, -0.25, null, 0.35);
+      pBox(0.1, 0.22, 0.12, 0, -0.55, -0.12, null, 0.35);
+    } else if (type === 'party_popper') {
+      pBox(0.5, 0.44, 1.0, 0, 0, 0, glowMat);
+      pTube(0.24, 0.75, 0, 0.05, 0.8, glowMat);
+      pBox(0.36, 0.3, 0.36, 0, 0.32, 0.2, null);
+      pBox(0.18, 0.12, 0.5, 0, -0.38, -0.28, null, 0.3);
     } else {
       pBox(0.34, 0.3, 0.9, 0, 0, 0);
       pBox(0.16, 0.16, 0.5, 0, 0.02, 0.6, glowMat);
@@ -6358,7 +6816,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     }
   }
 
-  function triggerBotRagdoll(bot, impulseDir, power) {
+  function triggerBotRagdoll(bot, impulseDir, power, fromStreak) {
     bot.alive = false;
     bot.ragdollTimer = 4;
     if (bot.isBoss) {
@@ -6376,6 +6834,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     matchKills += 1;
     // Multi-kill callouts: kills chained within 3s stack a bonus.
     if (gameMode === 'arena' && !tutorialActive) {
+      if (!fromStreak) registerStreakKill();
       multikillCount = (simNow <= multikillUntil) ? multikillCount + 1 : 1;
       multikillUntil = simNow + 3.0;
       if (multikillCount >= 2) {
@@ -6421,7 +6880,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     }
   }
 
-  function damageBot(bot, dmg, impulseDir, knockback) {
+  function damageBot(bot, dmg, impulseDir, knockback, fromStreak) {
     if (!bot.alive || gameMode !== 'arena') return;
     tutPlayerDealtDamage = true;
     bot.hp -= dmg;
@@ -6457,7 +6916,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       lastKillAirborne = (!grounded || hooks[0].active || hooks[1].active || velocity.y > 3);
       var hookedToBotNow = (hooks[0].active && hooks[0].attachedBot) || (hooks[1].active && hooks[1].attachedBot);
       lastKillAirStyle = (!grounded && velocity.y > 3 && !hookedToBotNow);
-      triggerBotRagdoll(bot, impulseDir, Math.max(8, knockback * 0.65));
+      triggerBotRagdoll(bot, impulseDir, Math.max(8, knockback * 0.65), fromStreak);
     }
   }
 
@@ -6706,6 +7165,12 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     reloadTimer = 0;
     fireCooldown = 0;
     spikeTickCd = 0;
+    resetStreakRewards();
+    cheatInvulnUntil = 0;
+    cheatBuffer = '';
+    cheatBufferAt = -9999;
+    matchCheated = false;
+    matchCheatFlags = { golden: false, party: false, invuln: false, arsenal: false, goldenage: false };
     lastCentreHit = null;
     playerPos.set(0, PLAYER_HALF_H + 0.05, spawnZ);
     velocity.set(0, 0, 0);
@@ -6749,7 +7214,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     for (var wri = 0; wri < wrongRingAt.length; wri++) wrongRingAt[wri] = 0;
   refreshCourseLocks();
     ownedWeapons = { pistol: true };
-    ammoStore = { pistol: 12, pulse: 30, shotgun: 8, railgun: 5, rpg: 4, arc: 6, super_minigun: 0, super_rail: 0 };
+    ammoStore = { pistol: 12, pulse: 30, shotgun: 8, railgun: 5, rpg: 4, arc: 6, super_minigun: 0, super_rail: 0, golden_pistol: 0, party_popper: 0 };
     prevWeapon = 'pistol';
     currentWeapon = 'pistol';
     playerChoke = false;
@@ -6758,6 +7223,15 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     superHudLastSec = -1;
     bossDropRoll = null;
     clearBossDrop();
+    for (var avKeyR in ARENA_VARIANTS) {
+      if (!Object.prototype.hasOwnProperty.call(ARENA_VARIANTS, avKeyR)) continue;
+      var avEggR = ARENA_VARIANTS[avKeyR].eggPickups;
+      if (!avEggR) continue;
+      for (var aiEggR = 0; aiEggR < avEggR.length; aiEggR++) {
+        avEggR[aiEggR].collected = false;
+        if (avEggR[aiEggR].mesh) avEggR[aiEggR].mesh.visible = true;
+      }
+    }
     weaponAmmo = WEAPONS.pistol.maxAmmo;
     equipWeapon('pistol');
     if (killfeedEl) { try { killfeedEl.innerHTML = ''; } catch (e1) {} }
@@ -7501,7 +7975,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         reloadTimer = w.reloadTime;
       }
     }
-    fireCooldown = w.cooldown;
+    fireCooldown = w.cooldown * ((simNow < aegisUntil) ? AEGIS_FIRE_RATE : 1);
     vmRecoil = 0.14;
     playShotSfx(currentWeapon);
 
@@ -7723,6 +8197,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     var k = codeToKey(e);
     var actDown = actionForCode(e.code);
     var tagNow = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+    cheatFeed(e, tagNow);
     if (!actDown && (e.code === 'KeyM' || k === 'm') && !e.repeat && tagNow !== 'INPUT' && tagNow !== 'SELECT' && tagNow !== 'TEXTAREA') {
       setSfxEnabled(!sfxEnabled, true);
       return;
@@ -7796,7 +8271,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
           equipWeapon(prevWeapon);
         }
       }
-    } else if (k >= '1' && k <= '6') {
+    } else if (k >= '1' && k <= '8') {
       var target = WEAPON_ORDER[parseInt(k, 10) - 1];
       if (target) {
         if (ownedWeapons[target]) {
@@ -8353,6 +8828,15 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         lastHealthWidthPct = hpctW;
       }
     }
+    if (hudShieldEl && hudShieldEl.style) {
+      var shieldW = Math.max(0, Math.ceil(playerOvershield || 0));
+      if (shieldW > 0) {
+        setText(hudShieldEl, '+' + shieldW);
+        hudShieldEl.style.display = 'inline';
+      } else {
+        hudShieldEl.style.display = 'none';
+      }
+    }
     if (batteryFillEl) {
       var bpctW = ((gameMode === 'run' || gameMode === 'pursuit') ? 100 : Math.max(0, Math.min(100, Math.round(playerBattery))));
       if (bpctW !== lastBatteryWidthPct) {
@@ -8504,7 +8988,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     hook.tipMesh.position.copy(hook.anchor);
   }
 
-  var PICKUP_CSS = { shotgun: '#f97316', pulse: '#facc15', railgun: '#22d3ee', rpg: '#ef4444', pistol: '#facc15', arc: '#67e8f9', super_minigun: '#f59e0b', super_rail: '#c084fc' };
+  var PICKUP_CSS = { shotgun: '#f97316', pulse: '#facc15', railgun: '#22d3ee', rpg: '#ef4444', pistol: '#facc15', arc: '#67e8f9', super_minigun: '#f59e0b', super_rail: '#c084fc', golden_pistol: '#ffc83d', party_popper: '#ff4fd8' };
   function drawMinimap() {
     if (!minimapEl || !minimapCtx) return;
     try {
@@ -10041,7 +10525,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     camera.fov = settingsFov;
     camera.updateProjectionMatrix();
     ownedWeapons = { pistol: true, pulse: true, shotgun: true, railgun: true, rpg: true, arc: true };
-    ammoStore = { pistol: WEAPONS.pistol.maxAmmo, pulse: WEAPONS.pulse.maxAmmo, shotgun: WEAPONS.shotgun.maxAmmo, railgun: WEAPONS.railgun.maxAmmo, rpg: WEAPONS.rpg.maxAmmo, arc: WEAPONS.arc.maxAmmo };
+    ammoStore = { pistol: WEAPONS.pistol.maxAmmo, pulse: WEAPONS.pulse.maxAmmo, shotgun: WEAPONS.shotgun.maxAmmo, railgun: WEAPONS.railgun.maxAmmo, rpg: WEAPONS.rpg.maxAmmo, arc: WEAPONS.arc.maxAmmo, golden_pistol: 0, party_popper: 0 };
     superWeapon = null;
     superExpireAt = 0;
     superHudLastSec = -1;
@@ -10286,7 +10770,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     camera.fov = settingsFov;
     camera.updateProjectionMatrix();
     ownedWeapons = { pistol: true, pulse: true, shotgun: true, railgun: true, rpg: true, arc: true };
-    ammoStore = { pistol: WEAPONS.pistol.maxAmmo, pulse: WEAPONS.pulse.maxAmmo, shotgun: WEAPONS.shotgun.maxAmmo, railgun: WEAPONS.railgun.maxAmmo, rpg: WEAPONS.rpg.maxAmmo, arc: WEAPONS.arc.maxAmmo };
+    ammoStore = { pistol: WEAPONS.pistol.maxAmmo, pulse: WEAPONS.pulse.maxAmmo, shotgun: WEAPONS.shotgun.maxAmmo, railgun: WEAPONS.railgun.maxAmmo, rpg: WEAPONS.rpg.maxAmmo, arc: WEAPONS.arc.maxAmmo, golden_pistol: 0, party_popper: 0 };
     superWeapon = null;
     superExpireAt = 0;
     superHudLastSec = -1;
@@ -11329,6 +11813,8 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     expireSuperIfNeeded();
     updateBossDrop(dt);
     updateArenaSpikes(dt);
+    updateEggPickups(dt);
+    updateStreakSystems(dt);
     updateDeath(dt);
     if (gameMode === 'arena' && !bossBot && !tutorialActive && !playerDead && simNow >= bossNextAt) spawnBoss();
     updateBossCutscene(dt);
@@ -12615,7 +13101,25 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         count: ARENA_SPIKES.length,
         list: ARENA_SPIKES.map(function (s) { return [s[0], s[1], s[2]]; })
       };
-    }
+    },
+    eggPickups: function () {
+      return EGG_PICKUPS.map(function (e) { return [e.type, e.x, e.y, e.z, !!e.collected]; });
+    },
+    unlockSecret: function (type) { unlockSecretWeapon(type, true); return true; },
+    cheat: function (code) { triggerCheatByName(String(code || '')); return matchCheated; },
+    streakState: function () {
+      return {
+        lifeStreak: lifeKillStreak,
+        droneActive: !!(watchdogDrone && watchdogDrone.active),
+        droneRemain: (watchdogDrone && watchdogDrone.active) ? Math.max(0, watchdogDrone.expireAt - simNow) : 0,
+        mortarShells: MORTAR_SHELLS.length,
+        aegisRemain: Math.max(0, aegisUntil - simNow),
+        overshield: playerOvershield,
+        cheated: matchCheated,
+        invulnRemain: Math.max(0, cheatInvulnUntil - simNow)
+      };
+    },
+    forceStreakKill: function () { registerStreakKill(); return lifeKillStreak; }
   };
 
   if (modeArenaBtnEl && modeArenaBtnEl.classList) modeArenaBtnEl.classList.add('active');
