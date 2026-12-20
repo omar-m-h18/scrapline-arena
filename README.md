@@ -58,18 +58,27 @@ Weapons other than the Pistol are locked until you grab their pickup in the aren
 floating miniature gun icons on the platforms. They respawn 25s after pickup. Ammo is kept per weapon; empty non-infinite weapons
 fall back to the Pistol.
 
+**Boss drop reward:** downing the boss in Arena Combat drops either a regular weapon from the
+pool above (full ammo, claimed permanently) or a **temporary superweapon** — the **Minigun**
+(240 rounds of rapid fire, 12 s) or the **Siege Rail** (10 heavy piercing rounds with a small
+splash, 12 s). Drops expire after 25 s (they blink for the last 5 s). A superweapon shows its
+countdown in the weapon readout (`Minigun (240) · 12s`) and reverts to your previous weapon
+when the timer runs out or the last round is fired.
+
 ### Arenas
 
 Pick an arena on the overlay before Play (Arena Combat only; Gauntlet Run always uses
-the Classic Yard layout its courses are built on). Your pick persists across visits.
+the Salvage Yard layout its courses are built on). Your pick persists across visits.
+Every arena keeps the same collider layout and routes — the overhaul is an art pass with
+real-world themes, procedural floor textures, props and a hero landmark.
 
 | Arena | Size | Notes |
 | --- | --- | --- |
-| Classic Yard | 60×60 | The original pit, stretched: same layout, longer grapple-first routes (55m hook range). |
-| Foundry Pit | 80×80 | Wider floor, warm foundry light, longer sightlines, longer hook range (62m). |
-| Spire Deck | 88×88 | Island hops over the void — no floor, falling downs you. Violet light, long swings (66m hook range). |
-| Crater Ring | 76×76 | Rim walls and a ring of pillars around a sunken core, emerald light (58m hook range). |
-| Shatter Deck | 96×96 | Four quadrant islands and crossing beams over the void, rose light, the longest swings (70m hook range). |
+| Salvage Yard | 60×60 | Auto salvage yard, overcast afternoon — asphalt yard with painted lanes, container stacks, a gantry crane, office cabin and tyre/drum corners (55m hook range). |
+| Steel Mill | 80×80 | Night-shift steel mill — concrete floor, glowing molten channels, brick furnace columns, catwalks and a blast-furnace/chimney skyline (62m hook range). |
+| Offshore Rig | 88×88 | Steel decks and a helipad over open sea — no floor, falling downs you. Derrick, flare boom and distant platforms; long swings (66m hook range). |
+| Quarry Pit | 76×76 | Open-pit quarry at golden hour — dirt floor, stepped rock benches, conveyor, haul truck and excavator on the rim (58m hook range). |
+| Viaduct Demolition | 96×96 | Severed highway deck segments over ravine water — concrete piers, steel girders, rebar and a wrecking crane; the longest swings (70m hook range). |
 
 Movement is deliberately a touch slower than a pure speedrun feel: gravity is gentler
 in Arena Combat, jumps arc slower, and grapple pull/reel are toned down so swings stay
@@ -98,10 +107,10 @@ early steps. Arena mode has a goal now: the **Scrap Race** (see below).
 
 ### Enemy units (all robots, 3-unit roster)
 
-- **Juggernaut** — huge, 230 hull, slow shotgun volleys. Spawns at (12, −12).
-- **Sniper** — keeps its distance (20m) and telegraphs a rail shot with a red beam
+- **Juggernaut** — tracked demolition UGV (wide low hull, roll cage, hazard stripes, amber beacon), huge, 230 hull, slow shotgun volleys. Spawns at (12, −12).
+- **Sniper** — quadruped recon walker (graphite body, four legs, tall sensor mast with violet optics, long rail barrel); keeps its distance (20m) and telegraphs a rail shot with a red beam
   for 0.5s; dodge during the charge. Spawns on the center platform.
-- **Assault** — balanced Pulse-auto unit. Spawns at (−14, 8).
+- **Assault** — humanoid security patrol android (high-vis yellow armour over a dark frame, visor slit, compact carbine); balanced Pulse-auto unit. Spawns at (−14, 8).
 
 The AI leads its targets, fires in disciplined bursts (only with line-of-sight),
 strafes beside your aim while firing (flipping direction when hit; the Sniper
