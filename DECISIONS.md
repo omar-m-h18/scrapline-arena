@@ -261,3 +261,25 @@ end-of-match performance report).
 - `node --check js/main.js`, JSON parse — pass; zero runtime exceptions.
 - `ScraplineDebug.perf()`: foundry **46 draws / 5,482 tris** (baseline 42 / 3,258 → +4 draws, +9.5 %); crater **55 draws / 4,014 tris** (baseline 51 / 3,614 → +4 draws, +7.8 %). Both within the +10 % draw budget.
 - Screenshots reviewed: STEEL MILL reads as a night foundry (concrete floor, molten orange channels, brick columns, catwalks, chimney/furnace glow); QUARRY PIT reads as a dusty open-pit quarry (dirt texture, strata-banded rock blocks, bench rings, conveyor, yellow machinery, excavator/haul truck).
+
+---
+
+## Module 7 — Realistic arena overhaul III: Offshore Rig (`spire`) + Viaduct Demolition (`shatter`)
+
+**Decision**
+- New builders: `helipad` (deck disc + ring + H), `derrickTower` (4-leg lattice tower + crown + drill pipe), `flareBoom` (mast + angled boom + tip), `roadway` (asphalt slab + edge lines + lane dashes for deck tops), `rebar` (rusted bars), `wreckingCrane` (base + cab + angled boom + cable + ball). New skin themes `rig` and `viaduct`.
+- `legalism liquid plane`: `realism.liquidY` + `realism.liquidColor` adds a large non-colliding `MeshBasicMaterial` plane below island maps (built in `buildArenaRealism`) so falling into the void reads as open sea / ravine water. No gameplay change (void death threshold stays y < −8; plane sits just below the platforms).
+- `spire` → **OFFSHORE RIG** (dawn over open sea): palette pale blue-gray sky + cold steel + safety orange; pillars → steel jacket legs / crane pedestals, decks → steel platform modules, crates → orange equipment containers + steel housings, overhead beams → orange crane booms; backdrop = distant flare boom, platform legs/deck, crane tower, west platform; props = hero `derrickTower` behind north wall, `flareBoom`, **helipad** on the main centre deck, pipe run on the south deck, drum cluster on the main deck; sea plane at y −12 (`liquidColor 0x2b4b5e`); no holo rings. Boss display name `SPIRE WARDEN` → `RIG WARDEN` (visual key `warden` and colours unchanged).
+- `shatter` → **VIADUCT DEMOLITION** (stormy dusk): slate blue-gray sky, weathered concrete, steel girders, rebar rust, hazard yellow; the four 12×6×12 islands become severed highway deck segments with asphalt `roadway` slabs + lane dashes + edge lines, corner pillars → concrete bridge piers, centre pillars → steel trestles, overhead beams → girders, crates → concrete debris; backdrop = remaining viaduct spans/piers, broken east span, distant hillside; props = 4 roadways, 8 rebar clusters at broken edges, hero `wreckingCrane` behind north wall; ravine water plane at y −14 (`liquidColor 0x34424d`); no holo rings. Boss display name `SHATTER MONARCH` → `VIADUCT MONARCH`.
+- Boss display names aligned with Module 6 themes: `FORGE HAMMER` → `MILL HAMMER`, `CRATER COLOSSUS` → `QUARRY COLOSSUS` (JSON `boss.visual.name` only; keys/recipes/hud colours unchanged).
+- Menu rows updated (`index.html`): OFFSHORE RIG, VIADUCT DEMOLITION; descriptions match themes.
+- Colour consolidation to hold the +10 % draw budget: spire blocks 4 → 3 colours (white housings folded into deck steel), backdrop orange folded into steel; shatter blocks 4 → 3 colours (piers folded into deck concrete).
+
+**Why**
+- Real-world reference: offshore production platform (jacket legs, modular decks, derrick, flare boom, helipad) and a highway viaduct demolition site (concrete deck segments, piers, trestles, rebar, wrecking crane). One hero landmark each, muted palette, sea/ravine plane makes the island gap read as a real drop.
+- Same locked colliders/routes; island spawn slabs, pads, pickups and void death untouched.
+
+**Verification (headless Chromium, Performance tier, 1366×625)**
+- `node --check js/main.js`, JSON parse — pass; zero runtime exceptions.
+- `ScraplineDebug.perf()`: spire **39 draws / 4,274 tris** (baseline 36 / 3,184 → +3, +8.3 %); shatter **39 draws / 4,830 tris** (baseline 36 / 3,664 → +3, +8.3 %). Both inside +10 % draw budget.
+- Screenshots reviewed: OFFSHORE RIG shows sea plane, steel decks, orange crane booms, hazard deck edges, derrick/equipment; VIADUCT DEMOLITION shows concrete piers/deck chunks over ravine water, steel girders, rebar, hazard machine block.

@@ -1082,6 +1082,100 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       _pBox(out, S * 0.68, S * 0.55, S * 0.62, S * 0.52, S * 0.28, S * 0.2, c, 0, 0.8, -0.2);
       _pBox(out, S * 0.55, S * 0.45, S * 0.6, -S * 0.45, S * 0.22, -S * 0.25, c, 0, -0.4, 0.16);
       return out;
+    },
+    // helipad: a = radius (m), color = marking colour (dark deck disc + ring + H).
+    helipad: function (a, b, color) {
+      var R = (typeof a === 'number' && a > 0) ? a : 3.2;
+      var mark = (color != null) ? color : REAL_COLORS.hazard;
+      var out = [];
+      _pCyl(out, R, R, 0.05, 20, 0, 0.025, 0, REAL_COLORS.steelDark);
+      for (var i = 0; i < 12; i++) {
+        var ang = i * Math.PI / 6;
+        _pBox(out, 0.34, 0.04, 0.16, Math.cos(ang) * R * 0.82, 0.055, Math.sin(ang) * R * 0.82, mark, 0, -(ang + Math.PI / 2), 0);
+      }
+      _pBox(out, 0.18, 0.04, 1.5, -0.46, 0.055, 0, mark);
+      _pBox(out, 0.18, 0.04, 1.5, 0.46, 0.055, 0, mark);
+      _pBox(out, 1.1, 0.04, 0.18, 0, 0.055, 0, mark);
+      return out;
+    },
+    // derrickTower: a = base half-width (m), b = height (m), color = frame colour.
+    derrickTower: function (a, b, color) {
+      var W = (typeof a === 'number' && a > 0) ? a : 4.2;
+      var H = (typeof b === 'number' && b > 0) ? b : 30;
+      var body = (color != null) ? color : REAL_COLORS.steel;
+      var dark = REAL_COLORS.steelDark, hot = REAL_COLORS.orange;
+      var out = [];
+      _pBox(out, W * 2.2, 0.8, W * 2.2, 0, 0.4, 0, dark);
+      for (var sx = -1; sx <= 1; sx += 2) {
+        for (var sz = -1; sz <= 1; sz += 2) {
+          _pBox(out, 0.34, H, 0.34, sx * W * 0.82, H * 0.5, sz * W * 0.82, body);
+        }
+      }
+      for (var lv = 1; lv <= 3; lv++) {
+        var ly = H * (lv * 0.24);
+        _pBox(out, W * 1.7, 0.22, 0.22, 0, ly, W * 0.82, dark);
+        _pBox(out, W * 1.7, 0.22, 0.22, 0, ly, -W * 0.82, dark);
+        _pBox(out, 0.22, 0.22, W * 1.7, W * 0.82, ly, 0, dark);
+        _pBox(out, 0.22, 0.22, W * 1.7, -W * 0.82, ly, 0, dark);
+      }
+      _pBox(out, W * 1.9, 0.5, W * 1.9, 0, H, 0, dark);
+      _pCyl(out, 0.16, 0.16, 2.4, 8, 0, H + 1.4, 0, body);
+      _pCyl(out, 0.5, 0.5, 0.5, 10, 0, H + 2.8, 0, hot);
+      return out;
+    },
+    // flareBoom: a = boom length (m), b = mast height (m), color = mast colour.
+    flareBoom: function (a, b, color) {
+      var L = (typeof a === 'number' && a > 0) ? a : 18;
+      var H = (typeof b === 'number' && b > 0) ? b : 16;
+      var body = (color != null) ? color : REAL_COLORS.steelDark;
+      var out = [];
+      _pBox(out, 1.4, 0.8, 1.4, 0, 0.4, 0, REAL_COLORS.steelDark);
+      _pBox(out, 0.9, H, 0.9, 0, H * 0.5, 0, body);
+      _pBox(out, L, 1.0, 1.0, L * 0.42, H + L * 0.2, 0, REAL_COLORS.orange, 0, 0, 0.42);
+      _pBox(out, 2.0, 1.6, 2.0, L * 0.84, H + L * 0.4 + 0.3, 0, REAL_COLORS.steelDark);
+      _pBox(out, 0.5, 1.0, 0.5, L * 0.84, H + L * 0.4 + 1.6, 0, REAL_COLORS.hazard);
+      _pBox(out, 0.18, H * 0.8, 0.18, 0.5, H * 0.5, 0.5, REAL_COLORS.steelDark);
+      return out;
+    },
+    // roadway: a = length (m), b = width (m) — asphalt slab + edge lines + lane dashes (deck-top prop).
+    roadway: function (a, b, color) {
+      var L = (typeof a === 'number' && a > 0) ? a : 11.5;
+      var Wd = (typeof b === 'number' && b > 0) ? b : 11.5;
+      var out = [];
+      _pBox(out, L, 0.06, Wd, 0, 0.03, 0, REAL_COLORS.steelDark);
+      _pBox(out, L * 0.98, 0.035, 0.16, 0, 0.075, Wd * 0.44, REAL_COLORS.hazard);
+      _pBox(out, L * 0.98, 0.035, 0.16, 0, 0.075, -Wd * 0.44, REAL_COLORS.hazard);
+      for (var d = -2; d <= 2; d++) {
+        _pBox(out, L * 0.12, 0.035, 0.2, d * L * 0.19, 0.075, 0, REAL_COLORS.hazard);
+      }
+      return out;
+    },
+    // rebar: a = bar length (m), b = angle (rad) — rusted bars sticking out of a broken edge.
+    rebar: function (a, b, color) {
+      var L = (typeof a === 'number' && a > 0) ? a : 1.5;
+      var ang = (typeof b === 'number') ? b : 0.5;
+      var c = (color != null) ? color : REAL_COLORS.rust;
+      var out = [];
+      for (var i = -2; i <= 2; i++) {
+        _pBox(out, 0.07, L, 0.07, i * 0.22, L * 0.5 * Math.cos(ang), 0, c, 0, 0, ang + (i % 2) * 0.12);
+        _pBox(out, 0.07, L * 0.8, 0.07, i * 0.22 + 0.08, L * 0.34, 0.2, c, 0.4, 0, -ang);
+      }
+      return out;
+    },
+    // wreckingCrane: a = scale, b = boom length (m), color = machine colour.
+    wreckingCrane: function (a, b, color) {
+      var S = (typeof a === 'number' && a > 0) ? a : 1;
+      var L = (typeof b === 'number' && b > 0) ? b : 22;
+      var body = (color != null) ? color : REAL_COLORS.hazard;
+      var dark = REAL_COLORS.steelDark;
+      var out = [];
+      _pBox(out, 4.6 * S, 1.4 * S, 3.2 * S, 0, 0.7 * S, 0, dark);
+      _pBox(out, 2.6 * S, 2.6 * S, 2.4 * S, 0.4 * S, 2.7 * S, 0, body);
+      _pBox(out, 1.2 * S, 1.2 * S, 1.6 * S, 0.9 * S, 4.2 * S, 0, dark);
+      _pBox(out, L, 1.0, 1.0, L * 0.42, 4.6 * S + L * 0.2, 0, body, 0, 0, 0.55 * S);
+      _pCyl(out, 0.08, 0.08, L * 0.32, 6, L * 0.83, 4.6 * S + L * 0.4, 0, dark);
+      _pCyl(out, 1.1, 1.1, 1.1, 12, L * 0.83, 4.6 * S + L * 0.4 - L * 0.16 - 0.9, 0, dark);
+      return out;
     }
   };
 
@@ -1099,6 +1193,14 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     quarry: {
       band: REAL_COLORS.dirtDark, cap: REAL_COLORS.dirtDark, hazard: REAL_COLORS.hazard,
       pillarCap: true, pillarBand: true, deckEdge: true, deckHazard: true, crateStrap: false, beamFlange: true
+    },
+    rig: {
+      band: REAL_COLORS.steelDark, cap: REAL_COLORS.steelDark, hazard: REAL_COLORS.hazard,
+      pillarCap: true, pillarBand: true, deckEdge: true, deckHazard: true, crateStrap: true, beamFlange: true
+    },
+    viaduct: {
+      band: REAL_COLORS.steelDark, cap: REAL_COLORS.steelDark, hazard: REAL_COLORS.hazard,
+      pillarCap: true, pillarBand: true, deckEdge: true, deckHazard: true, crateStrap: true, beamFlange: true
     }
   };
 
