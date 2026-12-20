@@ -422,3 +422,16 @@ end-of-match performance report).
 - `bossCandidateCounts().foundry`: **12 clear / 4 blocked**.
 - Perf: **31 draws / 4,330 tris** (pre-overhaul baseline 42; realistic shared blockout 46 — net reduction).
 - Screenshot reviewed: furnace hall with catwalk ring, furnace core, brick chimneys, hoist housing, lane markings, distant skyline.
+
+---
+
+## Module 14 — Bespoke arena blockout III: Quarry Pit (`crater`)
+
+**Decision (new level blockout)**
+- `crater` gets a terraced quarry layout (`baseHalf = half = 38`): centre-north **crusher house** (9×8×9, flat roof) with a hopper block on the south face; **conveyor gantry** running east on two 5 m legs; **terraced rock benches** (1.5 m tier jumpable, 3.0 m outer tier) at NW/NE/SW/SE; three **12 m rock pillars**; stepped tan loading ramp (east-south); site office magazine (SE); two rock-pile cover blocks (west lane / centre-east); new spawn/pad/pickup/bot positions (Railgun on crusher roof, Arc on NW bench top, Pulse ahead of spawn); markings rebuilt (bench lanes, haul-road ruts, pad frames); props trimmed to corner boulders + one haul truck, theme `quarry` dirt floor kept.
+
+**Verification (headless Chromium, Performance tier, 1366×625)**
+- `node --check js/main.js`, JSON parse — pass; `collisionAudit().crater`: 30 colliders (4 prop), **0 issues**.
+- `bossCandidateCounts().crater`: **8 clear / 8 blocked**.
+- Perf: **41 draws / 3,170 tris** (pre-overhaul baseline 51 / 3,614; realistic shared blockout 55 / 4,810 — net reduction).
+- Screenshot reviewed: crusher house + conveyor at centre, terrace benches and rock pillars, dirt floor and lane markings.
