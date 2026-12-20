@@ -476,10 +476,11 @@
           return r.json();
         });
       }
-      Promise.all([loadJson('levels/arena-variants.json'), loadJson('weapons.json')])
+      Promise.all([loadJson('levels/arena-variants.json'), loadJson('weapons.json'), loadJson('levels/run-base-variant.json')])
         .then(function (data) {
           window.SCRAPLINE_ARENA_VARIANT_DEFS = data[0];
           window.SCRAPLINE_WEAPONS = data[1];
+          window.SCRAPLINE_RUN_BASE_VARIANT = data[2];
           var s = document.createElement('script');
           s.src = 'js/main.js';
           s.onerror = function () { console.error('Failed to load js/main.js'); };

@@ -362,3 +362,20 @@ end-of-match performance report).
 - `collisionAudit()`: classic 52 colliders (17 prop), foundry 49 (14 prop), spire 44 (3 prop), crater 40 (9 prop), shatter 39 (5 prop); no spawn/pad/bot-spawn issues; pickup reports are pre-existing block-edge overlaps of the pickup nodes sitting on blocks (unchanged).
 - `colliderAt`: classic (28.7,1,-6) → `containerStack` 0.02–2.64; (27.8,1,-19) → `officeCabin` 0–2.8; foundry (-6,1,-56) → `furnaceTower` 0–30; (-38.2,1,14) → `storageTank` 0–3.1; shatter (18,1,-62) → `wreckingCrane` 0–5.98.
 - Walking test: player driven +X toward the classic container stops at x≈26.2 and ends outside every collider (`inside: []`); driven −Z toward the north container stack ends at z≈−25.7 outside (`inside: []`).
+
+---
+
+## Module 11 — Decouple Gauntlet Run / Pursuit geometry from the arena-selectable `classic` layout
+
+**Decision**
+- Freeze the pre-redesign classic arena definition (as of `6609ef6`) as `levels/run-base-variant.json` (`id: "runbase"`), loaded by `index.html` into `window.SCRAPLINE_RUN_BASE_VARIANT` before `js/main.js`.
+- `buildArenaVariant` builds `runbase` as a sixth, non-selectable variant group (`RUN_BASE_VARIANT_ID = 'runbase'`). `applyArenaVariant(id, opts)` maps any `forRun` call (and any direct `'runbase'` request) to the run-base variant; the four `applyArenaVariant('classic', { forRun: true })` call sites now pass `'runbase'`.
+- Gauntlet Run, its sky courses/rooms, Pursuit Escape and the Arena boss/pickup/pad/spawn data of classic keep working unchanged, while the `classic` arena definition in `levels/arena-variants.json` is now free to become a bespoke layout.
+
+**Why**
+- Gauntlet room zones, rings, beams, perches, cores, sentries and the pursuit spawn/exit are authored against the old classic block coordinates (e.g. Room 01 east room + the pillar at 16,16). Keeping courses on a frozen base lets arenas get real, unique layouts without touching course geometry.
+- `levels/run-base-variant.json` is fetched like the other JSON files — static GitHub Pages hosting, no build step.
+
+**Verification (headless Chromium, Performance tier)**
+- `node --check js/main.js`, JSON parse pass; zero runtime exceptions.
+- `modeRunBtn` → mode `run` (39 draws on performance tier), `modePursuitBtn` → `pursuit`, `modeArenaBtn` → `arena` with the selected arena row active; no errors.

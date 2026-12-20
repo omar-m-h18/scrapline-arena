@@ -1648,6 +1648,15 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
   buildArenaVariant(ARENA_VARIANT_DEFS.spire);
   buildArenaVariant(ARENA_VARIANT_DEFS.crater);
   buildArenaVariant(ARENA_VARIANT_DEFS.shatter);
+  // Gauntlet Run + Pursuit courses are built against the original frozen arena
+  // layout (levels/run-base-variant.json) — never against an arena-selectable
+  // layout, so arena layouts can be redesigned freely without breaking courses.
+  var RUN_BASE_VARIANT_ID = 'runbase';
+  if (window.SCRAPLINE_RUN_BASE_VARIANT) {
+    var runBaseDef = window.SCRAPLINE_RUN_BASE_VARIANT;
+    runBaseDef.id = RUN_BASE_VARIANT_ID;
+    buildArenaVariant(runBaseDef);
+  }
 
   function applyArenaPalette() {
     var variant = ARENA_VARIANTS[activeArenaVariantId] || ARENA_VARIANTS.classic;
@@ -1677,7 +1686,9 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
   // Never calls resetGame: callers (arena-row click, switchMode, init) own resets.
   function applyArenaVariant(id, opts) {
     opts = opts || {};
-    var variant = ARENA_VARIANTS[id] || ARENA_VARIANTS.classic;
+    // Run/Pursuit geometry always uses the frozen run-base layout.
+    if (opts.forRun || id === RUN_BASE_VARIANT_ID) id = RUN_BASE_VARIANT_ID;
+    var variant = ARENA_VARIANTS[id] || ARENA_VARIANTS[RUN_BASE_VARIANT_ID] || ARENA_VARIANTS.classic;
     if (!variant) return false;
     if (gameMode === 'run' && !opts.forRun) {
       refreshArenaSelect();
@@ -9654,7 +9665,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     exitTutorialState();
     exitWallride();
     var course = RUN_COURSES[PURSUIT_ROOM_IDX];
-    applyArenaVariant('classic', { forRun: true });
+    applyArenaVariant('runbase', { forRun: true });
     currentCourseIdx = PURSUIT_ROOM_IDX;
     for (var acpiP = jumpPads.length - 1; acpiP >= 0; acpiP--) {
       if (activeCoursePads.indexOf(jumpPads[acpiP]) >= 0) jumpPads.splice(acpiP, 1);
@@ -9910,7 +9921,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     }
     var course = currentCourse();
     // Classic geometry, fresh collider sets, then this course's decks/beams/perches/pads
-    applyArenaVariant('classic', { forRun: true });
+    applyArenaVariant('runbase', { forRun: true });
     for (var acpi = jumpPads.length - 1; acpi >= 0; acpi--) {
       if (activeCoursePads.indexOf(jumpPads[acpi]) >= 0) jumpPads.splice(acpi, 1);
     }
@@ -10256,11 +10267,11 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     if (gameMode === 'pursuit') {
       // Pursuit rides the classic east room (same geometry as Gauntlet ROOM 01).
       if (pursuitSavedCourseIdx < 0) pursuitSavedCourseIdx = currentCourseIdx;
-      applyArenaVariant('classic', { forRun: true });
+      applyArenaVariant('runbase', { forRun: true });
       setupPursuit();
     } else if (gameMode === 'run') {
       // Courses ride the classic arena: force classic geometry before setupRun.
-      applyArenaVariant('classic', { forRun: true });
+      applyArenaVariant('runbase', { forRun: true });
       if (pursuitSavedCourseIdx >= 0) {
         currentCourseIdx = pursuitSavedCourseIdx;
         pursuitSavedCourseIdx = -1;
