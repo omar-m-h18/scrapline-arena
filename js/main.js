@@ -2190,6 +2190,12 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       armorEntries.push(e(boxGeom(0.54, 0.5, 0.42), side * 0.13, -1.06, 0.46));
       glowEntries.push(e(boxGeom(0.42, 0.1, 0.1), side * 0.13, -1.06, 0.68));
     }
+    // No dedicated cannon material requested: fold the barrel into the dark arm
+    // mesh instead of emitting a separate mesh (saves one draw call per bot).
+    if (cannonEntries.length && !opts.cannonMat) {
+      for (var cji = 0; cji < cannonEntries.length; cji++) darkEntries.push(cannonEntries[cji]);
+      cannonEntries = [];
+    }
     function realize(entries, mat) {
       if (!entries.length) return;
       var mm = new THREE.Mesh(mergePartGeoms(entries), mat);
@@ -3904,6 +3910,170 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     return null;
   }
 
+  // Regular unit recipes: one real-world robot archetype per class (distinct
+  // silhouette, chest/weapon detail, class colour on accents). Same six ragdoll
+  // parts as the legacy rig (chassis/head/armL/armR/treadL/treadR), so hitscan,
+  // grapple lists, pooling, low-tier Lambert swap and resetBot stay unchanged.
+  function regularBotRecipe(name) {
+    if (name === 'Juggernaut') {
+      // Tracked demolition UGV: wide low hull, roll cage, hazard stripes, amber beacon.
+      function trackSide() {
+        return [
+          { geom: boxGeom(0.46, 0.56, 1.46), x: 0, y: 0, z: 0 },
+          { geom: boxGeom(0.52, 0.12, 1.3), x: 0, y: 0.32, z: 0 },
+          { geom: cylGeom(0.2, 0.2, 0.48, 10), x: 0, y: 0.02, z: 0.55, rz: Math.PI / 2 },
+          { geom: cylGeom(0.22, 0.22, 0.48, 10), x: 0, y: 0.02, z: -0.55, rz: Math.PI / 2 },
+          { geom: cylGeom(0.16, 0.16, 0.48, 8), x: 0, y: -0.1, z: 0.27, rz: Math.PI / 2 },
+          { geom: cylGeom(0.16, 0.16, 0.48, 8), x: 0, y: -0.1, z: -0.27, rz: Math.PI / 2 }
+        ];
+      }
+      return {
+        armorColor: 0xd7dde6, accentColor: 0xf59e0b, cannonMerge: true,
+        chassis: [
+          { geom: boxGeom(1.02, 0.5, 0.98), x: 0, y: 0, z: 0 },
+          { geom: boxGeom(0.9, 0.3, 0.34), x: 0, y: 0.18, z: 0.5, rx: 0.42 },
+          { geom: boxGeom(0.14, 0.44, 0.88), x: -0.56, y: 0.08, z: 0 },
+          { geom: boxGeom(0.14, 0.44, 0.88), x: 0.56, y: 0.08, z: 0 },
+          { geom: boxGeom(0.82, 0.3, 0.18), x: 0, y: -0.02, z: -0.54 }
+        ],
+        chassisDark: [
+          { geom: boxGeom(0.06, 0.64, 0.06), x: -0.4, y: 0.52, z: 0.32 },
+          { geom: boxGeom(0.06, 0.64, 0.06), x: 0.4, y: 0.52, z: 0.32 },
+          { geom: boxGeom(0.06, 0.64, 0.06), x: -0.4, y: 0.52, z: -0.32 },
+          { geom: boxGeom(0.06, 0.64, 0.06), x: 0.4, y: 0.52, z: -0.32 },
+          { geom: boxGeom(0.06, 0.06, 0.7), x: -0.4, y: 0.84, z: 0 },
+          { geom: boxGeom(0.06, 0.06, 0.7), x: 0.4, y: 0.84, z: 0 },
+          { geom: cylGeom(0.07, 0.07, 0.42, 8), x: 0.44, y: 0.46, z: -0.46 }
+        ],
+        chassisAccent: [
+          { geom: boxGeom(0.26, 0.1, 0.05), x: -0.28, y: 0.1, z: 0.66 },
+          { geom: boxGeom(0.26, 0.1, 0.05), x: 0.28, y: 0.1, z: 0.66 },
+          { geom: boxGeom(0.18, 0.3, 0.04), x: 0, y: 0.1, z: 0.68, rz: 0.5 }
+        ],
+        headY: 0.48, headZ: 0.2,
+        headDark: [
+          { geom: boxGeom(0.44, 0.26, 0.38), x: 0, y: 0, z: 0 },
+          { geom: cylGeom(0.06, 0.06, 0.16, 8), x: 0, y: 0.2, z: -0.05 },
+          { geom: cylGeom(0.09, 0.09, 0.2, 8), x: 0, y: 0, z: 0.26, rx: Math.PI / 2 }
+        ],
+        headAccent: [
+          { geom: cylGeom(0.07, 0.07, 0.14, 8), x: 0, y: 0.32, z: -0.05 },
+          { geom: boxGeom(0.22, 0.06, 0.04), x: 0, y: 0, z: 0.2 }
+        ],
+        armL: { heavy: true },
+        armR: { heavy: true, barrelR: 0.16, barrelLen: 0.72 },
+        armSpread: 0.64, armY: 0.46,
+        tread: {
+          posL: [-0.46, -0.48, 0], posR: [0.46, -0.48, 0],
+          entriesL: trackSide(), entriesR: trackSide(),
+          glowEntriesL: [{ geom: boxGeom(0.05, 0.14, 0.5), x: -0.25, y: 0.06, z: 0 }],
+          glowEntriesR: [{ geom: boxGeom(0.05, 0.14, 0.5), x: 0.25, y: 0.06, z: 0 }]
+        }
+      };
+    }
+    if (name === 'Sniper') {
+      // Quadruped recon walker: graphite body, four splayed legs, tall sensor
+      // mast with violet optics, long single rail barrel.
+      function legSide(sx) {
+        var out = [];
+        for (var lz = -1; lz <= 1; lz += 2) {
+          var zp = lz * 0.34;
+          out.push({ geom: boxGeom(0.16, 0.14, 0.18), x: sx * 0.04, y: 0.02, z: zp });
+          out.push({ geom: boxGeom(0.1, 0.44, 0.1), x: sx * 0.12, y: -0.19, z: zp, rz: sx * 0.35 });
+          out.push({ geom: boxGeom(0.07, 0.32, 0.07), x: sx * 0.22, y: -0.49, z: zp, rz: -sx * 0.1 });
+          out.push({ geom: boxGeom(0.16, 0.08, 0.26), x: sx * 0.24, y: -0.64, z: zp + 0.04 });
+        }
+        return out;
+      }
+      return {
+        armorColor: 0x3b4450, accentColor: 0xa855f7, cannonMerge: true,
+        chassis: [
+          { geom: boxGeom(0.62, 0.36, 0.86), x: 0, y: 0, z: 0 },
+          { geom: boxGeom(0.5, 0.16, 0.58), x: 0, y: 0.2, z: 0.02 },
+          { geom: boxGeom(0.32, 0.22, 0.28), x: 0, y: 0.12, z: -0.42 }
+        ],
+        chassisDark: [
+          { geom: boxGeom(0.5, 0.1, 0.72), x: 0, y: -0.18, z: 0 }
+        ],
+        chassisAccent: [
+          { geom: boxGeom(0.3, 0.05, 0.04), x: 0, y: 0.04, z: 0.44 },
+          { geom: boxGeom(0.04, 0.06, 0.2), x: -0.32, y: 0.06, z: 0 },
+          { geom: boxGeom(0.04, 0.06, 0.2), x: 0.32, y: 0.06, z: 0 }
+        ],
+        headY: 0.2, headZ: 0.15,
+        headDark: [
+          { geom: cylGeom(0.06, 0.08, 0.86, 8), x: 0, y: 0.42, z: 0 },
+          { geom: boxGeom(0.24, 0.2, 0.44), x: 0, y: 0.88, z: 0.12 },
+          { geom: cylGeom(0.07, 0.07, 0.34, 8), x: 0, y: 0.88, z: 0.42, rx: Math.PI / 2 },
+          { geom: cylGeom(0.015, 0.015, 0.5, 6), x: 0.12, y: 1.1, z: -0.12 },
+          { geom: boxGeom(0.2, 0.18, 0.24), x: 0, y: 0.8, z: -0.28 }
+        ],
+        headAccent: [
+          { geom: sphereGeom(0.07, 8, 6), x: 0, y: 0.88, z: 0.6 },
+          { geom: boxGeom(0.2, 0.05, 0.04), x: 0, y: 0.96, z: 0.2 },
+          { geom: sphereGeom(0.035, 6, 5), x: 0.12, y: 1.36, z: -0.12 }
+        ],
+        armL: { heavy: false },
+        armR: { heavy: false, barrelR: 0.065, barrelLen: 1.18 },
+        armSpread: 0.36, armY: 0.28,
+        tread: {
+          posL: [-0.26, -0.3, 0], posR: [0.26, -0.3, 0],
+          entriesL: legSide(-1), entriesR: legSide(1)
+        }
+      };
+    }
+    if (name === 'Assault') {
+      // Humanoid security patrol android: high-vis yellow torso + shoulder pads
+      // over a dark frame, white-top helmet with a single visor slit, compact carbine.
+      function shinSide() {
+        return [
+          { geom: boxGeom(0.2, 0.44, 0.24), x: 0, y: 0.04, z: 0 },
+          { geom: boxGeom(0.22, 0.12, 0.1), x: 0, y: -0.1, z: 0.14 },
+          { geom: boxGeom(0.16, 0.4, 0.18), x: 0, y: -0.28, z: 0 },
+          { geom: boxGeom(0.22, 0.14, 0.44), x: 0, y: -0.55, z: 0.08 }
+        ];
+      }
+      return {
+        armorColor: 0xfacc15, accentColor: 0x7dd3fc, cannonMerge: true,
+        chassis: [
+          { geom: boxGeom(0.72, 0.62, 0.48), x: 0, y: 0.02, z: 0 },
+          { geom: boxGeom(0.54, 0.32, 0.08), x: 0, y: 0.12, z: 0.27 },
+          { geom: cylGeom(0.16, 0.16, 0.18, 10), x: -0.5, y: 0.3, z: 0, rz: Math.PI / 2 },
+          { geom: cylGeom(0.16, 0.16, 0.18, 10), x: 0.5, y: 0.3, z: 0, rz: Math.PI / 2 },
+          { geom: boxGeom(0.46, 0.2, 0.36), x: 0, y: -0.34, z: 0 },
+          { geom: boxGeom(0.42, 0.4, 0.16), x: 0, y: 0.08, z: -0.28 }
+        ],
+        chassisDark: [
+          { geom: boxGeom(0.4, 0.12, 0.34), x: 0, y: 0.38, z: 0 },
+          { geom: boxGeom(0.52, 0.1, 0.4), x: 0, y: -0.24, z: 0 }
+        ],
+        chassisAccent: [
+          { geom: boxGeom(0.28, 0.06, 0.04), x: 0, y: 0.17, z: 0.32 }
+        ],
+        headY: 0.56, headZ: 0,
+        headDark: [
+          { geom: boxGeom(0.46, 0.42, 0.46), x: 0, y: 0, z: 0 },
+          { geom: boxGeom(0.36, 0.1, 0.1), x: 0, y: -0.19, z: 0.2 },
+          { geom: boxGeom(0.06, 0.16, 0.22), x: -0.26, y: 0, z: 0 },
+          { geom: boxGeom(0.06, 0.16, 0.22), x: 0.26, y: 0, z: 0 }
+        ],
+        headAccent: [
+          { geom: boxGeom(0.34, 0.08, 0.05), x: 0, y: 0.04, z: 0.235 },
+          { geom: boxGeom(0.14, 0.07, 0.36), x: 0, y: 0.24, z: -0.02 },
+          { geom: boxGeom(0.26, 0.16, 0.04), x: 0, y: -0.04, z: -0.24 }
+        ],
+        armL: { heavy: false },
+        armR: { heavy: false, barrelR: 0.075, barrelLen: 0.62 },
+        armSpread: 0.54, armY: 0.36,
+        tread: {
+          posL: [-0.2, -0.4, 0], posR: [0.2, -0.4, 0],
+          entriesL: shinSide(), entriesR: shinSide()
+        }
+      };
+    }
+    return null;
+  }
+
   function createBot(spawnIdx, clsOverride, spawnOverride) {
     var cls = computeBotStats(clsOverride || BOT_CLASSES[spawnIdx % BOT_CLASSES.length], difficultyPref);
     var group = new THREE.Group();
@@ -3913,17 +4083,19 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
 
     var bv = cls.visual || null;
     var bossRecipe = bv ? bossModelRecipe(bv.key) : null;
-    var accentColor = (cls.accentColor != null) ? cls.accentColor : cls.color;
-    var armorMat = botMat('armor:' + cls.color, function () { return new THREE.MeshStandardMaterial({ color: cls.color, roughness: 0.4, metalness: 0.35 }); });
+    var modelRecipe = bossRecipe || ((cls.name !== 'Boss') ? regularBotRecipe(cls.name) : null);
+    var actualArmorColor = (modelRecipe && modelRecipe.armorColor != null) ? modelRecipe.armorColor : cls.color;
+    var accentColor = (modelRecipe && modelRecipe.accentColor != null) ? modelRecipe.accentColor : ((cls.accentColor != null) ? cls.accentColor : cls.color);
+    var armorMat = botMat('armor:' + actualArmorColor, function () { return new THREE.MeshStandardMaterial({ color: actualArmorColor, roughness: 0.4, metalness: 0.35 }); });
     var darkMat = botMat('dark', function () { return new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.4 }); });
     var accentMat = botMat('accent:' + accentColor, function () { return new THREE.MeshStandardMaterial({ color: 0x111827, emissive: accentColor, emissiveIntensity: 0.9, roughness: 0.4 }); });
     var cannonMat = botMat('cannon:' + accentColor, function () { return new THREE.MeshStandardMaterial({ color: 0x334155, emissive: accentColor, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.5 }); });
 
-    // Part 0: chassis torso (armor boxes merged; chest light — and boss recipe
+    // Part 0: chassis torso (armor boxes merged; chest light — and recipe
     // extras such as exhaust stacks or shoulder crystals — ride as children)
     var chassisEntries;
-    if (bossRecipe) {
-      chassisEntries = bossRecipe.chassis;
+    if (modelRecipe) {
+      chassisEntries = modelRecipe.chassis;
     } else {
       chassisEntries = [{ geom: boxGeom(0.9, 0.8, 0.62), x: 0, y: 0, z: 0 }];
       if (cls.name === 'Assault') {
@@ -3933,12 +4105,12 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     }
     var chassis = new THREE.Mesh(mergePartGeoms(chassisEntries), armorMat);
     chassis.position.set(0, 0.1, 0);
-    if (bossRecipe) {
-      if (bossRecipe.chassisDark && bossRecipe.chassisDark.length) {
-        chassis.add(new THREE.Mesh(mergePartGeoms(bossRecipe.chassisDark), darkMat));
+    if (modelRecipe) {
+      if (modelRecipe.chassisDark && modelRecipe.chassisDark.length) {
+        chassis.add(new THREE.Mesh(mergePartGeoms(modelRecipe.chassisDark), darkMat));
       }
-      if (bossRecipe.chassisAccent && bossRecipe.chassisAccent.length) {
-        chassis.add(new THREE.Mesh(mergePartGeoms(bossRecipe.chassisAccent), accentMat));
+      if (modelRecipe.chassisAccent && modelRecipe.chassisAccent.length) {
+        chassis.add(new THREE.Mesh(mergePartGeoms(modelRecipe.chassisAccent), accentMat));
       }
     } else {
       var chestLight = new THREE.Mesh(boxGeom(0.4, 0.18, 0.06), accentMat);
@@ -3949,12 +4121,14 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     // Part 1: visor head unit — dark shell + accent eye-bar/antenna-tip/horns
     // merged into two meshes inside one group (one part for ragdoll physics).
     var headGroup = new THREE.Group();
-    headGroup.position.set(0, 0.85, 0);
+    headGroup.position.set(0,
+      (modelRecipe && modelRecipe.headY != null) ? modelRecipe.headY : 0.85,
+      (modelRecipe && modelRecipe.headZ != null) ? modelRecipe.headZ : 0);
     var headDarkEntries;
     var headAccentEntries;
-    if (bossRecipe) {
-      headDarkEntries = bossRecipe.headDark;
-      headAccentEntries = bossRecipe.headAccent;
+    if (modelRecipe) {
+      headDarkEntries = modelRecipe.headDark;
+      headAccentEntries = modelRecipe.headAccent;
     } else {
       headDarkEntries = [
         { geom: boxGeom(0.56, 0.52, 0.56), x: 0, y: 0, z: 0 },
@@ -3980,38 +4154,56 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     // the right arm carries the class barrel under its forearm. Boss recipes
     // can request hammer arms, twin barrels or a wider arm spread.
     var isHeavyCls = (cls.name === 'Juggernaut' || cls.name === 'Boss');
-    var armLOpts = bossRecipe ? bossRecipe.armL : { heavy: isHeavyCls };
-    var armROpts = bossRecipe ? copyOpts(bossRecipe.armR, { cannonMat: cannonMat }) : {
+    var armLOpts = modelRecipe ? modelRecipe.armL : { heavy: isHeavyCls };
+    // Regular recipes merge the barrel into the dark arm mesh (one fewer draw
+    // call per bot); boss recipes keep their own cannon material.
+    var armRExtra = (modelRecipe && modelRecipe.cannonMerge) ? {} : { cannonMat: cannonMat };
+    var armROpts = modelRecipe ? copyOpts(modelRecipe.armR, armRExtra) : {
       heavy: isHeavyCls,
       barrelR: isHeavyCls ? 0.14 : 0.085,
       barrelLen: isHeavyCls ? 0.6 : 0.8,
       cannonMat: cannonMat
     };
-    var armSpread = (bossRecipe && bossRecipe.armSpread) ? bossRecipe.armSpread : 0.56;
-    var armY = (bossRecipe && bossRecipe.armY) ? bossRecipe.armY : 0.42;
+    var armSpread = (modelRecipe && modelRecipe.armSpread) ? modelRecipe.armSpread : 0.56;
+    var armY = (modelRecipe && modelRecipe.armY) ? modelRecipe.armY : 0.42;
     var armL = buildRobotArm(-1, armorMat, darkMat, accentMat, armLOpts);
     armL.group.position.set(-armSpread, armY, 0);
     var armR = buildRobotArm(1, armorMat, darkMat, accentMat, armROpts);
     armR.group.position.set(armSpread, armY, 0);
 
-    // Parts 4/5: hover tread bases (instead of legs)
-    var tRec = bossRecipe ? bossRecipe.tread : null;
-    var treadGeomMain = tRec ? tRec.geom : boxGeom(0.36, 0.34, 0.95);
-    var treadGlowGeom = tRec ? tRec.glowGeom : boxGeom(0.3, 0.1, 0.7);
-    var treadY = tRec ? tRec.y : -0.72;
-    var treadGlowY = tRec ? tRec.glowY : -0.2;
-    var treadDX = tRec ? tRec.dx : 0.3;
-    var treadL = new THREE.Mesh(treadGeomMain, darkMat);
-    treadL.position.set(-treadDX, treadY, 0);
-    var treadGlowL = new THREE.Mesh(treadGlowGeom, accentMat);
-    treadGlowL.position.set(0, treadGlowY, 0);
-    treadL.add(treadGlowL);
+    // Parts 4/5: hover tread bases (instead of legs) — or custom merged leg /
+    // track recipes for the regular classes (entries local to each side's pivot).
+    var tRec = modelRecipe ? modelRecipe.tread : null;
+    var treadL, treadR;
+    if (tRec && tRec.entriesL) {
+      treadL = new THREE.Mesh(mergePartGeoms(tRec.entriesL), darkMat);
+      treadL.position.set(tRec.posL[0], tRec.posL[1], tRec.posL[2]);
+      treadR = new THREE.Mesh(mergePartGeoms(tRec.entriesR), darkMat);
+      treadR.position.set(tRec.posR[0], tRec.posR[1], tRec.posR[2]);
+      if (tRec.glowEntriesL && tRec.glowEntriesL.length) {
+        treadL.add(new THREE.Mesh(mergePartGeoms(tRec.glowEntriesL), accentMat));
+      }
+      if (tRec.glowEntriesR && tRec.glowEntriesR.length) {
+        treadR.add(new THREE.Mesh(mergePartGeoms(tRec.glowEntriesR), accentMat));
+      }
+    } else {
+      var treadGeomMain = (tRec && tRec.geom) ? tRec.geom : boxGeom(0.36, 0.34, 0.95);
+      var treadGlowGeom = (tRec && tRec.glowGeom) ? tRec.glowGeom : boxGeom(0.3, 0.1, 0.7);
+      var treadY = (tRec && tRec.y != null) ? tRec.y : -0.72;
+      var treadGlowY = (tRec && tRec.glowY != null) ? tRec.glowY : -0.2;
+      var treadDX = (tRec && tRec.dx != null) ? tRec.dx : 0.3;
+      treadL = new THREE.Mesh(treadGeomMain, darkMat);
+      treadL.position.set(-treadDX, treadY, 0);
+      var treadGlowL = new THREE.Mesh(treadGlowGeom, accentMat);
+      treadGlowL.position.set(0, treadGlowY, 0);
+      treadL.add(treadGlowL);
 
-    var treadR = new THREE.Mesh(treadGeomMain, darkMat);
-    treadR.position.set(treadDX, treadY, 0);
-    var treadGlowR = new THREE.Mesh(treadGlowGeom, accentMat);
-    treadGlowR.position.set(0, treadGlowY, 0);
-    treadR.add(treadGlowR);
+      treadR = new THREE.Mesh(treadGeomMain, darkMat);
+      treadR.position.set(treadDX, treadY, 0);
+      var treadGlowR = new THREE.Mesh(treadGlowGeom, accentMat);
+      treadGlowR.position.set(0, treadGlowY, 0);
+      treadR.add(treadGlowR);
+    }
 
     var parts = [
       { mesh: chassis, restPos: chassis.position.clone(), vel: new THREE.Vector3(), ang: new THREE.Vector3() },
@@ -4069,7 +4261,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       className: cls.name,
       classColor: cls.color,
       classCss: cls.css,
-      baseColor: cls.color,
+      baseColor: actualArmorColor,
       classScale: cls.scale,
       group: group,
       parts: parts,
@@ -11509,6 +11701,14 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         scrap: playerScrap,
         unitsScrap: unitsScrap,
         multikill: multikillCount,
+        botList: (function () {
+          var bl = [];
+          for (var bi2 = 0; bi2 < bots.length; bi2++) {
+            var bb2 = bots[bi2];
+            if (bb2) bl.push({ cls: bb2.className, alive: bb2.alive, boss: !!bb2.isBoss, add: !!bb2.isAdd, pos: bb2.pos.toArray(), hp: bb2.hp });
+          }
+          return bl;
+        })(),
         pursuit: {
           started: pursuitStarted,
           finished: pursuitFinished,

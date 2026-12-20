@@ -283,3 +283,29 @@ end-of-match performance report).
 - `node --check js/main.js`, JSON parse — pass; zero runtime exceptions.
 - `ScraplineDebug.perf()`: spire **39 draws / 4,274 tris** (baseline 36 / 3,184 → +3, +8.3 %); shatter **39 draws / 4,830 tris** (baseline 36 / 3,664 → +3, +8.3 %). Both inside +10 % draw budget.
 - Screenshots reviewed: OFFSHORE RIG shows sea plane, steel decks, orange crane booms, hazard deck edges, derrick/equipment; VIADUCT DEMOLITION shows concrete piers/deck chunks over ravine water, steel girders, rebar, hazard machine block.
+
+---
+
+## Module 8 — Mob appearance redesign: real-world robot archetypes
+
+**Research**
+- Valve Gamefest 2008 "Art in Source" (TF2/L4D) & Gamedeveloper "How Valve Makes Art To Enhance Gameplay": readability = colour + grossly distinct silhouette + detail at chest/weapon level, dark lower body → brighter torso.
+- TF2 vs Overwatch readability (Coelho-Kostolny / 80.lv): limited palette, visual rest, colour reserved for class identity.
+- Real-world typologies: Boston Dynamics Spot / Ghost Robotics Vision 60 quadrupeds; Brokk / L3Harris T7 tracked demolition/EOD robots; Knightscope security patrol robots.
+
+**Decision**
+- Add `regularBotRecipe(name)` (next to `bossModelRecipe`) returning per-part merged-geometry recipes for the three regular classes — same 6-part ragdoll rig (chassis, head, armL, armR, treadL, treadR), cached `boxGeom/cylGeom/sphereGeom`, `mergePartGeoms`, `buildRobotArm` options, `botMat` cache, `registerLambertMesh` + `botPartMeshes`/`grappleTargets` registration, `restPos`/`resetBot`, `hullHolder`, muzzle object unchanged. Unknown names still fall back to the legacy geometry.
+  - **Juggernaut → tracked demolition UGV**: wide low light-gray hull + sloped glacis, charcoal roll cage + exhaust stack, amber hazard chevron stripes, low sensor pod with amber beacon, heavy hydraulic arm + heavy shotgun barrel, big tracks with fender and 4 road/idler cylinders per side (+ amber side stripe).
+  - **Sniper → quadruped recon walker**: graphite body + equipment pack (armor override `0x3b4450`), four splayed two-segment legs with hip/knee/foot blocks (treadL/R as 2 legs each side), tall sensor mast with optic housing, lens barrel + violet lens, antenna whip + tip, counterweight; light stabilizer arm + long rail barrel (length 1.18), violet optics (`accentColor 0xa855f7`).
+  - **Assault → humanoid security patrol android**: high-vis yellow torso + chest plate + rounded shoulder pads + hip block + backpack, dark collar/belt, pale-cyan chest light; white-ridge helmet with single cyan visor slit + chin guard + ear modules; light arms + compact carbine barrel; slim two-segment legs + feet.
+- `createBot()` generalized: `modelRecipe = bossRecipe || regularBotRecipe(cls.name)`, per-recipe `armorColor`/`accentColor` overrides (boss HUD colors untouched — `BOT_CLASSES[].css/color` still drive minimap/hull bars/rope; `bot.baseColor = actualArmorColor` so flash/reset restore the recipe armor colour), optional `headY`/`headZ`, optional custom tread entries (`tread.posL/posR`, `entriesL/R`, `glowEntriesL/R`).
+- `buildRobotArm`: when no dedicated `cannonMat` is passed, barrel entries fold into the dark arm mesh (regular recipes set `cannonMerge: true`) — saves one draw call per regular bot; boss arms keep their dedicated cannon material.
+- `ScraplineDebug.state()` gains a `botList` (className, alive, boss/add flags, pos, hp) for verification only.
+
+**Why**
+- Three-layer readability: each class now has an unmistakable blacked-out silhouette — wide tracked machine vs tall four-legged walker vs upright humanoid — with class colour on accents/armour and fine detail at chest/weapon. Real-world archetypes make the robots feel grounded; no gameplay stats, hitbox scale, telegraph/bolt logic or class HUD colours changed.
+
+**Verification (headless Chromium, Performance tier, 1366×625)**
+- `node --check js/main.js` passed; zero runtime exceptions; screenshots of all three classes reviewed (tracked demolition UGV, quadruped recon walker, yellow humanoid security android).
+- `ScraplineDebug.killBot(0)` on Juggernaut: scrap 0 → 15 (damageBot/hitscan hooks intact); bots alive/hp reported via `botList`.
+- `ScraplineDebug.perf()` after module: classic 50 draws / 11,030 tris, foundry 46 / 5,962, spire 39 / 4,754, crater 53 / 4,810, shatter 39 / 5,310 — all within +10 % of the pre-overhaul draw baseline (46/42/36/51/36).
