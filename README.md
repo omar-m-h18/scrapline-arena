@@ -404,6 +404,14 @@ reboots — mid-burst behavior never mutates — and persist under
 - **Dash** — press `Shift` (rebindable under Settings → Keyboard) for a short 24 m/s directional burst (WASD/strafe direction, or facing direction when standing still); 1.2 s cooldown. Usable in area, gauntlet and pursuit; releases active hooks, cancels slide, skips air/ground damping during the burst. The SPEED HUD stat shows `DASH READY` / `DASH n.ns`.
 - **Event sound effects** — all synthesized with the Web Audio oscillators/noise (no music assets, no music, no musical beds): dash whoosh, jump, landing thud, quiet footsteps, weapon/boss-drop/secret pickups, secret-crate sparkle, cheat confirm beeps, boss incoming horn, boss landing thud, boss phase/growth surge, boss slam boom, multi-kill blip, Watchdog Drone deploy, mortar incoming whistle + impact, Aegis power-up, overshield deflect ping, spike clang, win/lose sweeps and respawn whoosh. Throttled per event name; respects SFX mute (M / Settings).
 
+### Procedural animation & game feel (v0.24)
+
+- **First-person feel** — stride head-bob tied to real ground speed, landing eye dip + pooled dust ring/sparks on hard landings, strafe camera roll, dash kick (roll + FOV pulse + cyan ring/sparks), jump-pad launch burst (ring + sparks), and a shared FOV pulse layered onto arena FOV plus Gauntlet Run / Pursuit targets. Everything additive is gated by Settings → Reduce motion.
+- **Viewmodel** — spring recoil per shot (heavier for shotgun/railgun/RPG), look-lag sway, stride bob + breathing, strafe lean, reload tilt, weapon-equip raise. Reduce motion scales the kick down and removes camera bob/dip/roll.
+- **Robot animation** — bots ease into facing instead of snapping, with class-specific gaits: Assault humanoids stride with counter-swinging arms, Snipers rock on four legs and hunker during the laser telegraph, tracked Juggernauts/bosses/escorts rock their pods and crawl glowing tread lugs. All classes aim their heads at the player, kick back when firing, flinch/roll when hit, tuck limbs in the air, squash on landing (with a dust ring), idle-sway and lean into motion; boss growth scale applies on top.
+- **Hook energy** — attached ropes show three energy beads streaming from palm to anchor, a tension shimmer/thickening, a pulsing tip and attach sparks. Beads and pulsing hide under Reduce motion.
+- **Pooled FX budget** — sparks and flat shock rings are pooled (`sparkPool`, `ringPool`) and recycled through the existing FX list; low/performance tiers cap bursts to 2 sparks while key-event rings still emit. No new assets, libraries, or build step; no gameplay or balance changes.
+
 ## Structure
 
 ```
