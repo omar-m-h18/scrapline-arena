@@ -268,16 +268,36 @@ B0 Training Bay → the three sky courses (`STAGE_ORDER=[4,5,3,0,1,2]`).
 
 ### Pursuit Escape (2nd gauntlet mode)
 
-Same east room as Room 01, but the factory fights back as you leave: two
-spider drones guard the EXIT door from the start, and more wake up behind
-you the deeper you run (a second wave at mid-room, a third near the door;
-pool of 5, dead drones respawn behind you after 6s). Drones never damage
-your hull — a hit **scrambles your speed** (velocity ×0.25 plus a knock
-sideways/up), so the chase is about keeping momentum, not staying alive.
-Shoot them (60 HP — two pistol hits) or outrun their 7.5 m/s hunt and
-1.4s-cooldown lunges. Grappling a drone anchors you to it (heavy: no tug).
-Practice leaves them dormant statues. Time starts on first move and the
-run ends at the EXIT ring (S <16s / A <24 / B <40); **R** restarts instantly.
+A no-death escape run inside a real factory room: two spider drones guard
+the EXIT door from the start, and more wake up behind you the deeper you
+run (pool of 5, dead drones respawn behind you after 6s). Drones never
+damage your hull — a hit **scrambles your speed** (velocity ×0.25 plus a
+knock sideways/up), so the chase is about keeping momentum, not staying
+alive. Shoot them (60 HP — two pistol hits) or outrun their 7.5 m/s hunt
+and 1.4s-cooldown lunges. Grappling a drone anchors you to it (heavy: no
+tug). Practice leaves them dormant statues (still shootable). Time starts
+on first move and the run ends at the EXIT ring; **R** restarts the active
+route instantly.
+
+Two routes are pickable from the menu — the route rows (`#pursuitRouteList`)
+show only in Pursuit mode, the choice persists in `scraplinePursuitRoute.v1`,
+and each route keeps its own best time in a separate localStorage key:
+
+| Route | Room / lane | Exit | Grades S/A/B | Waves (z threshold → spawns) | Best key |
+| --- | --- | --- | --- | --- | --- |
+| **EAST EXTRACTION** (`east`, default) | Room 01 east bay — spawn (12.5, 1.05, 17), clear lane north over the hurdle to the NE exit | (20, 3, −18), r 3.2 | <16s / <24s / <40s | z &lt; 4 → 2 drones; z &lt; −8 → 1 drone | `scraplinePursuitBest.v1` (legacy key; old bests preserved) |
+| **WEST LONG HALL** (`west`) | Room 02 west bay — spawn (−19.5, 1.05, 17), same clear lane over the low hurdle, around the mid-lane block, past the west-wall jut to the exit | (−19.5, 3, −18), r 3.2 | <20s / <28s / <42s | z &lt; 4 → 2 drones; z &lt; −8 → 1 drone | `scraplinePursuitBestWest.v1` |
+
+Each route cuts through two sector checkpoints placed along the natural
+lane (east: MID YARD → DOOR APPROACH; west: MID LANE → DOOR APPROACH).
+Crossing one shows `S1 LABEL · 0:04.12` in the run-split pill
+(`.split-good`, ~2.2s) and records the elapsed time (graded clock, or the
+activity clock in practice); the results card lists both sector splits
+(unreached sectors show `—`). Finishing one route never touches the other
+route's best. The scoreboard shows the active route name,
+`SECTORS n/2 · EXIT/ESCAPED`, drones down and the route's best. Clicking a
+route row in the open menu switches/restarts that route without dropping
+the overlay into the sim.
 
 ### Building stages (Gauntlet)
 

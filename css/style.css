@@ -3525,3 +3525,65 @@ body.pursuit-mode #hudShield { display: none !important; }
 /* ===== Module 21: dash + SFX ===== */
 #dashState { color: var(--text-muted); }
 #dashState.ready { color: #67e8f9; }
+
+/* ===== Module 23: Pursuit Escape second route picker + per-route rows ===== */
+#pursuitRouteList {
+  display: none;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+  text-align: left;
+}
+body.pursuit-mode #pursuitRouteList { display: flex; }
+.pursuit-route-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.65rem;
+  width: 100%;
+  min-height: 40px;
+  padding: 0.5rem 0.7rem;
+  background: var(--panel-bg-soft);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  color: #ffffff;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease, transform 0.12s ease;
+}
+.pursuit-route-row:hover {
+  border-color: rgba(255, 45, 85, 0.55);
+  transform: translateY(-1px);
+}
+.pursuit-route-row:active { transform: translateY(0); }
+.pursuit-route-row:focus-visible {
+  outline: 2px solid var(--pursuit);
+  outline-offset: 2px;
+}
+.pursuit-route-row.active {
+  border-color: rgba(255, 45, 85, 0.85);
+  background: rgba(80, 5, 22, 0.5);
+  box-shadow: inset 3px 0 0 var(--pursuit), 0 0 16px rgba(255, 45, 85, 0.3);
+}
+.pr-tag {
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+.pursuit-route-row.active .pr-tag { color: var(--pursuit); }
+.pursuit-route-row strong {
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+.pr-best {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text-main);
+}

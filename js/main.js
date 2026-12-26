@@ -3376,13 +3376,71 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
   var runPenalty = 0;
   var runSplits = [];
   var runCoresDown = 0;
-  // --- Pursuit Escape state (Karlson-baseline escape; spider drones never damage hull) ---
-  var PURSUIT_ROOM_IDX = 4; // reuse ROOM 01 east room: spawn/exit/hurdle/zone/guide/exit column
-  var PURSUIT_SPAWN = new THREE.Vector3(12.5, 1.05, 17);
-  var PURSUIT_EXIT = new THREE.Vector3(20, 3, -18);
+  // --- Pursuit Escape state (Module 23: two routes — EAST EXTRACTION / WEST LONG HALL;
+  // spider drones never damage hull). Each route wraps a real Gauntlet room
+  // (idx4 ROOM 01 / idx5 ROOM 02) with its own spawn, exit, guards, waves,
+  // sector splits, grades and best-time storage key. ---
   var PURSUIT_DRONE_HP = 60; // pistol (30 dmg) = 2 hits
-  var PURSUIT_GRADES = { S: 16, A: 24, B: 40 };
-  var PURSUIT_BEST_KEY = 'scraplinePursuitBest.v1';
+  var PURSUIT_ROUTE_KEY = 'scraplinePursuitRoute.v1';
+  var PURSUIT_ROUTES = [
+    {
+      id: 'east', name: 'EAST EXTRACTION', shortTag: 'ROOM 01',
+      courseIdx: 4, bestKey: 'scraplinePursuitBest.v1', // legacy key preserved so old east bests still show
+      spawn: new THREE.Vector3(12.5, 1.05, 17), yaw: 0.12, pitch: 0.06,
+      exit: new THREE.Vector3(20, 3, -18), exitRadius: 3.2,
+      grades: { S: 16, A: 24, B: 40 },
+      guards: [[16, -12], [19, -6]],
+      waves: [
+        { z: 4, points: [[12, 14], [18, 16]], toast: true },
+        { z: -8, points: [[15, 12]] }
+      ],
+      triggers: [
+        new THREE.Vector3(16, 0.5, -12), // guard A (door)
+        new THREE.Vector3(19, 0.5, -6),  // guard B (door)
+        new THREE.Vector3(12, 0.5, 14),  // behind-player wave 1
+        new THREE.Vector3(18, 0.5, 16),  // behind-player wave 1
+        new THREE.Vector3(15, 0.5, 12),  // behind-player wave 2
+        new THREE.Vector3(12.5, 0.5, 17) // entry fallback (respawn candidate)
+      ],
+      sectors: [
+        { label: 'MID YARD', x: 14.5, z: 5, r: 6.5 },
+        { label: 'DOOR APPROACH', x: 17.5, z: -6, r: 6.5 }
+      ],
+      mapPts: [[12.5, 16], [13, 6], [16, -4], [20, -17]],
+      desc: 'Sprint the east room to the EXIT door. Spider drones scramble your speed — shoot them or outrun them. No death, just lost time.'
+    },
+    {
+      id: 'west', name: 'WEST LONG HALL', shortTag: 'ROOM 02',
+      courseIdx: 5, bestKey: 'scraplinePursuitBestWest.v1',
+      spawn: new THREE.Vector3(-19.5, 1.05, 17), yaw: 0, pitch: 0.05,
+      exit: new THREE.Vector3(-19.5, 3, -18), exitRadius: 3.2,
+      grades: { S: 20, A: 28, B: 42 }, // mirrors Gauntlet Room 02 (hurdle + lane block + west jut)
+      guards: [[-20.5, -13], [-17, -10]],
+      waves: [
+        { z: 4, points: [[-19, 14], [-15, 13]], toast: true },
+        { z: -8, points: [[-19, 12]] }
+      ],
+      triggers: [
+        new THREE.Vector3(-20.5, 0.5, -13), // guard A (door)
+        new THREE.Vector3(-17, 0.5, -10),   // guard B (door)
+        new THREE.Vector3(-19, 0.5, 14),    // behind-player wave 1
+        new THREE.Vector3(-15, 0.5, 13),    // behind-player wave 1
+        new THREE.Vector3(-19, 0.5, 12),    // behind-player wave 2
+        new THREE.Vector3(-19.5, 0.5, 17)   // entry fallback (respawn candidate)
+      ],
+      sectors: [
+        { label: 'MID LANE', x: -18.5, z: 5, r: 4.5 },
+        { label: 'DOOR APPROACH', x: -18.5, z: -6, r: 4.5 }
+      ],
+      mapPts: [[-19.5, 16], [-19, 9], [-20, 5], [-21, 0], [-19, -6], [-19.5, -17]],
+      desc: 'Sprint the west hall — hurdle, lane block and west wall jut — to the EXIT door. Spider drones scramble your speed — shoot them or outrun them. No death, just lost time.'
+    }
+  ];
+  var activePursuitRouteId = 'east';
+  try {
+    var savedPursuitRoute = window.localStorage ? window.localStorage.getItem(PURSUIT_ROUTE_KEY) : null;
+    if (savedPursuitRoute && findPursuitRouteById(savedPursuitRoute)) activePursuitRouteId = savedPursuitRoute;
+  } catch (ePursuitRouteLoad) { /* default east */ }
   var pursuitStarted = false;
   var pursuitFinished = false;
   var pursuitTime = 0;
@@ -3390,18 +3448,33 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
   var pursuitSavedCourseIdx = -1;
   var pursuitDronesDown = 0; // unique drone ids downed this run (0..5)
   var pursuitDownIds = [];
-  var pursuitTrigMid = false;
-  var pursuitTrigLate = false;
+  var pursuitWaveFired = [];
+  var pursuitSectorsDone = [];
+  var pursuitSectorSplits = [];
+  var pursuitSplitHudUntil = -1;
   var pursuitSurgeUntil = -1;
   var pursuitSurgeStacks = 0;
   var pursuitBest = null;
-  try {
-    var rawPursuitBest = window.localStorage ? window.localStorage.getItem(PURSUIT_BEST_KEY) : null;
-    if (rawPursuitBest) {
-      var parsedPursuitBest = JSON.parse(rawPursuitBest);
-      if (parsedPursuitBest && typeof parsedPursuitBest.best === 'number') pursuitBest = parsedPursuitBest.best;
+  function findPursuitRouteById(id) {
+    for (var prbi = 0; prbi < PURSUIT_ROUTES.length; prbi++) {
+      if (PURSUIT_ROUTES[prbi].id === id) return PURSUIT_ROUTES[prbi];
     }
-  } catch (ePursuitBestLoad) { pursuitBest = null; }
+    return null;
+  }
+  function pursuitRoute() {
+    return findPursuitRouteById(activePursuitRouteId) || PURSUIT_ROUTES[0];
+  }
+  function loadPursuitBest(route) {
+    try {
+      if (!window.localStorage || !route) return null;
+      var rawPursuitBest = window.localStorage.getItem(route.bestKey);
+      if (!rawPursuitBest) return null;
+      var parsedPursuitBest = JSON.parse(rawPursuitBest);
+      if (parsedPursuitBest && typeof parsedPursuitBest.best === 'number' && isFinite(parsedPursuitBest.best)) return parsedPursuitBest.best;
+    } catch (ePursuitBestLoad) { /* cosmetic */ }
+    return null;
+  }
+  pursuitBest = loadPursuitBest(pursuitRoute());
   var spiderDrones = [];
   var spiderGrappleMeshes = [];
   var lastScrambleAt = -9999;
@@ -4006,21 +4079,27 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       var course = currentCourse();
       var rec = v3Data.courses[currentCourseIdx];
       var sbElapsed = isPursuitSb ? pursuitTime : (runTime + runPenalty);
-      setText(sbModeEl, isPursuitSb ? (practiceMode ? 'PURSUIT ESCAPE · PRACTICE' : 'PURSUIT ESCAPE') : (practiceMode ? 'GAUNTLET RUN · PRACTICE (UNTIMED)' : 'GAUNTLET RUN · TIME TRIAL'));
-      setText(sbSubEl, isPursuitSb ? 'Room 01 · Hold Tab' : ('Course ' + (STAGE_ORDER.indexOf(currentCourseIdx) + 1) + '/' + STAGE_ORDER.length + ' · Hold Tab'));
+      var sbRoute = isPursuitSb ? pursuitRoute() : null;
+      var sbSectDone = 0;
+      if (isPursuitSb && sbRoute) {
+        for (var sbSi = 0; sbSi < sbRoute.sectors.length; sbSi++) if (pursuitSectorsDone[sbSi]) sbSectDone++;
+      }
+      setText(sbModeEl, isPursuitSb ? ('PURSUIT · ' + sbRoute.name + (practiceMode ? ' · PRACTICE' : '')) : (practiceMode ? 'GAUNTLET RUN · PRACTICE (UNTIMED)' : 'GAUNTLET RUN · TIME TRIAL'));
+      setText(sbSubEl, isPursuitSb ? (sbRoute.shortTag + ' · Hold Tab') : ('Course ' + (STAGE_ORDER.indexOf(currentCourseIdx) + 1) + '/' + STAGE_ORDER.length + ' · Hold Tab'));
       setText(sbTimeEl, practiceMode ? 'PRACTICE' : fmtTime(sbElapsed));
-      setText(sbRunCourseEl, course ? course.name : '—');
+      setText(sbRunCourseEl, course ? (isPursuitSb ? sbRoute.name : course.name) : '—');
       setText(sbRunTimeEl, practiceMode ? 'UNTIMED' : fmtTime(sbElapsed));
       var ringTxt = '—';
       if (isPursuitSb) {
-        ringTxt = pursuitFinished ? 'ESCAPED' : 'EXIT';
+        ringTxt = 'SECTORS ' + sbSectDone + '/' + sbRoute.sectors.length + ' · ' + (pursuitFinished ? 'ESCAPED' : 'EXIT');
       } else if (course && course.rings) {
         ringTxt = runFinished ? 'FINISH' : ('RING ' + (currentCP + 1) + '/' + course.rings.length + ' · ' + course.rings[currentCP].label);
       }
       setText(sbRunRingEl, ringTxt);
       setText(sbRunCoresEl, isPursuitSb ? (pursuitDronesDown + '/5') : (runCoresDown + '/' + (course && course.cores ? course.cores.length : 3)));
       setText(sbRunSentryEl, isPursuitSb ? '—' : ((course && course.sentry) ? (course.sentryDown ? 'DOWN' : 'ACTIVE') : '—'));
-      setText(sbRunBestEl, isPursuitSb ? ((typeof pursuitBest === 'number') ? fmtTime(pursuitBest) : '--:--') : ((rec && typeof rec.best === 'number') ? (fmtTime(rec.best) + (rec.grade ? ' (' + rec.grade + ')' : '')) : '--:--'));
+      var sbBestNow = isPursuitSb ? loadPursuitBest(sbRoute) : (rec ? rec.best : null);
+      setText(sbRunBestEl, isPursuitSb ? ((typeof sbBestNow === 'number') ? fmtTime(sbBestNow) : '--:--') : ((rec && typeof rec.best === 'number') ? (fmtTime(rec.best) + (rec.grade ? ' (' + rec.grade + ')' : '')) : '--:--'));
       return;
     }
 
@@ -7211,14 +7290,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
   // --- Pursuit Escape spider drones (pool of 5; no-death speed scrambles, never hull damage) ---
   var PURSUIT_DRONE_SPEED = 7.5;
   var PURSUIT_LUNGE_SPEED = 10;
-  var PURSUIT_TRIGGER_POINTS = [
-    new THREE.Vector3(16, 0.5, -12), // guard A (door)
-    new THREE.Vector3(19, 0.5, -6),  // guard B (door)
-    new THREE.Vector3(12, 0.5, 14),  // behind-player wave 1
-    new THREE.Vector3(18, 0.5, 16),  // behind-player wave 1
-    new THREE.Vector3(15, 0.5, 12),  // behind-player wave 2
-    new THREE.Vector3(12.5, 0.5, 17) // entry fallback (respawn candidate)
-  ];
+  // Guard/wave spawn points + respawn candidates live per route on PURSUIT_ROUTES[].triggers
   var pursuitToastWoke = false;
   var spiderChassisGeom = new THREE.BoxGeometry(0.9, 0.5, 1.15);
   var spiderPlateGeom = new THREE.BoxGeometry(0.66, 0.16, 0.8);
@@ -7500,15 +7572,18 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         if (simNow >= d.respawnAt && !pursuitFinished) {
           var bestPt = null;
           var bestPtD = Infinity;
-          for (var tpi = 0; tpi < PURSUIT_TRIGGER_POINTS.length; tpi++) {
-            var tpt = PURSUIT_TRIGGER_POINTS[tpi];
+          var routeRespawn = pursuitRoute();
+          var respawnTriggers = routeRespawn.triggers || [];
+          for (var tpi = 0; tpi < respawnTriggers.length; tpi++) {
+            var tpt = respawnTriggers[tpi];
             var pdXZ = Math.sqrt((tpt.x - playerPos.x) * (tpt.x - playerPos.x) + (tpt.z - playerPos.z) * (tpt.z - playerPos.z));
             if (pdXZ <= 20) continue;
             var ddPt = tpt.distanceTo(d.deathPos);
             if (ddPt < bestPtD) { bestPtD = ddPt; bestPt = tpt; }
           }
           if (bestPt) {
-            activateDrone(d, bestPt.x, bestPt.z, pursuitTrigMid ? 'hunt' : 'guard');
+            var respawnHunts = pursuitStarted || (pursuitWaveFired.length > 0 && !!pursuitWaveFired[0]);
+            activateDrone(d, bestPt.x, bestPt.z, respawnHunts ? 'hunt' : 'guard');
             spawnExplosion(d.pos, 0xffaa33, 1.0);
           }
         }
@@ -8253,6 +8328,10 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     pursuitStarted = false;
     pursuitFinished = false;
     pursuitSavedCourseIdx = -1;
+    pursuitWaveFired = [];
+    pursuitSectorsDone = [];
+    pursuitSectorSplits = [];
+    pursuitSplitHudUntil = -1;
     rebootCount = 0;
     rebootWarned = false;
     stuckTimerRun = 0;
@@ -10151,12 +10230,13 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         ctx.textAlign = 'left';
       }
       if (gameMode === 'pursuit') {
+        var minPursuitRoute = pursuitRoute();
         try {
           ctx.setLineDash([4, 3]);
           ctx.strokeStyle = 'rgba(255,47,214,0.55)';
           ctx.lineWidth = 1.5;
           ctx.beginPath();
-          var pursuitRoutePts = [[12.5, 16], [13, 6], [16, -4], [20, -17]];
+          var pursuitRoutePts = minPursuitRoute.mapPts;
           for (var prpi = 0; prpi < pursuitRoutePts.length; prpi++) {
             var prpx = mapV(pursuitRoutePts[prpi][0]);
             var prpy = mapV(pursuitRoutePts[prpi][1]);
@@ -10167,8 +10247,8 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
           ctx.setLineDash([]);
         } catch (ePursuitRoute) {}
         // Exit marker: magenta diamond (same read as the run current-ring diamond)
-        var pexx = mapV(PURSUIT_EXIT.x);
-        var pexy = mapV(PURSUIT_EXIT.z);
+        var pexx = mapV(minPursuitRoute.exit.x);
+        var pexy = mapV(minPursuitRoute.exit.z);
         ctx.fillStyle = '#ff2fd6';
         ctx.beginPath();
         ctx.moveTo(pexx, pexy - 6);
@@ -11490,10 +11570,67 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     if (!practiceMode && !currentCourse().training) setStatus('Gauntlet running - go!');
   }
 
+  // Route picker UI + persistence (Module 23). Pursuit route rows show only in
+  // pursuit mode (CSS body.pursuit-mode #pursuitRouteList); selecting a route
+  // updates the persisted id, cached best and all route-relative UI text.
+  function refreshPursuitRouteUI() {
+    try {
+      var activeRoute = pursuitRoute();
+      var routeRows = document.querySelectorAll('.pursuit-route-row');
+      for (var pri = 0; pri < routeRows.length; pri++) {
+        var routeRowEl = routeRows[pri];
+        var rid = routeRowEl.getAttribute ? routeRowEl.getAttribute('data-proute') : null;
+        var rDef = findPursuitRouteById(rid);
+        if (!rDef) continue;
+        if (routeRowEl.classList) {
+          if (rid === activePursuitRouteId) routeRowEl.classList.add('active');
+          else routeRowEl.classList.remove('active');
+        }
+        var bestSpan = routeRowEl.querySelector ? routeRowEl.querySelector('.pr-best') : null;
+        if (bestSpan) {
+          var bestVal = loadPursuitBest(rDef);
+          bestSpan.textContent = (typeof bestVal === 'number') ? ('BEST ' + fmtTime(bestVal)) : 'BEST --:--';
+        }
+      }
+      var pursuitGoalBoxEl = document.getElementById('pursuitGoalBox');
+      if (pursuitGoalBoxEl) pursuitGoalBoxEl.textContent = 'PURSUIT — ' + activeRoute.desc + ' R restarts instantly.';
+      if (gameMode === 'pursuit' && runGoalTextEl) setText(runGoalTextEl, activeRoute.desc);
+      if (overlayKickerEl && overlayKickerEl.textContent && overlayKickerEl.textContent.indexOf('Pursuit Escape') === 0) {
+        setText(overlayKickerEl, 'Pursuit Escape // ' + activeRoute.name);
+      }
+    } catch (ePursuitRouteUI) { /* cosmetic */ }
+  }
+
+  function setPursuitRoute(id, restartInPursuit) {
+    var routeSel = findPursuitRouteById(id);
+    if (!routeSel) return false;
+    activePursuitRouteId = routeSel.id;
+    try {
+      if (window.localStorage) window.localStorage.setItem(PURSUIT_ROUTE_KEY, routeSel.id);
+    } catch (ePursuitRouteSave) { /* cosmetic */ }
+    pursuitBest = loadPursuitBest(routeSel);
+    refreshPursuitRouteUI();
+    if (restartInPursuit !== false && gameMode === 'pursuit') setupPursuit();
+    return routeSel.id;
+  }
+
+  function setPursuitResultSplits(route) {
+    if (!runResultSplitsEl) return;
+    try { runResultSplitsEl.textContent = ''; } catch (eSplitClear) {}
+    runResultSplitsEl._lastText = null;
+    for (var psiR = 0; psiR < route.sectors.length; psiR++) {
+      var stVal = pursuitSectorSplits[psiR];
+      var splitRow = document.createElement('div');
+      splitRow.textContent = 'S' + (psiR + 1) + ' ' + route.sectors[psiR].label + '  ' + ((typeof stVal === 'number') ? fmtTime(stVal) : '—');
+      runResultSplitsEl.appendChild(splitRow);
+    }
+  }
+
   function resetSpiderPoolForPursuit() {
+    var routePool = pursuitRoute();
     parkSpiderDrones();
-    if (spiderDrones[0]) activateDrone(spiderDrones[0], PURSUIT_TRIGGER_POINTS[0].x, PURSUIT_TRIGGER_POINTS[0].z, 'guard');
-    if (spiderDrones[1]) activateDrone(spiderDrones[1], PURSUIT_TRIGGER_POINTS[1].x, PURSUIT_TRIGGER_POINTS[1].z, 'guard');
+    if (spiderDrones[0] && routePool.guards && routePool.guards[0]) activateDrone(spiderDrones[0], routePool.guards[0][0], routePool.guards[0][1], 'guard');
+    if (spiderDrones[1] && routePool.guards && routePool.guards[1]) activateDrone(spiderDrones[1], routePool.guards[1][0], routePool.guards[1][1], 'guard');
   }
 
   function spawnPursuitWave(points) {
@@ -11511,13 +11648,15 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
   }
 
   function setupPursuit() {
-    if (pursuitSavedCourseIdx < 0 && currentCourseIdx !== PURSUIT_ROOM_IDX) pursuitSavedCourseIdx = currentCourseIdx;
+    var route = pursuitRoute();
+    if (pursuitSavedCourseIdx < 0 && gameMode !== 'pursuit' && currentCourseIdx !== route.courseIdx) pursuitSavedCourseIdx = currentCourseIdx;
     exitTutorialState();
     exitWallride();
     if (bossBot) clearBossSpecialState(bossBot); else clearBossSpecialVisuals();
-    var course = RUN_COURSES[PURSUIT_ROOM_IDX];
+    pursuitBest = loadPursuitBest(route);
+    var course = RUN_COURSES[route.courseIdx];
     applyArenaVariant('runbase', { forRun: true });
-    currentCourseIdx = PURSUIT_ROOM_IDX;
+    currentCourseIdx = route.courseIdx;
     for (var acpiP = jumpPads.length - 1; acpiP >= 0; acpiP--) {
       if (activeCoursePads.indexOf(jumpPads[acpiP]) >= 0) jumpPads.splice(acpiP, 1);
     }
@@ -11541,8 +11680,15 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     pursuitActivityTime = 0;
     pursuitDronesDown = 0;
     pursuitDownIds = [];
-    pursuitTrigMid = false;
-    pursuitTrigLate = false;
+    pursuitWaveFired = [];
+    for (var pwiP = 0; pwiP < route.waves.length; pwiP++) pursuitWaveFired.push(false);
+    pursuitSectorsDone = [];
+    pursuitSectorSplits = [];
+    for (var psiP = 0; psiP < route.sectors.length; psiP++) {
+      pursuitSectorsDone.push(false);
+      pursuitSectorSplits.push(null);
+    }
+    pursuitSplitHudUntil = -1;
     pursuitSurgeUntil = -1;
     pursuitSurgeStacks = 0;
     pursuitToastWoke = false;
@@ -11581,10 +11727,10 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     releaseAllHooks();
     clearKeys();
     resetPools();
-    playerPos.copy(PURSUIT_SPAWN);
+    playerPos.copy(route.spawn);
     velocity.set(0, 0, 0);
-    yaw = course.yaw;
-    pitch = course.pitch;
+    yaw = route.yaw;
+    pitch = route.pitch;
     playerHealth = 100;
     playerBattery = 100;
     vignetteAmt = 0;
@@ -11602,7 +11748,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     playerChoke = false;
     weaponAmmo = WEAPONS.pistol.maxAmmo;
     equipWeapon('pistol');
-    lastPassedCenter.copy(PURSUIT_SPAWN);
+    lastPassedCenter.copy(route.spawn);
     prevGroundedFrame = false;
     lastGroundedAt = simNow;
     for (var sbiP = 0; sbiP < bots.length; sbiP++) {
@@ -11616,9 +11762,9 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       pickups[spiP].mesh.visible = false;
     }
     for (var gviP = 0; gviP < RUN_COURSES.length; gviP++) {
-      RUN_COURSES[gviP].group.visible = (gviP === PURSUIT_ROOM_IDX);
+      RUN_COURSES[gviP].group.visible = (gviP === route.courseIdx);
     }
-    setActiveZone(PURSUIT_ROOM_IDX);
+    setActiveZone(route.courseIdx);
     for (var rciP = 0; rciP < course.rings.length; rciP++) {
       var rdefP = course.rings[rciP];
       if (rdefP.ringMat) {
@@ -11632,26 +11778,33 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     hideStageIntro();
     if (ringBeaconMesh) {
       ringBeaconMesh.visible = true;
-      ringBeaconMesh.position.copy(PURSUIT_EXIT);
+      ringBeaconMesh.position.copy(route.exit);
     }
     resetSpiderPoolForPursuit();
     refreshWeaponTargets();
     if (runResultsEl && runResultsEl.classList) runResultsEl.classList.remove('show');
+    if (runResultSplitsEl) {
+      try { runResultSplitsEl.textContent = ''; } catch (eSplitSetupClr) {}
+      runResultSplitsEl._lastText = null;
+    }
     setText(runTimerEl, '0:00.00');
-    setText(runCheckpointEl, 'REACH THE EXIT · 35m');
+    setText(runCheckpointEl, 'REACH THE EXIT · ' + Math.round(route.spawn.distanceTo(route.exit)) + 'm');
     setText(runSplitEl, practiceMode ? 'PRACTICE — DRONES DORMANT' : '');
     setText(runCoresEl, 'DRONES DOWN 0/5');
     setText(runBestEl, (pursuitBest !== null && typeof pursuitBest === 'number') ? 'BEST ' + fmtTime(pursuitBest) : 'BEST --:--');
-    if (runGradesEl) setText(runGradesEl, 'S <' + fmtTime(PURSUIT_GRADES.S) + ' · A <' + fmtTime(PURSUIT_GRADES.A) + ' · B <' + fmtTime(PURSUIT_GRADES.B));
-    if (runGoalTextEl) setText(runGoalTextEl, 'Sprint the east room to the EXIT door. Spider drones scramble your speed — shoot them or outrun them. No death, just lost time.');
+    if (runGradesEl) setText(runGradesEl, 'S <' + fmtTime(route.grades.S) + ' · A <' + fmtTime(route.grades.A) + ' · B <' + fmtTime(route.grades.B));
+    if (runGoalTextEl) setText(runGoalTextEl, route.desc);
     if (runResultTargetsEl) setText(runResultTargetsEl, 'DRONES DOWN 0/5');
     setText(controlHintEl, 'Sprint — drones scramble your speed · shoot them or outrun · R restart');
-    showToast('Reach the EXIT door — spider drones guard the far end');
-    setStatus(practiceMode ? 'Practice — drones dormant. Reach the EXIT door, R restarts.' : 'PURSUIT ESCAPE — reach the EXIT door before the drones scramble you. First move starts the timer.');
+    refreshPursuitRouteUI();
+    showToast(route.name + ' — reach the EXIT door');
+    setStatus(practiceMode ? 'Practice — drones dormant. Reach the EXIT door, R restarts.' : (route.name + ' — reach the EXIT door before the drones scramble you. First move starts the timer.'));
     updateHUD();
   }
 
   function finishPursuit() {
+    var routeFin = pursuitRoute();
+    var gradesFin = routeFin.grades;
     pursuitFinished = true;
     mouseFiring = false;
     touchFiring = false;
@@ -11661,12 +11814,12 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     if (ringBeaconMesh) ringBeaconMesh.visible = false;
     var isPractice = !!practiceMode;
     var finalTime = isPractice ? pursuitActivityTime : pursuitTime;
-    var grade = isPractice ? 'P' : (finalTime < PURSUIT_GRADES.S ? 'S' : (finalTime < PURSUIT_GRADES.A ? 'A' : (finalTime < PURSUIT_GRADES.B ? 'B' : 'C')));
+    var grade = isPractice ? 'P' : (finalTime < gradesFin.S ? 'S' : (finalTime < gradesFin.A ? 'A' : (finalTime < gradesFin.B ? 'B' : 'C')));
     var isNewBest = !isPractice && (pursuitBest === null || typeof pursuitBest !== 'number' || finalTime < pursuitBest);
     if (isNewBest) {
       pursuitBest = finalTime;
       try {
-        if (window.localStorage) window.localStorage.setItem(PURSUIT_BEST_KEY, JSON.stringify({ best: finalTime, grade: grade }));
+        if (window.localStorage) window.localStorage.setItem(routeFin.bestKey, JSON.stringify({ best: finalTime, grade: grade }));
       } catch (ePursuitBestSave) { /* cosmetic */ }
     }
     if (runResultTitleEl) setText(runResultTitleEl, 'ESCAPED!');
@@ -11676,13 +11829,14 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       try { runResultGradeEl.className = isPractice ? '' : 'grade-' + grade.toLowerCase(); } catch (ePGradeCls) {}
     }
     setText(runResultGradeLabelEl, isPractice ? 'PRACTICE ESCAPE' : (grade + ' RANK'));
-    setText(runResultNextEl, isPractice ? 'Practice done — the drones were dormant' : (grade === 'S' ? 'Clean escape — chase a new record' : ('S <' + fmtTime(PURSUIT_GRADES.S) + ' · A <' + fmtTime(PURSUIT_GRADES.A) + ' · B <' + fmtTime(PURSUIT_GRADES.B))));
+    setText(runResultNextEl, isPractice ? 'Practice done — the drones were dormant' : (grade === 'S' ? 'Clean escape — chase a new record' : ('S <' + fmtTime(gradesFin.S) + ' · A <' + fmtTime(gradesFin.A) + ' · B <' + fmtTime(gradesFin.B))));
     setText(runResultCoresEl, 'DRONES DOWN ' + pursuitDronesDown + '/5');
     if (runResultTargetsEl) setText(runResultTargetsEl, 'DRONES DOWN ' + pursuitDronesDown + '/5');
     setText(runResultBestEl, isPractice ? 'NOT SAVED — PRACTICE' : (isNewBest ? 'NEW BEST!' : 'BEST ' + fmtTime(pursuitBest)));
-    if (runResultSplitsEl) setText(runResultSplitsEl, '');
+    setPursuitResultSplits(routeFin);
     setText(runTimerEl, fmtTime(finalTime));
     setText(runBestEl, (pursuitBest !== null && typeof pursuitBest === 'number') ? 'BEST ' + fmtTime(pursuitBest) : 'BEST --:--');
+    refreshPursuitRouteUI();
     if (runResultTotalEl) runResultTotalEl.style.display = 'none';
     if (runNextBtnEl) runNextBtnEl.style.display = 'none';
     if (runResultsEl && runResultsEl.classList) runResultsEl.classList.add('show');
@@ -11693,6 +11847,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
 
   function updatePursuitMode(dt, now) {
     if (gameMode !== 'pursuit') return;
+    var routeNow = pursuitRoute();
     if (pursuitStarted && !pursuitFinished) {
       pursuitActivityTime += dt;
       if (!practiceMode) pursuitTime += dt;
@@ -11703,7 +11858,35 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       setText(runSplitEl, '');
       if (runSplitEl && runSplitEl.classList) runSplitEl.classList.remove('split-good');
     }
-    var exitRing = RUN_COURSES[PURSUIT_ROOM_IDX].rings[0];
+    // Sector splits: 2 route checkpoints crossed in the natural lane order.
+    // Only recorded once the route has started (or practice activity is running);
+    // store elapsed per index (graded clock in timed runs, activity clock in practice).
+    if (!pursuitFinished && !playerDead && (pursuitStarted || (practiceMode && pursuitActivityTime > 0))) {
+      for (var siU = 0; siU < routeNow.sectors.length; siU++) {
+        if (pursuitSectorsDone[siU]) continue;
+        var secU = routeNow.sectors[siU];
+        var sdxU = playerPos.x - secU.x;
+        var sdzU = playerPos.z - secU.z;
+        if (Math.sqrt(sdxU * sdxU + sdzU * sdzU) <= secU.r) {
+          pursuitSectorsDone[siU] = true;
+          var stU = practiceMode ? pursuitActivityTime : pursuitTime;
+          pursuitSectorSplits[siU] = stU;
+          pursuitSplitHudUntil = simNow + 2.2;
+          setText(runSplitEl, 'S' + (siU + 1) + ' ' + secU.label + ' · ' + fmtTime(stU));
+          if (runSplitEl && runSplitEl.classList) {
+            runSplitEl.classList.remove('split-bad');
+            runSplitEl.classList.add('split-good');
+          }
+          showToast('SECTOR ' + (siU + 1) + ' · ' + secU.label + ' · ' + fmtTime(stU));
+        }
+      }
+    }
+    if (pursuitSplitHudUntil >= 0 && simNow > pursuitSplitHudUntil && pursuitSurgeUntil < 0) {
+      pursuitSplitHudUntil = -1;
+      setText(runSplitEl, practiceMode ? 'PRACTICE — DRONES DORMANT' : '');
+      if (runSplitEl && runSplitEl.classList) runSplitEl.classList.remove('split-good');
+    }
+    var exitRing = RUN_COURSES[routeNow.courseIdx].rings[0];
     if (exitRing && exitRing.ringMat && exitRing.ringMesh && !pursuitFinished) {
       exitRing.ringMat.emissiveIntensity = 1.25 + 0.65 * Math.sin(now * 0.006);
       var pScale = 1 + 0.05 * Math.sin(now * 0.006);
@@ -11711,7 +11894,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     }
     if (ringBeaconMesh) {
       ringBeaconMesh.visible = !pursuitFinished;
-      if (!pursuitFinished) ringBeaconMesh.position.copy(PURSUIT_EXIT);
+      if (!pursuitFinished) ringBeaconMesh.position.copy(routeNow.exit);
     }
     if (!pursuitStarted && !pursuitFinished && playerHasActed) {
       var touchMagP = touchMoveX * touchMoveX + touchMoveY * touchMoveY;
@@ -11732,21 +11915,21 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       camera.fov += (targetFovP - camera.fov) * Math.min(1, 6 * dt);
       camera.updateProjectionMatrix();
     }
-    // Spawn triggers: "attack you for leaving" — waves wake up BEHIND the player
-    if (!pursuitTrigMid && playerPos.z < 4) {
-      pursuitTrigMid = true;
-      spawnPursuitWave([[12, 14], [18, 16]]);
-      if (!pursuitToastWoke) {
-        pursuitToastWoke = true;
-        showToast('Drones woke up — they\'re coming!');
+    // Spawn triggers: "attack you for leaving" — waves wake up BEHIND the player.
+    // Each route lists its wave thresholds/points/toast flag; fired once each.
+    for (var wiU = 0; wiU < routeNow.waves.length; wiU++) {
+      var wvU = routeNow.waves[wiU];
+      if (!pursuitWaveFired[wiU] && playerPos.z < wvU.z) {
+        pursuitWaveFired[wiU] = true;
+        spawnPursuitWave(wvU.points);
+        if (wvU.toast && !pursuitToastWoke) {
+          pursuitToastWoke = true;
+          showToast('Drones woke up — they\'re coming!');
+        }
       }
     }
-    if (!pursuitTrigLate && playerPos.z < -8) {
-      pursuitTrigLate = true;
-      spawnPursuitWave([[15, 12]]);
-    }
     updateSpiderDrones(dt);
-    if (!pursuitFinished && !playerDead && playerPos.distanceTo(PURSUIT_EXIT) < 3.2) {
+    if (!pursuitFinished && !playerDead && playerPos.distanceTo(routeNow.exit) < routeNow.exitRadius) {
       finishPursuit();
     }
   }
@@ -12068,10 +12251,34 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     }
   } catch (eArenaRowBind) { /* cosmetic */ }
 
+  try {
+    var pursuitRouteNodes = document.querySelectorAll('.pursuit-route-row');
+    for (var prni = 0; prni < pursuitRouteNodes.length; prni++) {
+      (function (pursuitRowNode) {
+        pursuitRowNode.addEventListener('click', function () {
+          var pRouteId = pursuitRowNode.getAttribute ? pursuitRowNode.getAttribute('data-proute') : null;
+          if (!pRouteId || !findPursuitRouteById(pRouteId)) return;
+          var pOverlayWasOpen = !!(overlayEl && overlayEl.classList && !overlayEl.classList.contains('hidden'));
+          setPursuitRoute(pRouteId, true);
+          // Selecting a route from the menu must never drop into the sim unlocked.
+          if (pOverlayWasOpen && overlayEl && overlayEl.classList) overlayEl.classList.remove('hidden');
+        });
+      })(pursuitRouteNodes[prni]);
+    }
+  } catch (ePursuitRouteBind) { /* cosmetic */ }
+
   function switchMode(mode) {
     resetGovernor();
-    pursuitSavedCourseIdx = -1;
-    gameMode = (mode === 'run') ? 'run' : ((mode === 'pursuit') ? 'pursuit' : 'arena');
+    var nextMode = (mode === 'run') ? 'run' : ((mode === 'pursuit') ? 'pursuit' : 'arena');
+    var prevMode = gameMode;
+    // Remember the pre-pursuit course once when ENTERING pursuit from another
+    // mode; switching routes inside pursuit never overwrites it.
+    if (nextMode === 'pursuit' && prevMode !== 'pursuit') {
+      pursuitSavedCourseIdx = (currentCourseIdx !== pursuitRoute().courseIdx) ? currentCourseIdx : -1;
+    } else if (nextMode !== 'pursuit' && prevMode !== 'pursuit') {
+      pursuitSavedCourseIdx = -1;
+    }
+    gameMode = nextMode;
     if (modeArenaBtnEl && modeArenaBtnEl.classList) {
       if (gameMode === 'arena') modeArenaBtnEl.classList.add('active');
       else modeArenaBtnEl.classList.remove('active');
@@ -12091,8 +12298,9 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       }
     } catch (eBodyRun) { /* cosmetic */ }
     if (gameMode === 'pursuit') {
-      setText(overlayKickerEl, 'Pursuit Escape // Outrun the drones');
-      setText(overlaySubEl, 'Sprint the east room to the EXIT door. Spider drones wake up behind you and scramble your speed on contact — shoot them or outrun them. No death, just lost time.');
+      var prOverlayRoute = pursuitRoute();
+      setText(overlayKickerEl, 'Pursuit Escape // ' + prOverlayRoute.name);
+      setText(overlaySubEl, 'Pick a route, then sprint to the EXIT door. Spider drones wake up behind you and scramble your speed on contact — shoot them or outrun them. No death, just lost time.');
     } else if (gameMode === 'run') {
       setText(overlayKickerEl, 'Gauntlet Run // Time Trial — no enemies');
       var ocIdx = isStageUnlocked(currentCourseIdx) ? currentCourseIdx : progressFloorIdx();
@@ -12118,20 +12326,19 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       runResultsEl.classList.remove('show');
     }
     if (gameMode === 'pursuit') {
-      // Pursuit rides the classic east room (same geometry as Gauntlet ROOM 01).
-      if (pursuitSavedCourseIdx < 0) pursuitSavedCourseIdx = currentCourseIdx;
+      // Pursuit rides the active route's real Gauntlet room (ROOM 01 east / ROOM 02 west).
       applyArenaVariant('runbase', { forRun: true });
       setupPursuit();
     } else if (gameMode === 'run') {
       // Courses ride the classic arena: force classic geometry before setupRun.
+      // Leaving pursuit keeps its route course index so Gauntlet resumes on that
+      // room when unlocked (setupRun falls back to the first unlocked floor otherwise).
       applyArenaVariant('runbase', { forRun: true });
-      if (pursuitSavedCourseIdx >= 0) {
-        currentCourseIdx = pursuitSavedCourseIdx;
-        pursuitSavedCourseIdx = -1;
-      }
+      pursuitSavedCourseIdx = -1;
       // Mode select alone must not capture the mouse: Play launches (lock or fallback).
       setupRun();
     } else {
+      pursuitSavedCourseIdx = -1;
       setActiveZone(null);
       for (var rci3 = 0; rci3 < RUN_COURSES.length; rci3++) {
         RUN_COURSES[rci3].group.visible = false;
@@ -13170,9 +13377,10 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     }
     if (!playerDead && (Math.abs(playerPos.x) > ARENA_HALF + 2 || Math.abs(playerPos.z) > ARENA_HALF + 2)) {
       if (gameMode === 'pursuit') {
-        playerPos.copy(PURSUIT_SPAWN);
-        yaw = 0.12;
-        pitch = 0.06;
+        var rescuePursuitRoute = pursuitRoute();
+        playerPos.copy(rescuePursuitRoute.spawn);
+        yaw = rescuePursuitRoute.yaw;
+        pitch = rescuePursuitRoute.pitch;
       } else if (gameMode === 'run') {
         var rescueCourse = currentCourse();
         playerPos.copy(rescueCourse.spawn);
@@ -14036,17 +14244,39 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
           }
           return bl;
         })(),
-        pursuit: {
-          started: pursuitStarted,
-          finished: pursuitFinished,
-          time: pursuitTime,
-          dronesDown: pursuitDronesDown,
-          trigMid: pursuitTrigMid,
-          trigLate: pursuitTrigLate,
-          surgeStacks: pursuitSurgeStacks,
-          surgeUntil: pursuitSurgeUntil,
-          drones: dbgDrones
-        },
+        pursuit: (function () {
+          var dbgRoute = pursuitRoute();
+          var dbgSectDone = 0;
+          for (var dbgSi = 0; dbgSi < dbgRoute.sectors.length; dbgSi++) if (pursuitSectorsDone[dbgSi]) dbgSectDone++;
+          var dbgCourse = currentCourse();
+          var dbgSectorTimes = [];
+          for (var dbgSti = 0; dbgSti < dbgRoute.sectors.length; dbgSti++) dbgSectorTimes.push(typeof pursuitSectorSplits[dbgSti] === 'number' ? pursuitSectorSplits[dbgSti] : null);
+          return {
+            started: pursuitStarted,
+            finished: pursuitFinished,
+            time: pursuitTime,
+            dronesDown: pursuitDronesDown,
+            trigMid: !!(pursuitWaveFired.length > 0 && pursuitWaveFired[0]),
+            trigLate: !!(pursuitWaveFired.length > 1 && pursuitWaveFired[1]),
+            surgeStacks: pursuitSurgeStacks,
+            surgeUntil: pursuitSurgeUntil,
+            routeId: dbgRoute.id,
+            courseIdx: dbgRoute.courseIdx,
+            routeName: dbgRoute.name,
+            best: pursuitBest,
+            exit: dbgRoute.exit.toArray(),
+            spawn: dbgRoute.spawn.toArray(),
+            sectorsTotal: dbgRoute.sectors.length,
+            sectorsDone: dbgSectDone,
+            sectorTimes: dbgSectorTimes,
+            sectors: dbgRoute.sectors.map(function (sdSec) { return { label: sdSec.label, x: sdSec.x, z: sdSec.z, r: sdSec.r }; }),
+            waveFired: pursuitWaveFired.slice(),
+            sectorHudUntil: pursuitSplitHudUntil,
+            activeCourseIdx: currentCourseIdx,
+            activeRing0: (dbgCourse && dbgCourse.rings && dbgCourse.rings[0]) ? dbgCourse.rings[0].pos.toArray() : null,
+            drones: dbgDrones
+          };
+        })(),
         bossSpecial: (function () {
           var spb = bossBot ? bossSpecialConfig(bossBot) : null;
           return {
@@ -14133,6 +14363,14 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       return hits;
     },
     setMode: function (m) { switchMode(m); },
+    pursuitRoute: function (id) {
+      if (id === undefined || id === null) return activePursuitRouteId;
+      var prDbgRoute = findPursuitRouteById(id);
+      if (!prDbgRoute) return false;
+      setPursuitRoute(prDbgRoute.id, false);
+      if (gameMode === 'pursuit') setupPursuit();
+      return activePursuitRouteId;
+    },
     placeDrone: function (i, x, z, state) {
       var pdDbg = spiderDrones[i];
       if (pdDbg) {
@@ -14313,6 +14551,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
   if (modeArenaBtnEl && modeArenaBtnEl.classList) modeArenaBtnEl.classList.add('active');
   if (modeRunBtnEl && modeRunBtnEl.classList) modeRunBtnEl.classList.remove('active');
   updateRunBestHUD();
+  refreshPursuitRouteUI();
   initQuality();
   if (difficultySelectEl) difficultySelectEl.value = difficultyPref;
   lockMatchProfile();
