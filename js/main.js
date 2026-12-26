@@ -21,6 +21,7 @@
   var streakHudEl = document.getElementById('streakHud');
   var streakNextEl = document.getElementById('streakNext');
   var dashStateEl = document.getElementById('dashState');
+  var touchDashBtn = document.querySelector ? document.querySelector('.touch-btn[data-touch="dash"]') : null;
 
   // --- Designer-lane DOM contract (guarded: may be absent, never fatal) ---
   var minimapEl = document.getElementById('minimap');
@@ -2112,8 +2113,11 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     return true;
   }
   function updateDashHud() {
-    if (!dashStateEl) return;
     var ready = simNow >= dashReadyAt;
+    if (touchDashBtn && touchDashBtn.classList) {
+      try { touchDashBtn.classList.toggle('cooling', !ready); } catch (eDashBtnCls) {}
+    }
+    if (!dashStateEl) return;
     var txt = ready ? 'DASH READY' : ('DASH ' + Math.max(0, dashReadyAt - simNow).toFixed(1) + 's');
     if (txt !== lastDashHudTxt) {
       lastDashHudTxt = txt;
@@ -8556,6 +8560,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     }
     padSlideHeld = padBtn(2);
     if (padEdge(3)) cycleWeapon(1);
+    if (padEdge(4)) tryStartDash();
     if (padEdge(9)) {
       try { if (document.exitPointerLock) document.exitPointerLock(); } catch (ePadPause) {}
       if (overlayEl) overlayEl.classList.remove('hidden');
@@ -8692,6 +8697,10 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
             doJumpOrBoost();
           } else if (kind === 'slide') {
             touchSlideHeld = true;
+          } else if (kind === 'dash') {
+            if (tryStartDash()) {
+              try { if (window.navigator && window.navigator.vibrate) window.navigator.vibrate(15); } catch (eVibDash) {}
+            }
           } else if (kind === 'weapon') {
             cycleWeapon(1);
             try { if (window.navigator && window.navigator.vibrate) window.navigator.vibrate(15); } catch (eVib) {}

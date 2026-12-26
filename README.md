@@ -20,13 +20,14 @@ mouse sensitivity, FOV, shadow quality, and **Easy controls** (smart click, on b
 | Mouse | Look (pointer lock). Fallbacks when unlocked: middle-drag to look, arrow keys to turn |
 | `LMB` (Easy on) | **Smart click:** grapple if a world surface is in range under the crosshair, otherwise fire |
 | `LMB` (Easy off) | Always left grapple hook (legacy) |
-| Hold `LMB` / `F` / `E` / `Shift` | Hold-to-fire for **all** weapons (cooldown gates the rate) |
+| Hold `LMB` / `F` / `E` / right `Shift` | Hold-to-fire for **all** weapons (cooldown gates the rate) |
 | `RMB` | Right grapple hook (always) |
 | Release `LMB`/`RMB` | Detach that hook |
 | `Space` | Jump; while hooked, release and hook-boost upward keeping swing momentum. **Hold** Space to bunny-hop on landing |
 | `C` / `Ctrl` (hold) | Slide while grounded and moving fast: lower camera, less friction, 35% accel |
+| `Shift` (left, rebindable) | **Dash** — 24 m/s burst in your move direction (or facing direction when standing still), 0.16 s long, 1.2 s cooldown; cancels hooks/slide and bypasses damping during the burst. Works in Arena, Gauntlet and Pursuit |
 | `R` | Release both hooks |
-| `1`–`6` | Equip weapon (must be unlocked via pickup first) |
+| `1`–`8` | Equip weapon (normal weapons must be unlocked via pickup first; 7/8 are the secret weapons) |
 | Mouse wheel | Cycle owned weapons |
 | `Q` | Swap back to previous weapon (skips it if its ammo is empty) |
 | Hold `Tab` | Live scoreboard / match status (Scrap Race, Gauntlet Run, Training) |
@@ -39,9 +40,9 @@ is in range.
 
 ### Touch controls
 
-On touch devices a virtual stick (left), drag-to-look on the canvas, and three buttons
-appear: **GRAPPLE** (smart click — grapples or fires), **FIRE** (hold to keep firing),
-and **JUMP** (jump / hook-boost).
+On touch devices a floating virtual stick (left), drag-to-look on the canvas, and six
+buttons appear: **GRAPPLE** (smart click — grapples or fires), **FIRE** (hold to keep firing),
+**JUMP** (jump / hook-boost), **SLIDE**, **DASH** (dims while on cooldown), and **SWAP**.
 
 ### Weapons
 
@@ -53,6 +54,8 @@ and **JUMP** (jump / hook-boost).
 | Railgun | Heavy single shot, 5 cells (pickup) |
 | RPG | Rocket with splash damage — point it at your feet to rocket-jump |
 | Arc Lance | Chain zap (pickup, key 6): arcs bonus damage to the nearest other unit near the hit point, 6 cells per pickup |
+| Golden Scrapper (secret, key 7) | Infinite-ammo hitscan pistol, 55 damage per shot — hidden gold crate or cheat `GOLD` |
+| Party Popper (secret, key 8) | 9-pellet pink spread cannon, 10 shots — hidden pink crate or cheat `PARTY` |
 
 Weapons other than the Pistol are locked until you grab their pickup in the arena — the
 floating miniature gun icons on the platforms. They respawn 25s after pickup. Ammo is kept per weapon; empty non-infinite weapons
@@ -64,6 +67,12 @@ pool above (full ammo, claimed permanently) or a **temporary superweapon** — t
 splash, 12 s). Drops expire after 25 s (they blink for the last 5 s). A superweapon shows its
 countdown in the weapon readout (`Minigun (240) · 12s`) and reverts to your previous weapon
 when the timer runs out or the last round is fired.
+
+**Boss escalation:** after its entrance cutscene the arena boss grows every 10–12 s (up to
+5 stacks): each step raises max hull and heals the gain, increases damage and move speed,
+and scales its body/slam radius. The boss bar shows `×N`, and a toast/killfeed announces
+each escalation. Floor spike patches (orange danger rings, 8 damage + knockback on a short
+tick) are scattered on open floors across all five arenas; bots ignore them.
 
 ### Arenas
 
@@ -94,7 +103,7 @@ Sniper also waits 2.5s+). Hull regenerates +12/s after 5s without damage. The Pu
 pickup now sits on a low yellow crate right ahead of spawn — walk into the yellow
 floating icon to unlock it; locked weapon keys flash where that weapon lives.
 Bots show little hull bars when damaged, and the pause screen resumes with your
-score, current quest progress, and best arena score. Sensitivity/FOV/Easy-controls
+score, current Scrap Race progress, and best arena score. Sensitivity/FOV/Easy-controls
 choices persist across visits (`scraplineSettings.v1`); arena best score persists
 under `scraplineArenaBest.v1`.
 
@@ -105,14 +114,14 @@ First time? Hit **TRAINING** on the overlay for a live 9-step arena tutorial
 contracts) with a guiding beacon and arrow — bots can't attack during the
 early steps. Arena mode has a goal now: the **Scrap Race** (see below).
 
-### Gauntlet Practice
-
 ### Enemy units (all robots, 3-unit roster)
 
-- **Juggernaut** — tracked demolition UGV (wide low hull, roll cage, hazard stripes, amber beacon), huge, 230 hull, slow shotgun volleys. Spawns at (12, −12).
-- **Sniper** — quadruped recon walker (graphite body, four legs, tall sensor mast with violet optics, long rail barrel); keeps its distance (20m) and telegraphs a rail shot with a red beam
-  for 0.5s; dodge during the charge. Spawns on the center platform.
-- **Assault** — humanoid security patrol android (high-vis yellow armour over a dark frame, visor slit, compact carbine); balanced Pulse-auto unit. Spawns at (−14, 8).
+Stats below are the **Normal** skill baseline; Robot skill scales lead, burst pause, damage, bolt speed, spread and Sniper timing.
+
+- **Juggernaut** — tracked demolition UGV (wide low hull, roll cage, hazard stripes, amber beacon), huge, 180 hull, slow shotgun volleys. Spawns at (12, −12).
+- **Sniper** — quadruped recon walker (graphite body, four legs, tall sensor mast with violet optics, long rail barrel); keeps its distance (23m) and telegraphs a rail shot with a red beam
+  for 0.85s; dodge during the charge. Spawns on the center platform.
+- **Assault** — humanoid security patrol android (high-vis yellow armour over a dark frame, visor slit, compact carbine); balanced Pulse-auto unit, 120 hull. Spawns at (−14, 8).
 
 The AI leads its targets, fires in disciplined bursts (only with line-of-sight),
 strafes beside your aim while firing (flipping direction when hit; the Sniper
@@ -214,12 +223,13 @@ Protocol's first ring is an east-wall ride. Wallriding is Gauntlet-only
 
 Rebind movement/jump/slide/fire/grapple/prev-weapon keys in the overlay's
 **Keys** section (physical key codes — works on AZERTY; arrows always work;
-E/Shift also fire, Ctrl also slides). Scale the whole HUD 50–200% in
+E/right Shift also fire, Ctrl also slides). Scale the whole HUD 50–200% in
 settings. **Reduced motion** kills FOV kick and softens recoil/shake;
 screen shake can be toggled separately. Gamepad: left stick move, right
 stick look, RT hold to fire, LT/RB grapples, A jump (hold to bhop), X slide,
-Y next weapon, Start pauses. Touch gets a floating stick (appears where you
-touch in the lower-left) plus a weapon-swap button.
+Y next weapon, LB dash, Start pauses. Touch gets a floating stick (appears where you
+touch in the lower-left) plus GRAPPLE/FIRE/JUMP/SLIDE/DASH/SWAP buttons.
+Dash also lives on the keyboard (`Shift`, rebindable).
 
 Rings are numbered and sequenced: only the current ring is bright (with a
 beacon column and a dashed guide line from spawn), future rings are faint
@@ -278,10 +288,13 @@ with per-unit down/scrapped-you counters, leading-side emphasis, low-hull row ti
 Gauntlet/Training views), hull and charge bars, weapon slots with ammo, speed/score readouts,
 and a contextual control hint.
 
-Procedural WebAudio sound effects (no external audio files) cover **player weapon shots**,
-**grapple launch/attach**, and **player damage** only, toggled via **Sound effects** in
-settings or `M` (`scraplineSfx.v1`). Arena grapple physics are tuned calmer for
-controllable swings while Gauntlet Run keeps its faster speedrun grapple tuning.
+Procedural WebAudio sound effects (no external audio files, and no music) cover weapon
+shots, grapple launch/attach and player damage, plus synthesized event cues: dash whoosh,
+jump, landing, quiet footsteps, pickups, boss drop, secret-crate sparkle, cheat confirms,
+boss incoming/landing/phase/slam, multi-kill, Watchdog Drone, mortar incoming/impact,
+Aegis power-up, overshield deflect, spike clang, win/lose and respawn. Toggle with
+**Sound effects** in settings or `M` (`scraplineSfx.v1`). Arena grapple physics are tuned
+calmer for controllable swings while Gauntlet Run keeps its faster speedrun grapple tuning.
 
 ## Run
 
@@ -305,8 +318,11 @@ deploys from `main`; re-pointing Pages at `perf/smooth-arena` is the emergency r
 ## Verify
 
 ```bash
-node --check js/main.js && node --check js/perf.js && node --check js/changelog.js
-# exit 0 = parses (no test suite exists)
+node --check js/main.js && node --check js/changelog.js \
+  && python3 -m json.tool levels/arena-variants.json >/dev/null \
+  && python3 -m json.tool levels/run-base-variant.json >/dev/null \
+  && python3 -m json.tool weapons.json >/dev/null
+# exit 0 = parses (no test suite exists); js/perf.js lives only on perf/smooth-arena
 ```
 
 Headless screenshot (WebGL needs SwiftShader flags or the canvas renders black):
@@ -408,7 +424,12 @@ reboots — mid-burst behavior never mutates — and persist under
 
 ```
 scrapline-arena/
-├── index.html      # canvas + HUD/overlay DOM contract
+├── index.html      # canvas + HUD/overlay DOM contract, changelog modal
 ├── css/style.css
-└── js/main.js      # whole game: physics, bots, weapons, quests, HUD wiring
+├── js/main.js      # whole game: physics, bots, bosses, weapons, modes, HUD wiring
+├── js/changelog.js # changelog modal open/close
+├── levels/arena-variants.json   # 5 selectable arenas (blocks, props, spikes, egg crates, boss growth)
+├── levels/run-base-variant.json # frozen run/pursuit base layout
+├── weapons.json    # normal, boss super and secret weapons
+├── README.md / AGENTS.md / DECISIONS.md
 ```

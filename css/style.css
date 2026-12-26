@@ -3223,6 +3223,15 @@ body.touch-ui #touchControls { display: block; }
   background: rgba(46, 16, 101, 0.55);
 }
 
+.touch-btn[data-touch="dash"] {
+  border-color: rgba(103, 232, 249, 0.8);
+  background: rgba(8, 51, 68, 0.6);
+}
+
+.touch-btn[data-touch="dash"].cooling {
+  opacity: 0.42;
+}
+
 .touch-btn[data-touch="weapon"] {
   min-width: 56px;
   min-height: 56px;
