@@ -520,6 +520,16 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
   var resizePendingRender = false;
   var lastHealthWidthPct = -1;
   var lastBatteryWidthPct = -1;
+  // HUD dirty-check state (Module 24): DOM class/style writes only on change.
+  var hudShieldShownState = null;
+  var lastBattLowState = null;
+  var lastBattCritState = null;
+  var lastChargeLowState = null;
+  var lastChargeCritState = null;
+  var lastVignetteLowState = null;
+  var lastLeftHookActiveState = null;
+  var lastRightHookActiveState = null;
+  var lastDashReadyState = null;
 
   // Arena geometry & colliders: three prebuilt variants (classic/foundry/spire).
   // All groups stay in the scene; applyArenaVariant() toggles visibility and
@@ -2118,7 +2128,10 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
   function updateDashHud() {
     var ready = simNow >= dashReadyAt;
     if (touchDashBtn && touchDashBtn.classList) {
-      try { touchDashBtn.classList.toggle('cooling', !ready); } catch (eDashBtnCls) {}
+      if (touchDashBtn._lastCooling !== !ready) {
+        touchDashBtn._lastCooling = !ready;
+        try { touchDashBtn.classList.toggle('cooling', !ready); } catch (eDashBtnCls) {}
+      }
     }
     if (!dashStateEl) return;
     var txt = ready ? 'DASH READY' : ('DASH ' + Math.max(0, dashReadyAt - simNow).toFixed(1) + 's');
@@ -2126,7 +2139,10 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       lastDashHudTxt = txt;
       dashStateEl.textContent = txt;
     }
-    if (dashStateEl.classList) dashStateEl.classList.toggle('ready', ready);
+    if (ready !== lastDashReadyState) {
+      lastDashReadyState = ready;
+      if (dashStateEl.classList) dashStateEl.classList.toggle('ready', ready);
+    }
   }
 
   function updateArenaSpikes(dt) {
@@ -2175,8 +2191,14 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       var floorMat = new THREE.MeshStandardMaterial({ color: def.floorColor, roughness: 0.84, metalness: 0.06 });
       var texKind = def.realism && def.realism.floorTexture;
       if (texKind && texKind !== 'none') {
-        var ftex = makeFloorTexture(texKind, def.floorColor);
-        if (ftex) {
+        // Clone the cached base texture per variant: repeat is per-arena, and
+        // lazy builds must never mutate the shared cache entry another built
+        // variant's floor material already points at. Clones share `.source`
+        // (same canvas image), so only the repeat/view differs.
+        var ftexBase = makeFloorTexture(texKind, def.floorColor);
+        if (ftexBase) {
+          var ftex = ftexBase.clone();
+          ftex.needsUpdate = true;
           var frep = Math.max(4, Math.round(half / 5));
           ftex.repeat.set(frep, frep);
           floorMat.map = ftex;
@@ -2286,20 +2308,268 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     };
   }
 
-  buildArenaVariant(ARENA_VARIANT_DEFS.classic);
-  buildArenaVariant(ARENA_VARIANT_DEFS.foundry);
-  buildArenaVariant(ARENA_VARIANT_DEFS.spire);
-  buildArenaVariant(ARENA_VARIANT_DEFS.crater);
-  buildArenaVariant(ARENA_VARIANT_DEFS.shatter);
+  // ---- Lazy arena variant building (Module 24) ----------------------------
+  // At startup only the selected arena (loadArenaVariantId(), default classic)
+  // is built synchronously, so first paint isn't held back by five other
+  // arenas. The remaining variants are built one per idle tick while the menu
+  // is paused (never during gameplay, the Auto menu probe or a boss cutscene)
+  // and can always be built synchronously on demand (arena pick, Gauntlet Run,
+  // Pursuit Escape) — buildArenaVariant() only publishes ARENA_VARIANTS[id]
+  // after every array/group is complete, so there is no half-built state.
   // Gauntlet Run + Pursuit courses are built against the original frozen arena
   // layout (levels/run-base-variant.json) — never against an arena-selectable
   // layout, so arena layouts can be redesigned freely without breaking courses.
   var RUN_BASE_VARIANT_ID = 'runbase';
-  if (window.SCRAPLINE_RUN_BASE_VARIANT) {
-    var runBaseDef = window.SCRAPLINE_RUN_BASE_VARIANT;
-    runBaseDef.id = RUN_BASE_VARIANT_ID;
-    buildArenaVariant(runBaseDef);
+  var ARENA_SELECTABLE_IDS = [];
+  (function () {
+    var selectableOrder = ['classic', 'foundry', 'spire', 'crater', 'shatter'];
+    for (var soi = 0; soi < selectableOrder.length; soi++) {
+      if (ARENA_VARIANT_DEFS[selectableOrder[soi]]) ARENA_SELECTABLE_IDS.push(selectableOrder[soi]);
+    }
+  })();
+  var initialBuiltVariantIds = [];
+  var startupBuildPhaseDone = false;
+  var arenaPrebuildQueue = [];
+  var arenaWarmQueue = [];
+  var arenaWarmedIds = {};
+  var arenaIdlePumpActive = false;
+  var arenaIdlePumpScheduled = false;
+  var arenaIdlePumpTimer = 0;
+  var arenaWarmRT = null;
+  var arenaWarmSavedQuat = null;
+  var arenaWarmSavedPos = { x: 0, y: 0, z: 0 };
+  var arenaWarmVisBackup = {};
+  var arenaIdleStats = { buildsInIdle: 0, buildsSyncOnDemand: 0, warmsInIdle: 0, lastPumpBlockedReason: '' };
+
+  function variantDefForId(id) {
+    if (id === RUN_BASE_VARIANT_ID) {
+      var runBaseDef = window.SCRAPLINE_RUN_BASE_VARIANT;
+      if (!runBaseDef) return null;
+      runBaseDef.id = RUN_BASE_VARIANT_ID;
+      return runBaseDef;
+    }
+    return ARENA_VARIANT_DEFS[id] || null;
   }
+
+  // eastRideStrip is created further down (outside buildArenaVariant), so it is
+  // attached to the classic group whenever classic is built — including lazy
+  // builds after the strip exists. It must NEVER fall back to the global scene
+  // (that would leak the cyan strip into every other arena).
+  function attachClassicVariantExtras(variant) {
+    if (!variant || variant.id !== 'classic') return;
+    if (typeof eastRideStrip !== 'undefined' && eastRideStrip && eastRideStrip.parent !== variant.group) {
+      variant.group.add(eastRideStrip);
+    }
+  }
+
+  function ensureArenaVariantBuilt(id, fromIdle) {
+    if (id && ARENA_VARIANTS[id]) {
+      attachClassicVariantExtras(ARENA_VARIANTS[id]);
+      return ARENA_VARIANTS[id];
+    }
+    if (!id) return null;
+    var def = variantDefForId(id);
+    if (!def) return null;
+    buildArenaVariant(def);
+    var builtVariant = ARENA_VARIANTS[def.id] || null;
+    attachClassicVariantExtras(builtVariant);
+    if (startupBuildPhaseDone) {
+      if (fromIdle) arenaIdleStats.buildsInIdle += 1;
+      else arenaIdleStats.buildsSyncOnDemand += 1;
+    }
+    return builtVariant;
+  }
+
+  function ensureAllArenaVariantsBuilt() {
+    var built = [];
+    var ei;
+    for (ei = 0; ei < ARENA_SELECTABLE_IDS.length; ei++) {
+      var ev = ensureArenaVariantBuilt(ARENA_SELECTABLE_IDS[ei]);
+      if (ev) built.push(ev.id);
+    }
+    if (window.SCRAPLINE_RUN_BASE_VARIANT) {
+      var rv = ensureArenaVariantBuilt(RUN_BASE_VARIANT_ID);
+      if (rv) built.push(rv.id);
+    }
+    return built;
+  }
+
+  // Returns '' when the menu is idle enough for prebuild/warm work, otherwise a
+  // short reason string (recorded in arenaIdleStats.lastPumpBlockedReason).
+  function arenaPumpBlockedReason() {
+    if (paused !== true) return 'gameplay';
+    if (overlayEl && overlayEl.classList && overlayEl.classList.contains('hidden')) return 'overlay-hidden';
+    if (!probeDone && qualityMode === 'auto') return 'probe';
+    if (document.hidden) return 'hidden';
+    if (bossCutsceneT > 0) return 'cutscene';
+    if (playerDead) return 'dead';
+    return '';
+  }
+
+  // Synchronous, bounded GPU warm for one built variant: precompiles its
+  // materials against the main scene's lights, uploads its floor texture(s)
+  // and renders one 64x64 offscreen frame to force VBO + shadow-depth upload.
+  // Every mutated renderer/camera/visibility value is restored in `finally`.
+  function warmArenaVariantGpu(id) {
+    var variant = ARENA_VARIANTS[id];
+    if (!variant || !variant.group) return false;
+    if (arenaWarmedIds[id]) return false;
+    var group = variant.group;
+    var vid;
+    var prevRT = null;
+    var switchedRT = false;
+    if (!arenaWarmSavedQuat) arenaWarmSavedQuat = new THREE.Quaternion();
+    arenaWarmSavedPos.x = camera.position.x;
+    arenaWarmSavedPos.y = camera.position.y;
+    arenaWarmSavedPos.z = camera.position.z;
+    arenaWarmSavedQuat.copy(camera.quaternion);
+    var wasVisible = group.visible;
+    try {
+      for (vid in ARENA_VARIANTS) {
+        if (!Object.prototype.hasOwnProperty.call(ARENA_VARIANTS, vid)) continue;
+        arenaWarmVisBackup[vid] = ARENA_VARIANTS[vid].group.visible;
+      }
+      group.visible = true;
+      if (typeof renderer.compile === 'function') {
+        try { renderer.compile(group, camera, scene); } catch (eCompile) { /* warm is best-effort */ }
+      }
+      group.traverse(function (node) {
+        if (!node || !node.isMesh || !node.material) return;
+        var mats = Array.isArray(node.material) ? node.material : [node.material];
+        for (var mi = 0; mi < mats.length; mi++) {
+          var mt = mats[mi];
+          if (mt && mt.map && typeof renderer.initTexture === 'function') {
+            try { renderer.initTexture(mt.map); } catch (eInitTex) { /* best-effort */ }
+          }
+        }
+      });
+      if (!arenaWarmRT) {
+        arenaWarmRT = new THREE.WebGLRenderTarget(64, 64, { depthBuffer: true, stencilBuffer: false });
+      }
+      for (vid in ARENA_VARIANTS) {
+        if (!Object.prototype.hasOwnProperty.call(ARENA_VARIANTS, vid)) continue;
+        ARENA_VARIANTS[vid].group.visible = (vid === id);
+      }
+      camera.position.set(0, Math.max(18, variant.half * 0.5), variant.half * 0.8);
+      camera.lookAt(0, 0, 0);
+      camera.updateMatrixWorld();
+      prevRT = renderer.getRenderTarget();
+      switchedRT = true;
+      renderer.setRenderTarget(arenaWarmRT);
+      renderer.render(scene, camera);
+      arenaWarmedIds[id] = true;
+    } catch (eWarm) {
+      // Best-effort: leave the variant unwarmed so a later pump tick can retry.
+    } finally {
+      if (switchedRT) {
+        try { renderer.setRenderTarget(prevRT); } catch (eRT) { /* ignore */ }
+      }
+      for (vid in arenaWarmVisBackup) {
+        if (!Object.prototype.hasOwnProperty.call(arenaWarmVisBackup, vid)) continue;
+        if (ARENA_VARIANTS[vid] && ARENA_VARIANTS[vid].group) ARENA_VARIANTS[vid].group.visible = arenaWarmVisBackup[vid];
+      }
+      if (ARENA_VARIANTS[id] && ARENA_VARIANTS[id].group) ARENA_VARIANTS[id].group.visible = wasVisible;
+      camera.position.set(arenaWarmSavedPos.x, arenaWarmSavedPos.y, arenaWarmSavedPos.z);
+      camera.quaternion.copy(arenaWarmSavedQuat);
+      camera.updateMatrixWorld();
+    }
+    return !!arenaWarmedIds[id];
+  }
+
+  // One pump work step: at most ONE variant build + ONE GPU warm per tick.
+  function pumpArenaPrebuildTick(force) {
+    if (!arenaPrebuildQueue.length && !arenaWarmQueue.length) {
+      arenaIdlePumpActive = false;
+      return false;
+    }
+    var blocked = force ? '' : arenaPumpBlockedReason();
+    arenaIdleStats.lastPumpBlockedReason = blocked;
+    if (blocked) {
+      arenaIdlePumpActive = true;
+      return false;
+    }
+    if (arenaPrebuildQueue.length) {
+      var nextId = arenaPrebuildQueue.shift();
+      if (!ARENA_VARIANTS[nextId]) ensureArenaVariantBuilt(nextId, true);
+      if (ARENA_VARIANTS[nextId] && !arenaWarmedIds[nextId] && arenaWarmQueue.indexOf(nextId) < 0) {
+        arenaWarmQueue.push(nextId);
+      }
+    }
+    if (arenaWarmQueue.length) {
+      var warmId = arenaWarmQueue.shift();
+      if (warmArenaVariantGpu(warmId)) arenaIdleStats.warmsInIdle += 1;
+    }
+    arenaIdlePumpActive = (arenaPrebuildQueue.length > 0 || arenaWarmQueue.length > 0);
+    return true;
+  }
+
+  function scheduleArenaIdlePump(delayMs) {
+    if (arenaIdlePumpScheduled) return;
+    if (!arenaPrebuildQueue.length && !arenaWarmQueue.length) {
+      arenaIdlePumpActive = false;
+      return;
+    }
+    arenaIdlePumpScheduled = true;
+    arenaIdlePumpActive = true;
+    var ms = (typeof delayMs === 'number') ? delayMs : 40;
+    var fired = false;
+    function firePump() {
+      if (fired) return;
+      fired = true;
+      arenaIdlePumpScheduled = false;
+      pumpArenaPrebuild();
+    }
+    try {
+      if (typeof window.requestIdleCallback === 'function') {
+        var idleHandle = window.requestIdleCallback(function () { firePump(); }, { timeout: 150 });
+        // Backstop timer: headless/background throttling can starve idle
+        // callbacks; this guarantees exactly one pump still runs.
+        arenaIdlePumpTimer = window.setTimeout(function () {
+          if (fired) return;
+          try { if (typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(idleHandle); } catch (eCancelIdle) {}
+          firePump();
+        }, ms + 200);
+      } else {
+        arenaIdlePumpTimer = window.setTimeout(function () {
+          arenaIdlePumpTimer = 0;
+          firePump();
+        }, ms);
+      }
+    } catch (eSchedIdle) {
+      arenaIdlePumpScheduled = false;
+    }
+  }
+
+  function pumpArenaPrebuild() {
+    var didWork = pumpArenaPrebuildTick(false);
+    if (arenaPrebuildQueue.length || arenaWarmQueue.length) {
+      scheduleArenaIdlePump(didWork ? 40 : 250);
+    } else {
+      arenaIdlePumpActive = false;
+    }
+  }
+
+  function startArenaIdlePrebuild() {
+    if (arenaPrebuildQueue.length || arenaWarmQueue.length) scheduleArenaIdlePump(300);
+  }
+
+  // Startup: build ONLY the stored/selected arena synchronously.
+  var startupVariantId = loadArenaVariantId();
+  ensureArenaVariantBuilt(startupVariantId);
+  if (!ARENA_VARIANTS[startupVariantId] && !ARENA_VARIANTS.classic) ensureArenaVariantBuilt('classic');
+  initialBuiltVariantIds = Object.keys(ARENA_VARIANTS);
+  startupBuildPhaseDone = true;
+  // Idle work queues: runbase first (so Run/Pursuit never block on a build),
+  // then the remaining selectable arenas in picker order. The initial variant
+  // starts in the warm queue so all built variants get GPU-warmed in the menu.
+  if (window.SCRAPLINE_RUN_BASE_VARIANT && !ARENA_VARIANTS[RUN_BASE_VARIANT_ID]) {
+    arenaPrebuildQueue.push(RUN_BASE_VARIANT_ID);
+  }
+  for (var pqi = 0; pqi < ARENA_SELECTABLE_IDS.length; pqi++) {
+    var pqId = ARENA_SELECTABLE_IDS[pqi];
+    if (!ARENA_VARIANTS[pqId] && arenaPrebuildQueue.indexOf(pqId) < 0) arenaPrebuildQueue.push(pqId);
+  }
+  arenaWarmQueue = initialBuiltVariantIds.slice();
 
   function applyArenaPalette() {
     var variant = ARENA_VARIANTS[activeArenaVariantId] || ARENA_VARIANTS.classic;
@@ -2331,7 +2601,10 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     opts = opts || {};
     // Run/Pursuit geometry always uses the frozen run-base layout.
     if (opts.forRun || id === RUN_BASE_VARIANT_ID) id = RUN_BASE_VARIANT_ID;
-    var variant = ARENA_VARIANTS[id] || ARENA_VARIANTS[RUN_BASE_VARIANT_ID] || ARENA_VARIANTS.classic;
+    // Lazy variants: build synchronously on demand (early arena click before
+    // idle prebuild ran, Run/Pursuit before runbase was idle-built, etc.).
+    ensureArenaVariantBuilt(id);
+    var variant = ARENA_VARIANTS[id] || ARENA_VARIANTS[RUN_BASE_VARIANT_ID] || ensureArenaVariantBuilt('classic');
     if (!variant) return false;
     if (gameMode === 'run' && !opts.forRun) {
       refreshArenaSelect();
@@ -2736,8 +3009,10 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false })
   );
   eastRideStrip.position.set(23.85, 5, -2);
-  if (typeof ARENA_VARIANTS !== 'undefined' && ARENA_VARIANTS.classic) ARENA_VARIANTS.classic.group.add(eastRideStrip);
-  else scene.add(eastRideStrip);
+  // Classic-only decoration: attach to the classic group when it is built; if
+  // classic is still unbuilding (lazy), attachClassicVariantExtras() adds it
+  // when the variant is built later. Never parent it to the global scene.
+  if (typeof ARENA_VARIANTS !== 'undefined' && ARENA_VARIANTS.classic) attachClassicVariantExtras(ARENA_VARIANTS.classic);
   // --- Building-stage partition zones (one room per course, toggled by setActiveZone) ---
   var zoneWallMat = new THREE.MeshStandardMaterial({ color: 0x1c2536, roughness: 0.7, metalness: 0.3 });
   var zoneTrimMat = new THREE.MeshStandardMaterial({ color: 0x111827, emissive: 0xf59e0b, emissiveIntensity: 1.0, roughness: 0.4 });
@@ -10507,11 +10782,11 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     }
     if (hudShieldEl && hudShieldEl.style) {
       var shieldW = Math.max(0, Math.ceil(playerOvershield || 0));
-      if (shieldW > 0) {
-        setText(hudShieldEl, '+' + shieldW);
-        hudShieldEl.style.display = 'inline';
-      } else {
-        hudShieldEl.style.display = 'none';
+      var shieldShownW = shieldW > 0;
+      if (shieldShownW) setText(hudShieldEl, '+' + shieldW);
+      if (shieldShownW !== hudShieldShownState) {
+        hudShieldShownState = shieldShownW;
+        hudShieldEl.style.display = shieldShownW ? 'inline' : 'none';
       }
     }
     if (batteryFillEl) {
@@ -10521,22 +10796,42 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         lastBatteryWidthPct = bpctW;
       }
       if (batteryFillEl.classList) {
+        var battLowW = bpctW < 24 && bpctW >= 12;
+        var battCritW = bpctW < 12;
         try {
-          batteryFillEl.classList.toggle('low', bpctW < 24 && bpctW >= 12);
-          batteryFillEl.classList.toggle('crit', bpctW < 12);
+          if (battLowW !== lastBattLowState) {
+            lastBattLowState = battLowW;
+            batteryFillEl.classList.toggle('low', battLowW);
+          }
+          if (battCritW !== lastBattCritState) {
+            lastBattCritState = battCritW;
+            batteryFillEl.classList.toggle('crit', battCritW);
+          }
         } catch (eBattCls) {}
       }
     }
     if (hudChargeEl) {
       var chargeDispW = ((gameMode === 'run' || gameMode === 'pursuit') ? 100 : Math.max(0, Math.min(100, Math.round(playerBattery))));
+      var chargeLowW = chargeDispW < 24 && chargeDispW >= 12;
+      var chargeCritW = chargeDispW < 12;
       try {
-        hudChargeEl.classList.toggle('low', chargeDispW < 24 && chargeDispW >= 12);
-        hudChargeEl.classList.toggle('crit', chargeDispW < 12);
+        if (chargeLowW !== lastChargeLowState) {
+          lastChargeLowState = chargeLowW;
+          hudChargeEl.classList.toggle('low', chargeLowW);
+        }
+        if (chargeCritW !== lastChargeCritState) {
+          lastChargeCritState = chargeCritW;
+          hudChargeEl.classList.toggle('crit', chargeCritW);
+        }
       } catch (eHudChargeCls) {}
       setText(hudChargeEl, String(chargeDispW));
     }
     if (damageVignetteEl && damageVignetteEl.classList) {
-      try { damageVignetteEl.classList.toggle('low', playerHealth <= 30); } catch (e2) {}
+      var vignetteLowW = playerHealth <= 30;
+      if (vignetteLowW !== lastVignetteLowState) {
+        lastVignetteLowState = vignetteLowW;
+        try { damageVignetteEl.classList.toggle('low', vignetteLowW); } catch (e2) {}
+      }
     }
     setText(hudScoreEl, String(score));
     if (hudWeaponEl) {
@@ -10567,25 +10862,48 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       }
     }
     if (leftHookDot) {
-      if (hooks[0].active) leftHookDot.classList.add('active');
-      else leftHookDot.classList.remove('active');
+      var leftHookedW = !!hooks[0].active;
+      if (leftHookedW !== lastLeftHookActiveState) {
+        lastLeftHookActiveState = leftHookedW;
+        if (leftHookedW) leftHookDot.classList.add('active');
+        else leftHookDot.classList.remove('active');
+      }
     }
     if (rightHookDot) {
-      if (hooks[1].active) rightHookDot.classList.add('active');
-      else rightHookDot.classList.remove('active');
+      var rightHookedW = !!hooks[1].active;
+      if (rightHookedW !== lastRightHookActiveState) {
+        lastRightHookActiveState = rightHookedW;
+        if (rightHookedW) rightHookDot.classList.add('active');
+        else rightHookDot.classList.remove('active');
+      }
     }
-    // Weapon slots: cached at init, single ammo branch, dirty-checked text
+    // Weapon slots: cached at init, single ammo branch, dirty-checked classes/text
     for (var si = 0; si < cachedWeaponSlots.length; si++) {
       var slot = cachedWeaponSlots[si];
       var wt = slot.weapon;
       if (slot.el && slot.el.classList) {
-        if (wt === currentWeapon) slot.el.classList.add('active');
-        else slot.el.classList.remove('active');
+        var slotActiveW = (wt === currentWeapon);
+        if (slotActiveW !== slot._lastActive) {
+          slot._lastActive = slotActiveW;
+          if (slotActiveW) slot.el.classList.add('active');
+          else slot.el.classList.remove('active');
+        }
+        var slotLockedW = !(ownedWeapons[wt]);
+        var slotReloadingW = (wt === currentWeapon && reloadTimer > 0);
         try {
-          slot.el.classList.toggle('locked', !(ownedWeapons[wt]));
-          slot.el.classList.toggle('reloading', wt === currentWeapon && reloadTimer > 0);
+          if (slotLockedW !== slot._lastLocked) {
+            slot._lastLocked = slotLockedW;
+            slot.el.classList.toggle('locked', slotLockedW);
+          }
+          if (slotReloadingW !== slot._lastReloading) {
+            slot._lastReloading = slotReloadingW;
+            slot.el.classList.toggle('reloading', slotReloadingW);
+          }
         } catch (eSlotCls) {}
-        if (slot.lockEl && ownedWeapons[wt]) slot.lockEl.style.display = 'none';
+        if (slot.lockEl && ownedWeapons[wt] && slot._lastLockHidden !== true) {
+          slot._lastLockHidden = true;
+          slot.lockEl.style.display = 'none';
+        }
       }
       if (slot.ammoEl && wt && WEAPONS[wt]) {
         setText(slot.ammoEl, !ownedWeapons[wt] ? '-' : String(wt === currentWeapon ? weaponAmmo : ammoStore[wt]));
@@ -10693,6 +11011,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
   }
 
   var PICKUP_CSS = { shotgun: '#f97316', pulse: '#facc15', railgun: '#22d3ee', rpg: '#ef4444', pistol: '#facc15', arc: '#67e8f9', super_minigun: '#f59e0b', super_rail: '#c084fc', golden_pistol: '#ffc83d', party_popper: '#ff4fd8' };
+  var MINIMAP_DASH_ARRAY = [4, 3];
   function drawMinimap() {
     if (!minimapEl || !minimapCtx) return;
     try {
@@ -10739,7 +11058,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         var mmCourse = currentCourse();
         var mmRings = mmCourse.rings;
         try {
-          ctx.setLineDash([4, 3]);
+          ctx.setLineDash(MINIMAP_DASH_ARRAY);
           ctx.strokeStyle = 'rgba(255,47,214,0.55)';
           ctx.lineWidth = 1.5;
           ctx.beginPath();
@@ -10802,7 +11121,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       if (gameMode === 'pursuit') {
         var minPursuitRoute = pursuitRoute();
         try {
-          ctx.setLineDash([4, 3]);
+          ctx.setLineDash(MINIMAP_DASH_ARRAY);
           ctx.strokeStyle = 'rgba(255,47,214,0.55)';
           ctx.lineWidth = 1.5;
           ctx.beginPath();
@@ -11973,26 +12292,38 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
 
   function updateEnemyArrow() {
     if (!enemyArrowEl) return;
-    if (gameMode !== 'arena' || tutorialActive) {
-      enemyArrowEl.style.opacity = '0';
-      return;
-    }
+    var arrowHiddenW = (gameMode !== 'arena' || tutorialActive);
     var nearBot = null;
-    var nearDist = Infinity;
-    for (var eai = 0; eai < bots.length; eai++) {
-      if (!bots[eai].alive) continue;
-      var ed2 = bots[eai].pos.distanceTo(playerPos);
-      if (ed2 < nearDist) { nearDist = ed2; nearBot = bots[eai]; }
+    var nearDistSq = Infinity;
+    if (!arrowHiddenW) {
+      // Squared 3D distances (same metric as Vector3.distanceTo) — one sqrt-free loop.
+      for (var eai = 0; eai < bots.length; eai++) {
+        if (!bots[eai].alive) continue;
+        var adxW = bots[eai].pos.x - playerPos.x;
+        var adyW = bots[eai].pos.y - playerPos.y;
+        var adzW = bots[eai].pos.z - playerPos.z;
+        var ed2 = adxW * adxW + adyW * adyW + adzW * adzW;
+        if (ed2 < nearDistSq) { nearDistSq = ed2; nearBot = bots[eai]; }
+      }
+      if (!nearBot || nearDistSq > 1600) {
+        arrowHiddenW = true;
+      }
     }
-    if (!nearBot || nearDist > 40) {
-      enemyArrowEl.style.opacity = '0';
+    if (arrowHiddenW) {
+      if (enemyArrowEl._lastOpaStr !== '0') {
+        enemyArrowEl._lastOpaStr = '0';
+        enemyArrowEl.style.opacity = '0';
+      }
       return;
     }
     var relA = compassRelAngle(nearBot.pos.x - playerPos.x, nearBot.pos.z - playerPos.z);
     var vfovRad = camera.fov * Math.PI / 180;
     var halfH = Math.atan(Math.tan(vfovRad * 0.5) * (camera.aspect || 1.33));
     if (Math.abs(relA) < halfH) {
-      enemyArrowEl.style.opacity = '0';
+      if (enemyArrowEl._lastOpaStr !== '0') {
+        enemyArrowEl._lastOpaStr = '0';
+        enemyArrowEl.style.opacity = '0';
+      }
       return;
     }
     var sxA = -Math.sin(relA);
@@ -12002,8 +12333,16 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     var edgeR = Math.min(viewW, viewH) * 0.5 - 70;
     if (edgeR < 40) edgeR = 40;
     var degA = Math.atan2(sxA, -syA) * 180 / Math.PI;
-    enemyArrowEl.style.transform = 'translate(-50%, -50%) translate3d(' + (sxA * edgeR).toFixed(1) + 'px,' + (syA * edgeR).toFixed(1) + 'px,0) rotate(' + degA.toFixed(1) + 'deg)';
-    enemyArrowEl.style.opacity = (nearDist < 25) ? '0.9' : '0.5';
+    var tfStrW = 'translate(-50%, -50%) translate3d(' + (sxA * edgeR).toFixed(1) + 'px,' + (syA * edgeR).toFixed(1) + 'px,0) rotate(' + degA.toFixed(1) + 'deg)';
+    if (tfStrW !== enemyArrowEl._lastTfStr) {
+      enemyArrowEl._lastTfStr = tfStrW;
+      enemyArrowEl.style.transform = tfStrW;
+    }
+    var opaStrW = (nearDistSq < 625) ? '0.9' : '0.5';
+    if (opaStrW !== enemyArrowEl._lastOpaStr) {
+      enemyArrowEl._lastOpaStr = opaStrW;
+      enemyArrowEl.style.opacity = opaStrW;
+    }
   }
 
   var PRACTICE_TIPS = [
@@ -12816,9 +13155,20 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     var arenaRowNodes = document.querySelectorAll('.arena-row');
     for (var arni = 0; arni < arenaRowNodes.length; arni++) {
       (function (arenaNode) {
+        arenaNode.addEventListener('mouseenter', function () {
+          // Priority hint: hovered arena moves to the front of the idle prebuild queue.
+          var hoverId = arenaNode.getAttribute('data-arena');
+          if (!hoverId || ARENA_VARIANTS[hoverId]) return;
+          var hoverIdx = arenaPrebuildQueue.indexOf(hoverId);
+          if (hoverIdx > 0) {
+            arenaPrebuildQueue.splice(hoverIdx, 1);
+            arenaPrebuildQueue.unshift(hoverId);
+          }
+        });
         arenaNode.addEventListener('click', function () {
           var arenaId = arenaNode.getAttribute('data-arena');
-          if (!arenaId || !ARENA_VARIANTS[arenaId]) return;
+          // Lazy variants may not be built yet; applyArenaVariant builds on demand.
+          if (!arenaId || (!ARENA_VARIANT_DEFS[arenaId] && arenaId !== RUN_BASE_VARIANT_ID)) return;
           if (gameMode === 'run' || gameMode === 'pursuit') return;
           if (applyArenaVariant(arenaId)) resetGame();
         });
@@ -14849,6 +15199,8 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         riding: wallriding,
         normal: wallNormalV ? wallNormalV.toArray() : null,
         mode: gameMode,
+        arenaId: activeArenaVariantId,
+        arenaHalf: ARENA_HALF,
         hp: playerHealth,
         dead: playerDead,
         scrap: playerScrap,
@@ -14914,7 +15266,44 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         })()
       };
     },
+    variantBuildState: function () {
+      var warmed = [];
+      for (var vbk in arenaWarmedIds) {
+        if (Object.prototype.hasOwnProperty.call(arenaWarmedIds, vbk) && arenaWarmedIds[vbk]) warmed.push(vbk);
+      }
+      return {
+        initialBuilt: initialBuiltVariantIds.slice(),
+        built: Object.keys(ARENA_VARIANTS),
+        builtCount: Object.keys(ARENA_VARIANTS).length,
+        warmed: warmed,
+        queueRemaining: arenaPrebuildQueue.slice(),
+        warmRemaining: arenaWarmQueue.slice(),
+        stats: {
+          buildsInIdle: arenaIdleStats.buildsInIdle,
+          buildsSyncOnDemand: arenaIdleStats.buildsSyncOnDemand,
+          warmsInIdle: arenaIdleStats.warmsInIdle,
+          lastPumpBlockedReason: arenaIdleStats.lastPumpBlockedReason
+        }
+      };
+    },
+    buildAllVariantsNow: function () { return ensureAllArenaVariantsBuilt(); },
+    arenaPrebuildPending: function () {
+      return { build: arenaPrebuildQueue.length, warm: arenaWarmQueue.length };
+    },
+    // Debug-only deterministic step: respects the production safety gates
+    // unless force === true (headless tests); production timers never force.
+    pumpArenaNow: function (force) {
+      var stepped = pumpArenaPrebuildTick(force === true);
+      if (!force && !arenaIdlePumpScheduled && (arenaPrebuildQueue.length || arenaWarmQueue.length)) scheduleArenaIdlePump(40);
+      return stepped;
+    },
+    warmVariantNow: function (id) {
+      if (!ARENA_VARIANTS[id]) return false;
+      warmArenaVariantGpu(id);
+      return !!arenaWarmedIds[id];
+    },
     collisionAudit: function () {
+      ensureAllArenaVariantsBuilt();
       var out = {};
       for (var vid in ARENA_VARIANTS) {
         if (!Object.prototype.hasOwnProperty.call(ARENA_VARIANTS, vid)) continue;
@@ -14950,6 +15339,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       return out;
     },
     bossCandidateCounts: function () {
+      ensureAllArenaVariantsBuilt();
       var out = {};
       for (var vid in ARENA_VARIANTS) {
         if (!Object.prototype.hasOwnProperty.call(ARENA_VARIANTS, vid)) continue;
@@ -15185,5 +15575,6 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
   if (applyArenaVariant(selectedArenaVariantId)) resetGame();
   updateHUD();
   setStatus('Click DEPLOY or canvas to grapple!');
+  startArenaIdlePrebuild();
   rafId = requestAnimationFrame(animate);
 })();

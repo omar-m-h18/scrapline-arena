@@ -348,6 +348,18 @@ fast-forwarded/merged into `main`, and after new `main` commits the lab branch i
 merged up to date (`git checkout perf/smooth-arena && git merge main`). GitHub Pages
 deploys from `main`; re-pointing Pages at `perf/smooth-arena` is the emergency rollback.
 
+### Lazy arenas, idle prebuild & HUD dirty-checking (Module 24)
+
+Startup builds only the selected arena (`scraplineArenaVariant.v1`, default
+Salvage Yard); the other variants are built one per idle tick while the menu is
+paused and GPU-warmed offscreen (`renderer.compile` + a 64×64 offscreen render).
+Background work never runs during gameplay, the Auto menu probe, a boss cutscene,
+while dead, or with the overlay hidden, and every arena pick / Gauntlet Run /
+Pursuit entry builds its variant synchronously on demand if the idle queue has not
+reached it yet. The per-frame HUD updates only dirty-checked classes/styles/text.
+Debug helpers: `ScraplineDebug.variantBuildState()`, `buildAllVariantsNow()`,
+`arenaPrebuildPending()`, `pumpArenaNow(force?)`, `warmVariantNow(id)`.
+
 ## Verify
 
 ```bash
