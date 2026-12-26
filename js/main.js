@@ -2345,6 +2345,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       // stale coordinates; drop it so resetGame's schedule starts cleanly.
       removeBossBot();
     }
+    clearBossSpecialVisuals();
     if (!opts.forRun) {
       bossDropRoll = null;
       clearBossDrop();
@@ -5346,6 +5347,31 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       bossGrowthStacks: 0,
       bossGrowthTimer: 0,
       bossDmgMul: 1,
+      bossSpecialState: 0,
+      bossSpecialKind: null,
+      bossSpecialSpec: null,
+      bossAutoSpec: null,
+      bossSpecialTimer: 0,
+      bossSpecialRecoverTimer: 0,
+      bossSpecialCd: 0,
+      bossSpecialElapsed: 0,
+      bossSpecialActiveTime: 0,
+      bossSpecialHitPlayer: false,
+      bossSpecialDirX: 0,
+      bossSpecialDirZ: 1,
+      bossSpecialAimX: 0,
+      bossSpecialAimY: 0,
+      bossSpecialAimZ: 0,
+      bossSpecialOriginX: 0,
+      bossSpecialOriginY: 0,
+      bossSpecialOriginZ: 0,
+      bossSpecialOriginFloorY: 0,
+      bossSpecialWaveRadius: 0,
+      bossSpecialWavesFired: 0,
+      bossSpecialMortarDetonated: [false, false, false, false],
+      bossSpecialMortarX: [0, 0, 0, 0],
+      bossSpecialMortarY: [0, 0, 0, 0],
+      bossSpecialMortarZ: [0, 0, 0, 0],
       cls: cls,
       className: cls.name,
       classColor: cls.color,
@@ -5556,6 +5582,13 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     bossBot.bossGrowthStacks = 0;
     bossBot.bossGrowthTimer = 0;
     bossBot.bossDmgMul = 1;
+    resetBossSpecialFields(bossBot);
+    var bRawSpec = (bossBot.bossProfile && bossBot.bossProfile.special) ? bossBot.bossProfile.special : BOSS_DEFAULT_PROFILE.special;
+    var bSpecType = (bRawSpec && bRawSpec.type) ? bRawSpec.type : 'charge';
+    bossBot.bossAutoSpec = bossSpecialSpecFor(bossBot, bSpecType);
+    // Idle gap after the entrance cutscene before the signature special unlocks/fires.
+    bossBot.bossSpecialCd = Math.max(2.0, (bossBot.bossAutoSpec.cooldown || 10) * 0.5);
+    clearBossSpecialVisuals();
     bossSlamRing.visible = false;
     setBossHudVisible(false);
     bots.push(bossBot);
@@ -5600,7 +5633,13 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     attack: { type: 'slam', telegraph: 1.1, cooldown: 7, radius: 8, verticalReach: 5, damage: 15, knockback: 7, recover: 0.6 },
     adds: { count: 0, atPhase: 99, class: 'Assault' },
     enrage: { onPhase: 99, speedMul: 1, burstCooldownMul: 1 },
-    growth: { interval: 12, maxStacks: 5, hpMul: 0.15, dmgMul: 0.12, speedMul: 0.04, scaleMul: 0.06 }
+    growth: { interval: 12, maxStacks: 5, hpMul: 0.15, dmgMul: 0.12, speedMul: 0.04, scaleMul: 0.06 },
+    special: {
+      type: 'charge', name: 'BULL CHARGE', hint: 'SIDESTEP THE RED LANE',
+      cooldown: 10, telegraph: 0.95, lockFrac: 0.6, damage: 18, knockback: 8,
+      speed: 28, duration: 0.55, width: 3.4, range: 24, hitRadius: 2.6,
+      recover: 0.7, minRange: 4, maxRange: 38, unlockPhase: 2, unlockGrowth: 1
+    }
   };
 
   // Telegraphed boss slam ring (drawn at the boss feet before the shockwave)
@@ -5730,7 +5769,15 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     if (bossHudHintEl) {
       var hint = '';
       var danger = false;
-      if (bossBot.bossSlamState === 1) {
+      if (bossBot.bossSpecialState === 1) {
+        var bSpecHint = bossBot.bossSpecialSpec || bossSpecialConfig(bossBot);
+        hint = (bSpecHint && bSpecHint.name ? bSpecHint.name : 'BOSS SPECIAL') + ' — MOVE';
+        danger = true;
+      } else if (bossBot.bossSpecialState === 2) {
+        var bSpecHint2 = bossBot.bossSpecialSpec || bossSpecialConfig(bossBot);
+        hint = (bSpecHint2 && bSpecHint2.name ? bSpecHint2.name : 'BOSS SPECIAL') + ' ACTIVE';
+        danger = true;
+      } else if (bossBot.bossSlamState === 1) {
         hint = 'SLAM INCOMING — MOVE';
         danger = true;
       } else if (bossBot.bossSlamState === 2) {
@@ -5793,6 +5840,820 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     }
     bot.bossSlamState = 2;
     bot.bossSlamTimer = atk.recover || 0.6;
+  }
+
+  // ==== Module 22: per-variant boss signature special attacks ====
+  // Every arena boss keeps its radial slam + shotgun bursts and gains one
+  // archetype-defining special configured by `boss.special` in
+  // levels/arena-variants.json (fallback BOSS_DEFAULT_PROFILE.special):
+  //   charge        (tyrant/classic)  telegraphed lane band + fast dash
+  //   mortar_volley (forge/foundry)   4 sequential molten blast circles
+  //   laser_lance   (warden/spire)    tracking -> locked hitscan beam (walls block)
+  //   shockwave     (colossus/crater) expanding, jumpable ground ring
+  //   fan_barrage   (monarch/shatter) 2 waves of 7 pooled bolts in a horizontal fan
+  // Unlock rule: the special is available automatically once
+  //   bossPhase >= special.unlockPhase (default 2)
+  //   OR bossGrowthStacks >= special.unlockGrowth (default 1).
+  // While locked, auto-cast never picks it. `ScraplineDebug.bossSpecialNow`
+  // bypasses unlock/cooldown/range/LOS gates for verification.
+  // State machine per boss (`bossSpecialState`): 0 idle, 1 telegraph,
+  // 2 active + recover. It never overlaps `bossSlamState !== 0`: a special
+  // only starts while the slam state is 0 and the slam never starts while the
+  // special is in state 1 or 2. All telegraph meshes are preallocated once at
+  // init, added to the scene hidden, and only toggled visible by the state
+  // machine; ONE helper `clearBossSpecialVisuals()` hides every one of them.
+  var BOSS_SPECIAL_DEFAULTS = {
+    charge: {
+      type: 'charge', name: 'BULL CHARGE', hint: 'SIDESTEP THE RED LANE',
+      cooldown: 9, telegraph: 0.95, lockFrac: 0.6, damage: 20, knockback: 9,
+      speed: 30, duration: 0.55, width: 3.4, range: 26, hitRadius: 2.6,
+      recover: 0.75, minRange: 4, maxRange: 38, unlockPhase: 2, unlockGrowth: 1
+    },
+    mortar_volley: {
+      type: 'mortar_volley', name: 'MOLTEN ERUPTION', hint: 'LEAVE THE MOLTEN CIRCLES',
+      cooldown: 10, telegraph: 0.5, damage: 18, radius: 4.2, count: 4,
+      verticalReach: 4.5, knockback: 5,
+      offsets: [[0, 0], [5.2, 0], [0, 5.2], [-4.4, 4.4]],
+      delays: [0.95, 1.35, 1.75, 2.15],
+      recover: 0.6, maxRange: 34, unlockPhase: 2, unlockGrowth: 1
+    },
+    laser_lance: {
+      type: 'laser_lance', name: 'RAIL LANCE', hint: 'BREAK LINE OF SIGHT OR SIDESTEP',
+      cooldown: 9, telegraph: 1.15, lockTail: 0.4, damage: 22, radius: 1.1,
+      range: 70, activeDur: 0.22, recover: 0.55, minRange: 4, maxRange: 38,
+      unlockPhase: 2, unlockGrowth: 1
+    },
+    shockwave: {
+      type: 'shockwave', name: 'SEISMIC RING', hint: 'JUMP THE RING',
+      cooldown: 10, telegraph: 1.0, damage: 16, radius: 26, speed: 17,
+      startRadius: 1.5, knockback: 8, recover: 0.6, maxRange: 32,
+      unlockPhase: 2, unlockGrowth: 1
+    },
+    fan_barrage: {
+      type: 'fan_barrage', name: 'MONARCH FAN', hint: 'SIDESTEP THE FAN LINES',
+      cooldown: 10, telegraph: 0.85, lockTail: 0.3, count: 7, waves: 2,
+      waveGap: 0.32, spreadDeg: 30, damage: 9, damageMul: 1.5, speed: 28,
+      range: 38, recover: 0.6, minRange: 4, maxRange: 38, unlockPhase: 2, unlockGrowth: 1
+    }
+  };
+
+  // Preallocated telegraph meshes (one-time init; hidden until a cast).
+  var bossChargeBandGeom = new THREE.PlaneGeometry(1, 1);
+  bossChargeBandGeom.rotateX(Math.PI / 2);
+  var bossChargeBand = new THREE.Mesh(
+    bossChargeBandGeom,
+    new THREE.MeshBasicMaterial({ color: 0xff3355, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+  );
+  bossChargeBand.visible = false;
+  scene.add(bossChargeBand);
+  var bossMortarRingGeom = new THREE.TorusGeometry(1, 0.07, 8, 32);
+  var bossMortarRings = [];
+  for (var bmrInit = 0; bmrInit < 4; bmrInit++) {
+    var bmrMesh = new THREE.Mesh(
+      bossMortarRingGeom,
+      new THREE.MeshBasicMaterial({ color: 0xff7722, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    bmrMesh.rotation.x = Math.PI / 2;
+    bmrMesh.visible = false;
+    scene.add(bmrMesh);
+    bossMortarRings.push(bmrMesh);
+  }
+  var bossLaserBeam = new THREE.Mesh(
+    unitCylGeom,
+    new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  bossLaserBeam.visible = false;
+  scene.add(bossLaserBeam);
+  var bossWaveRing = new THREE.Mesh(
+    new THREE.TorusGeometry(1, 0.05, 8, 44),
+    new THREE.MeshBasicMaterial({ color: 0xff3355, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  bossWaveRing.rotation.x = Math.PI / 2;
+  bossWaveRing.visible = false;
+  scene.add(bossWaveRing);
+  var bossFanLines = [];
+  for (var bflInit = 0; bflInit < 3; bflInit++) {
+    var bflMesh = new THREE.Mesh(
+      unitCylGeom,
+      new THREE.MeshBasicMaterial({ color: 0xe879f9, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    bflMesh.visible = false;
+    scene.add(bflMesh);
+    bossFanLines.push(bflMesh);
+  }
+
+  // Dedicated per-frame scratch vectors (never allocate inside update paths).
+  var bsVecA = new THREE.Vector3();
+  var bsVecB = new THREE.Vector3();
+  var bsVecC = new THREE.Vector3();
+  var bsVecD = new THREE.Vector3();
+
+  function clearBossSpecialVisuals() {
+    var i;
+    if (bossChargeBand) bossChargeBand.visible = false;
+    for (i = 0; i < bossMortarRings.length; i++) bossMortarRings[i].visible = false;
+    if (bossLaserBeam) bossLaserBeam.visible = false;
+    if (bossWaveRing) bossWaveRing.visible = false;
+    for (i = 0; i < bossFanLines.length; i++) bossFanLines[i].visible = false;
+  }
+
+  function bossSpecialVisualsActiveCount() {
+    var n = 0;
+    var i;
+    if (bossChargeBand && bossChargeBand.visible) n++;
+    for (i = 0; i < bossMortarRings.length; i++) if (bossMortarRings[i].visible) n++;
+    if (bossLaserBeam && bossLaserBeam.visible) n++;
+    if (bossWaveRing && bossWaveRing.visible) n++;
+    for (i = 0; i < bossFanLines.length; i++) if (bossFanLines[i].visible) n++;
+    return n;
+  }
+
+  function resetBossSpecialFields(bot) {
+    if (!bot) return;
+    bot.bossSpecialState = 0;
+    bot.bossSpecialKind = null;
+    bot.bossSpecialSpec = null;
+    bot.bossSpecialTimer = 0;
+    bot.bossSpecialRecoverTimer = 0;
+    bot.bossSpecialCd = 0;
+    bot.bossSpecialElapsed = 0;
+    bot.bossSpecialActiveTime = 0;
+    bot.bossSpecialHitPlayer = false;
+    bot.bossSpecialDirX = 0;
+    bot.bossSpecialDirZ = 1;
+    bot.bossSpecialAimX = 0;
+    bot.bossSpecialAimY = 0;
+    bot.bossSpecialAimZ = 0;
+    bot.bossSpecialOriginX = 0;
+    bot.bossSpecialOriginY = 0;
+    bot.bossSpecialOriginZ = 0;
+    bot.bossSpecialOriginFloorY = 0;
+    bot.bossSpecialWaveRadius = 0;
+    bot.bossSpecialWavesFired = 0;
+    if (!bot.bossSpecialMortarDetonated) bot.bossSpecialMortarDetonated = [false, false, false, false];
+    if (!bot.bossSpecialMortarX) bot.bossSpecialMortarX = [0, 0, 0, 0];
+    if (!bot.bossSpecialMortarY) bot.bossSpecialMortarY = [0, 0, 0, 0];
+    if (!bot.bossSpecialMortarZ) bot.bossSpecialMortarZ = [0, 0, 0, 0];
+    for (var i = 0; i < bot.bossSpecialMortarDetonated.length; i++) bot.bossSpecialMortarDetonated[i] = false;
+  }
+
+  function clearBossSpecialState(bot) {
+    clearBossSpecialVisuals();
+    resetBossSpecialFields(bot);
+  }
+
+  function endBossSpecial(bot, sp) {
+    clearBossSpecialVisuals();
+    var cd = (sp && typeof sp.cooldown === 'number') ? sp.cooldown : 9;
+    resetBossSpecialFields(bot);
+    bot.bossSpecialCd = cd;
+  }
+
+  // Merge one type's defaults with the profile's `boss.special` (only when the
+  // profile is configured for that type). Debug can force another type by name.
+  function bossSpecialSpecFor(bot, type) {
+    var prof = bot ? bossProfileFor(bot) : null;
+    var profSp = (prof && prof.special) ? prof.special : null;
+    var profType = (profSp && profSp.type) ? profSp.type : null;
+    var key = type || profType || 'charge';
+    var base = BOSS_SPECIAL_DEFAULTS[key] || BOSS_SPECIAL_DEFAULTS.charge;
+    if (!profSp || !BOSS_SPECIAL_DEFAULTS[key] || (profType && profType !== key)) return base;
+    var out = {};
+    var k;
+    for (k in base) if (Object.prototype.hasOwnProperty.call(base, k)) out[k] = base[k];
+    for (k in profSp) if (Object.prototype.hasOwnProperty.call(profSp, k)) out[k] = profSp[k];
+    out.type = key;
+    return out;
+  }
+
+  function bossSpecialConfig(bot) {
+    if (bot && bot.bossAutoSpec) return bot.bossAutoSpec;
+    return BOSS_SPECIAL_DEFAULTS.charge;
+  }
+
+  function bossSpecialUnlocked(bot, sp) {
+    if (!bot || !sp) return false;
+    var up = (typeof sp.unlockPhase === 'number') ? sp.unlockPhase : 2;
+    var ug = (typeof sp.unlockGrowth === 'number') ? sp.unlockGrowth : 1;
+    return ((bot.bossPhase || 1) >= up) || ((bot.bossGrowthStacks || 0) >= ug);
+  }
+
+  // Visual ground level under the boss: the bot AABB rests with its centre
+  // 1.0 m (halfH) above the floor it stands on.
+  function bossSpecialFloorY(bot) {
+    var fy = bot.pos.y - 1.0 - 0.06;
+    return Math.max(0.08, fy);
+  }
+
+  function bossSpecialEye(bot, out) {
+    out.copy(bot.pos);
+    out.y += 0.55 * (bot.classScale || 1);
+    return out;
+  }
+
+  // Ray vs single AABB slab test; returns entry t in [0, maxDist] or Infinity.
+  function rayAABBDist(ox, oy, oz, dx, dy, dz, c, maxDist) {
+    var tmin = 0;
+    var tmax = maxDist;
+    var t1, t2, tmp;
+    if (dx > -0.00000001 && dx < 0.00000001) {
+      if (ox < c.minX || ox > c.maxX) return Infinity;
+    } else {
+      var invx = 1 / dx;
+      t1 = (c.minX - ox) * invx;
+      t2 = (c.maxX - ox) * invx;
+      if (t1 > t2) { tmp = t1; t1 = t2; t2 = tmp; }
+      if (t1 > tmin) tmin = t1;
+      if (t2 < tmax) tmax = t2;
+      if (tmin > tmax) return Infinity;
+    }
+    if (dy > -0.00000001 && dy < 0.00000001) {
+      if (oy < c.minY || oy > c.maxY) return Infinity;
+    } else {
+      var invy = 1 / dy;
+      t1 = (c.minY - oy) * invy;
+      t2 = (c.maxY - oy) * invy;
+      if (t1 > t2) { tmp = t1; t1 = t2; t2 = tmp; }
+      if (t1 > tmin) tmin = t1;
+      if (t2 < tmax) tmax = t2;
+      if (tmin > tmax) return Infinity;
+    }
+    if (dz > -0.00000001 && dz < 0.00000001) {
+      if (oz < c.minZ || oz > c.maxZ) return Infinity;
+    } else {
+      var invz = 1 / dz;
+      t1 = (c.minZ - oz) * invz;
+      t2 = (c.maxZ - oz) * invz;
+      if (t1 > t2) { tmp = t1; t1 = t2; t2 = tmp; }
+      if (t1 > tmin) tmin = t1;
+      if (t2 < tmax) tmax = t2;
+      if (tmin > tmax) return Infinity;
+    }
+    return tmin <= 0 ? 0 : tmin;
+  }
+
+  // Nearest solid collider along a ray (clamped to maxDist). Scans the active
+  // variant's collider list; used by charge corridors / laser / fan lines so
+  // telegraphs stop at walls and the laser cannot hit through cover.
+  function bossCastWallDist(ox, oy, oz, dx, dy, dz, maxDist) {
+    var best = maxDist;
+    var cols = colliders;
+    for (var i = 0; i < cols.length; i++) {
+      var c = cols[i];
+      if (!c || c.enabled === false) continue;
+      var t = rayAABBDist(ox, oy, oz, dx, dy, dz, c, best);
+      if (t < best) best = t;
+    }
+    return best;
+  }
+
+  function bossChargeCorridorLen(bot, dirX, dirZ, maxDist) {
+    var eyeD = bossCastWallDist(bot.pos.x, bot.pos.y, bot.pos.z, dirX, 0, dirZ, maxDist);
+    var lowD = bossCastWallDist(bot.pos.x, bot.pos.y - 0.45, bot.pos.z, dirX, 0, dirZ, maxDist);
+    var d = Math.min(eyeD, lowD);
+    return Math.max(0.8, d - 0.5);
+  }
+
+  function bossChargeBlockedAhead(bot, dirX, dirZ) {
+    var d1 = bossCastWallDist(bot.pos.x, bot.pos.y, bot.pos.z, dirX, 0, dirZ, 1.05);
+    if (d1 < 1.0) return true;
+    var d2 = bossCastWallDist(bot.pos.x, bot.pos.y - 0.45, bot.pos.z, dirX, 0, dirZ, 1.05);
+    return d2 < 1.0;
+  }
+
+  function layoutBossChargeBand(bot, len, sp, pulse, locked) {
+    var w = sp.width || 3.4;
+    var floorY = bossSpecialFloorY(bot);
+    var cx = bot.pos.x + bot.bossSpecialDirX * len * 0.5;
+    var cz = bot.pos.z + bot.bossSpecialDirZ * len * 0.5;
+    bossChargeBand.position.set(cx, floorY + 0.07, cz);
+    bossChargeBand.rotation.y = Math.atan2(bot.bossSpecialDirX, bot.bossSpecialDirZ);
+    bossChargeBand.scale.set(w, 1, len);
+    bossChargeBand.material.opacity = locked ? (0.55 + 0.25 * pulse) : (0.28 + 0.14 * pulse);
+  }
+
+  function bossFanLayout(bot, sp, pulse, locked) {
+    var eye = bossSpecialEye(bot, bsVecA);
+    var dx = bot.bossSpecialAimX - bot.pos.x;
+    var dz = bot.bossSpecialAimZ - bot.pos.z;
+    var dl = Math.sqrt(dx * dx + dz * dz);
+    if (dl < 0.01) { dx = bot.bossSpecialDirX; dz = bot.bossSpecialDirZ; dl = 1; }
+    dx /= dl; dz /= dl;
+    bot.bossSpecialDirX = dx;
+    bot.bossSpecialDirZ = dz;
+    var spreadRad = ((sp.spreadDeg || 30) * Math.PI / 180);
+    var maxR = sp.range || 38;
+    var bVis = (bot.cls && bot.cls.visual) ? bot.cls.visual : BOSS_DEFAULT_VISUAL;
+    var col = bVis.accentHex || 0xffaa33;
+    for (var i = 0; i < 3; i++) {
+      var t = i - 1;
+      var ang = t * spreadRad;
+      var ca = Math.cos(ang), sa = Math.sin(ang);
+      var lx = dx * ca - dz * sa;
+      var lz = dx * sa + dz * ca;
+      var wallD = bossCastWallDist(eye.x, eye.y, eye.z, lx, 0, lz, maxR);
+      bsVecD.set(eye.x + lx * wallD, eye.y, eye.z + lz * wallD);
+      var line = bossFanLines[i];
+      line.material.color.setHex(col);
+      line.material.opacity = locked ? (0.8 + 0.2 * pulse) : (0.35 + 0.2 * pulse);
+      setBeam(line, eye, bsVecD, locked ? 0.085 : 0.05);
+      line.visible = true;
+    }
+  }
+
+  function updateBossMortarBlasts(bot, sp) {
+    var count = Math.min(bossMortarRings.length, sp.count || 4);
+    var delays = sp.delays || BOSS_SPECIAL_DEFAULTS.mortar_volley.delays;
+    var radius = sp.radius || 4.2;
+    var reach = sp.verticalReach || 4.5;
+    var el = bot.bossSpecialElapsed;
+    var bVis = (bot.cls && bot.cls.visual) ? bot.cls.visual : BOSS_DEFAULT_VISUAL;
+    var colHex = bVis.primaryHex || 0xff7722;
+    for (var i = 0; i < count; i++) {
+      if (bot.bossSpecialMortarDetonated[i]) continue;
+      var delay = (delays && typeof delays[i] === 'number') ? delays[i] : (0.95 + i * 0.4);
+      if (el < delay) continue;
+      bot.bossSpecialMortarDetonated[i] = true;
+      bossMortarRings[i].visible = false;
+      var bx = bot.bossSpecialMortarX[i];
+      var by = bot.bossSpecialMortarY[i];
+      var bz = bot.bossSpecialMortarZ[i];
+      bsVecA.set(bx, by + 0.35, bz);
+      spawnExplosion(bsVecA, colHex, 2.4);
+      playGameSfx('mortarImpact');
+      var pdx = playerPos.x - bx;
+      var pdz = playerPos.z - bz;
+      var pdist = Math.sqrt(pdx * pdx + pdz * pdz);
+      var nearMiss = false;
+      if (!playerDead && pdist <= radius && hasLOS(bsVecA, playerPos)) {
+        var feetY = playerPos.y - PLAYER_HALF_H;
+        var relY = feetY - by;
+        if (relY <= reach && relY >= -2.5) {
+          var dmgM = Math.round((sp.damage || 18) * (bot.bossDmgMul || 1));
+          damagePlayer(dmgM, 'BOSS', bot.pos);
+          if (!playerDead) {
+            var kbM = sp.knockback || 5;
+            var inv = pdist > 0.05 ? 1 / pdist : 0;
+            velocity.x += pdx * inv * kbM;
+            velocity.z += pdz * inv * kbM;
+            velocity.y = Math.max(velocity.y, 3.5);
+          }
+          addTrauma(0.35);
+        } else {
+          nearMiss = true;
+        }
+      } else {
+        nearMiss = true;
+      }
+      if (nearMiss && pdist < radius + 6) addTrauma(0.15);
+    }
+  }
+
+  function updateBossSpecialTelegraph(bot, sp, teleT) {
+    var el = bot.bossSpecialElapsed;
+    var pulse = 0.5 + 0.5 * Math.sin(el * 14);
+    var bVis = (bot.cls && bot.cls.visual) ? bot.cls.visual : BOSS_DEFAULT_VISUAL;
+    if (sp.type === 'charge') {
+      var lockFrac = (typeof sp.lockFrac === 'number') ? sp.lockFrac : 0.6;
+      var lockedC = el >= teleT * lockFrac;
+      if (!lockedC) {
+        var cdx = playerPos.x - bot.pos.x;
+        var cdz = playerPos.z - bot.pos.z;
+        var cdl = Math.sqrt(cdx * cdx + cdz * cdz);
+        if (cdl > 0.01) {
+          bot.bossSpecialDirX = cdx / cdl;
+          bot.bossSpecialDirZ = cdz / cdl;
+        }
+      }
+      var len = bossChargeCorridorLen(bot, bot.bossSpecialDirX, bot.bossSpecialDirZ, sp.range || 26);
+      layoutBossChargeBand(bot, len, sp, pulse, lockedC);
+      bossChargeBand.visible = true;
+    } else if (sp.type === 'mortar_volley') {
+      var count = Math.min(bossMortarRings.length, sp.count || 4);
+      var radius = sp.radius || 4.2;
+      for (var mi = 0; mi < count; mi++) {
+        if (bot.bossSpecialMortarDetonated[mi]) continue;
+        var ring = bossMortarRings[mi];
+        ring.position.set(bot.bossSpecialMortarX[mi], bot.bossSpecialMortarY[mi] + 0.1, bot.bossSpecialMortarZ[mi]);
+        ring.scale.setScalar(radius * (0.96 + 0.06 * pulse));
+        ring.material.opacity = 0.35 + 0.45 * pulse;
+        ring.visible = true;
+      }
+    } else if (sp.type === 'laser_lance') {
+      var lockTail = (typeof sp.lockTail === 'number') ? sp.lockTail : 0.4;
+      var lockedL = el >= Math.max(0, teleT - lockTail);
+      if (!lockedL) {
+        bot.bossSpecialAimX = playerPos.x;
+        bot.bossSpecialAimY = playerPos.y + 0.15;
+        bot.bossSpecialAimZ = playerPos.z;
+      }
+      var eyeL = bossSpecialEye(bot, bsVecA);
+      bsVecB.set(bot.bossSpecialAimX, bot.bossSpecialAimY, bot.bossSpecialAimZ);
+      bsVecC.subVectors(bsVecB, eyeL);
+      var dlL = bsVecC.length();
+      if (dlL < 0.01) bsVecC.set(bot.bossSpecialDirX, 0, bot.bossSpecialDirZ);
+      else bsVecC.divideScalar(dlL);
+      var maxRL = sp.range || 70;
+      var wallDL = bossCastWallDist(eyeL.x, eyeL.y, eyeL.z, bsVecC.x, bsVecC.y, bsVecC.z, maxRL);
+      bsVecD.copy(eyeL).addScaledVector(bsVecC, wallDL);
+      bossLaserBeam.material.color.setHex(lockedL ? (bVis.accentHex || 0xffffff) : (bVis.primaryHex || 0xff3355));
+      bossLaserBeam.material.opacity = lockedL ? (0.85 + 0.15 * pulse) : (0.35 + 0.2 * pulse);
+      setBeam(bossLaserBeam, eyeL, bsVecD, lockedL ? 0.11 : 0.055);
+      bossLaserBeam.visible = true;
+    } else if (sp.type === 'shockwave') {
+      var sr = sp.startRadius || 1.5;
+      bossWaveRing.position.set(bot.bossSpecialOriginX, bot.bossSpecialOriginFloorY + 0.1, bot.bossSpecialOriginZ);
+      bossWaveRing.scale.setScalar(sr * (0.85 + 0.25 * pulse));
+      bossWaveRing.material.opacity = 0.45 + 0.4 * pulse;
+      bossWaveRing.visible = true;
+    } else if (sp.type === 'fan_barrage') {
+      var lockTailF = (typeof sp.lockTail === 'number') ? sp.lockTail : 0.3;
+      var lockedF = el >= Math.max(0, teleT - lockTailF);
+      if (!lockedF) {
+        bot.bossSpecialAimX = playerPos.x;
+        bot.bossSpecialAimY = playerPos.y + 0.15;
+        bot.bossSpecialAimZ = playerPos.z;
+      }
+      bossFanLayout(bot, sp, pulse, lockedF);
+    }
+  }
+
+  function bossLaserFire(bot, sp) {
+    var bVis = (bot.cls && bot.cls.visual) ? bot.cls.visual : BOSS_DEFAULT_VISUAL;
+    var accHex = bVis.accentHex || 0xffffff;
+    var eye = bossSpecialEye(bot, bsVecA);
+    bsVecB.set(bot.bossSpecialAimX, bot.bossSpecialAimY, bot.bossSpecialAimZ);
+    bsVecC.subVectors(bsVecB, eye);
+    var dl = bsVecC.length();
+    if (dl < 0.01) bsVecC.set(bot.bossSpecialDirX, 0, bot.bossSpecialDirZ);
+    else bsVecC.divideScalar(dl);
+    var maxR = sp.range || 70;
+    var wallDist = bossCastWallDist(eye.x, eye.y, eye.z, bsVecC.x, bsVecC.y, bsVecC.z, maxR);
+    bsVecD.copy(eye).addScaledVector(bsVecC, wallDist);
+    bossLaserBeam.material.color.setHex(accHex);
+    bossLaserBeam.material.opacity = 0.95;
+    setBeam(bossLaserBeam, eye, bsVecD, Math.max(0.12, sp.beamRadius || 0.16));
+    bossLaserBeam.visible = true;
+    spawnTracer(eye, bsVecD, accHex, 0.22, 0.28);
+    if (!playerDead) {
+      var relX = playerPos.x - eye.x;
+      var relY = playerPos.y - eye.y;
+      var relZ = playerPos.z - eye.z;
+      var tProj = relX * bsVecC.x + relY * bsVecC.y + relZ * bsVecC.z;
+      var perp = pointSegmentDistance(playerPos, eye, bsVecD);
+      if (tProj > 0 && tProj <= wallDist + 0.05 && perp <= (sp.radius || 1.1)) {
+        var dmg = Math.round((sp.damage || 22) * (bot.bossDmgMul || 1));
+        damagePlayer(dmg, 'BOSS', bot.pos);
+        if (!playerDead && sp.knockback) {
+          velocity.x += bsVecC.x * sp.knockback;
+          velocity.z += bsVecC.z * sp.knockback;
+        }
+        bsVecB.copy(playerPos);
+        spawnExplosion(bsVecB, accHex, 1.6);
+      }
+    }
+    spawnExplosion(bsVecD, accHex, 1.8);
+    addTrauma(0.45);
+    playGameSfx('bossSlam');
+  }
+
+  // One fan-barrage volley: `count` pooled enemy bolts spread horizontally
+  // (-spread..+spread around the locked aim azimuth), pitched at the locked aim
+  // point. Uses the same pooled bolt path as fireBotBolt -> walls block bolts.
+  function bossFanWave(bot, sp) {
+    var eye = bossSpecialEye(bot, bsVecA);
+    bsVecB.set(bot.bossSpecialAimX, bot.bossSpecialAimY, bot.bossSpecialAimZ);
+    bsVecC.subVectors(bsVecB, eye);
+    if (bsVecC.lengthSq() < 0.0001) bsVecC.set(bot.bossSpecialDirX, 0, bot.bossSpecialDirZ);
+    bsVecC.normalize();
+    var baseYaw = Math.atan2(bsVecC.x, bsVecC.z);
+    var pitch = Math.asin(Math.max(-0.95, Math.min(0.95, bsVecC.y)));
+    var cp = Math.cos(pitch);
+    var count = Math.max(1, Math.min(13, sp.count || 7));
+    var spreadRad = ((sp.spreadDeg || 30) * Math.PI / 180);
+    var dmgBase = (typeof sp.damage === 'number') ? sp.damage : ((bot.cls.boltDamage || 6) * (sp.damageMul || 1.5));
+    var dmg = Math.max(1, Math.round(dmgBase * (bot.bossDmgMul || 1)));
+    var speed = sp.speed || bot.cls.boltSpeed || 26;
+    for (var i = 0; i < count; i++) {
+      var t = count > 1 ? (i / (count - 1)) * 2 - 1 : 0;
+      var ang = baseYaw + t * spreadRad;
+      bsVecD.set(Math.sin(ang) * cp, Math.sin(pitch), Math.cos(ang) * cp);
+      spawnPooledBolt(bot, eye, bsVecD, speed, dmg);
+    }
+    playGameSfx('bossSlam');
+    addTrauma(0.2);
+  }
+
+  function bossSpecialBeginActive(bot, sp) {
+    bot.bossSpecialState = 2;
+    bot.bossSpecialActiveTime = 0;
+    if (sp.type === 'charge') {
+      var spd = sp.speed || 30;
+      bot.bossSpecialTimer = Math.max(0.05, sp.duration || 0.55);
+      bot.vel.x = bot.bossSpecialDirX * spd;
+      bot.vel.z = bot.bossSpecialDirZ * spd;
+      bossChargeBand.visible = false;
+      playGameSfx('bossSlam');
+      addTrauma(0.25);
+    } else if (sp.type === 'mortar_volley') {
+      var teleT = (typeof sp.telegraph === 'number') ? sp.telegraph : 0.5;
+      var delays = sp.delays || BOSS_SPECIAL_DEFAULTS.mortar_volley.delays;
+      var lastDelay = teleT + 1.0;
+      for (var di = 0; di < delays.length; di++) if (typeof delays[di] === 'number' && delays[di] > lastDelay) lastDelay = delays[di];
+      bot.bossSpecialTimer = Math.max(0.05, lastDelay - teleT + 0.04);
+    } else if (sp.type === 'laser_lance') {
+      bossLaserFire(bot, sp);
+      bot.bossSpecialTimer = Math.max(0.05, sp.activeDur || 0.22);
+    } else if (sp.type === 'shockwave') {
+      var maxR = sp.radius || 26;
+      var startR = sp.startRadius || 1.5;
+      var speedW = sp.speed || 17;
+      bot.bossSpecialWaveRadius = 0;
+      bot.bossSpecialTimer = Math.max(0.05, (Math.max(0.1, maxR - startR) / Math.max(1, speedW)) + 0.06);
+      bossWaveRing.position.set(bot.bossSpecialOriginX, bot.bossSpecialOriginFloorY + 0.1, bot.bossSpecialOriginZ);
+      bossWaveRing.scale.setScalar(startR);
+      bossWaveRing.material.opacity = 0.85;
+      bossWaveRing.visible = true;
+      playGameSfx('bossSlam');
+      addTrauma(0.25);
+    } else if (sp.type === 'fan_barrage') {
+      var waves = Math.max(1, Math.min(4, sp.waves || 2));
+      var gap = sp.waveGap || 0.32;
+      for (var fi3 = 0; fi3 < bossFanLines.length; fi3++) bossFanLines[fi3].visible = false;
+      bossFanWave(bot, sp);
+      bot.bossSpecialWavesFired = 1;
+      bot.bossSpecialTimer = Math.max(0.05, (waves - 1) * gap + 0.16);
+    }
+  }
+
+  function updateBossSpecialActive(dt, bot, sp) {
+    var el = bot.bossSpecialElapsed;
+    if (sp.type === 'charge') {
+      var speed = sp.speed || 30;
+      var hitRadius = sp.hitRadius || 2.6;
+      var blocked = false;
+      var bound = ARENA_HALF - 1.0;
+      if (Math.abs(bot.pos.x) >= bound || Math.abs(bot.pos.z) >= bound) blocked = true;
+      if (!blocked) blocked = bossChargeBlockedAhead(bot, bot.bossSpecialDirX, bot.bossSpecialDirZ);
+      var hs = Math.sqrt(bot.vel.x * bot.vel.x + bot.vel.z * bot.vel.z);
+      if (!blocked && bot.bossSpecialActiveTime > 0.03 && hs < speed * 0.35) blocked = true;
+      if (!bot.bossSpecialHitPlayer && !playerDead) {
+        var pdx = playerPos.x - bot.pos.x;
+        var pdz = playerPos.z - bot.pos.z;
+        var pdist = Math.sqrt(pdx * pdx + pdz * pdz);
+        if (pdist <= hitRadius && Math.abs(playerPos.y - bot.pos.y) <= 4.0) {
+          var eyeHit = bossSpecialEye(bot, bsVecA);
+          if (hasLOS(eyeHit, playerPos)) {
+            var dmgC = Math.round((sp.damage || 20) * (bot.bossDmgMul || 1));
+            damagePlayer(dmgC, 'BOSS', bot.pos);
+            if (!playerDead) {
+              var kb = sp.knockback || 9;
+              velocity.x += bot.bossSpecialDirX * kb;
+              velocity.z += bot.bossSpecialDirZ * kb;
+              velocity.y = Math.max(velocity.y, 4.5);
+            }
+            bot.bossSpecialHitPlayer = true;
+          }
+        }
+      }
+      bot.bossSpecialActiveTime += dt;
+      if (blocked) {
+        var bVisC = (bot.cls && bot.cls.visual) ? bot.cls.visual : BOSS_DEFAULT_VISUAL;
+        bsVecA.set(
+          bot.pos.x + bot.bossSpecialDirX * (bot.classScale || 1.5),
+          bot.pos.y,
+          bot.pos.z + bot.bossSpecialDirZ * (bot.classScale || 1.5)
+        );
+        spawnExplosion(bsVecA, bVisC.primaryHex || 0xff3355, 2.2);
+        addTrauma(0.35);
+        playGameSfx('bossSlam');
+        bot.vel.x = 0;
+        bot.vel.z = 0;
+        bot.bossSpecialTimer = 0;
+        return;
+      }
+      bot.bossSpecialTimer -= dt;
+      if (bot.bossSpecialTimer <= 0) {
+        bot.bossSpecialTimer = 0;
+        bot.vel.x = 0;
+        bot.vel.z = 0;
+      }
+    } else if (sp.type === 'mortar_volley') {
+      updateBossMortarBlasts(bot, sp);
+      bot.bossSpecialTimer -= dt;
+    } else if (sp.type === 'laser_lance') {
+      bossLaserBeam.material.opacity = 0.72 + 0.28 * (0.5 + 0.5 * Math.sin(el * 40));
+      bot.bossSpecialTimer -= dt;
+      if (bot.bossSpecialTimer <= 0) {
+        bot.bossSpecialTimer = 0;
+        bossLaserBeam.visible = false;
+      }
+    } else if (sp.type === 'shockwave') {
+      var speedW = sp.speed || 17;
+      var maxR = sp.radius || 26;
+      var startR = sp.startRadius || 1.5;
+      var prevExp = bot.bossSpecialWaveRadius;
+      var exp = prevExp + speedW * dt;
+      var maxExp = Math.max(0.1, maxR - startR);
+      if (exp > maxExp) exp = maxExp;
+      bot.bossSpecialWaveRadius = exp;
+      var prevR = startR + prevExp;
+      var r = startR + exp;
+      bossWaveRing.position.set(bot.bossSpecialOriginX, bot.bossSpecialOriginFloorY + 0.1, bot.bossSpecialOriginZ);
+      bossWaveRing.scale.setScalar(r);
+      bossWaveRing.material.opacity = 0.85 * (1 - 0.55 * (r - startR) / Math.max(0.1, maxR - startR));
+      bossWaveRing.visible = true;
+      if (!bot.bossSpecialHitPlayer && !playerDead) {
+        var wdx = playerPos.x - bot.bossSpecialOriginX;
+        var wdz = playerPos.z - bot.bossSpecialOriginZ;
+        var hd = Math.sqrt(wdx * wdx + wdz * wdz);
+        var lo = (bot.bossSpecialActiveTime <= 0.0001) ? 0 : (prevR - 0.7);
+        var hi = r + 0.7;
+        if (hd >= lo && hd <= hi) {
+          // Jumpable: the ring only hits low targets. Hit requires player feet
+          // within 1.25 m of the wave's floor plane AND (grounded OR rising
+          // slower than 2 m/s). A normal jump apex (>2 m) clears it; elevated
+          // decks also clear it. One hit per cast (`bossSpecialHitPlayer`).
+          var feetY = playerPos.y - PLAYER_HALF_H;
+          var lowEnough = (feetY - bot.bossSpecialOriginFloorY) < 1.25 && (grounded || velocity.y < 2.0);
+          if (lowEnough) {
+            var dmgW = Math.round((sp.damage || 16) * (bot.bossDmgMul || 1));
+            damagePlayer(dmgW, 'BOSS', bot.pos);
+            if (!playerDead) {
+              var kbW = sp.knockback || 8;
+              if (hd > 0.01) {
+                velocity.x += (wdx / hd) * kbW;
+                velocity.z += (wdz / hd) * kbW;
+              }
+              velocity.y = Math.max(velocity.y, 4.0);
+            }
+            bot.bossSpecialHitPlayer = true;
+          }
+        }
+      }
+      bot.bossSpecialActiveTime += dt;
+      bot.bossSpecialTimer -= dt;
+      if (exp >= maxExp - 0.001 || bot.bossSpecialTimer <= 0) {
+        bot.bossSpecialTimer = 0;
+        bossWaveRing.visible = false;
+      }
+    } else if (sp.type === 'fan_barrage') {
+      var waves = Math.max(1, Math.min(4, sp.waves || 2));
+      var gap = sp.waveGap || 0.32;
+      var teleT = Math.max(0.05, (typeof sp.telegraph === 'number') ? sp.telegraph : 0.85);
+      while (bot.bossSpecialWavesFired < waves && el >= teleT + bot.bossSpecialWavesFired * gap) {
+        bossFanWave(bot, sp);
+        bot.bossSpecialWavesFired += 1;
+      }
+      bot.bossSpecialTimer -= dt;
+    }
+  }
+
+  function updateBossSpecial(dt, bot) {
+    if (!bot || !bot.alive || gameMode !== 'arena' || bossCutsceneT > 0) {
+      clearBossSpecialState(bot);
+      return;
+    }
+    var sp = bot.bossSpecialSpec || bossSpecialSpecFor(bot, bot.bossSpecialKind);
+    if (!sp || !bot.bossSpecialKind) {
+      clearBossSpecialState(bot);
+      return;
+    }
+    bot.bossSpecialElapsed += dt;
+    if (bot.bossSpecialState === 1) {
+      var teleT = Math.max(0.05, (typeof sp.telegraph === 'number') ? sp.telegraph : 0.8);
+      updateBossSpecialTelegraph(bot, sp, teleT);
+      if (sp.type === 'mortar_volley') updateBossMortarBlasts(bot, sp);
+      bot.bossSpecialTimer -= dt;
+      if (bot.bossSpecialTimer <= 0) {
+        bot.bossSpecialTimer = 0;
+        bossSpecialBeginActive(bot, sp);
+      }
+      return;
+    }
+    if (bot.bossSpecialState === 2) {
+      if (bot.bossSpecialTimer > 0) {
+        updateBossSpecialActive(dt, bot, sp);
+      } else {
+        bot.bossSpecialRecoverTimer -= dt;
+        if (bot.bossSpecialRecoverTimer <= 0) endBossSpecial(bot, sp);
+      }
+    }
+  }
+
+  function bossSpecialReadyToCast(bot, sp, flatDist) {
+    if (!sp) return false;
+    var minR = (typeof sp.minRange === 'number') ? sp.minRange : 0;
+    var maxR = (typeof sp.maxRange === 'number') ? sp.maxRange : 999;
+    if (flatDist < minR || flatDist > maxR) return false;
+    if (sp.type === 'charge' || sp.type === 'laser_lance' || sp.type === 'fan_barrage') {
+      var eye = bossSpecialEye(bot, bsVecA);
+      if (!hasLOS(eye, playerPos)) return false;
+    }
+    return true;
+  }
+
+  // Runtime auto-cast gate (called from the bot loop while the special is idle).
+  function tryStartAutoBossSpecial(bot) {
+    if (!bot || !bot.isBoss || !bot.alive) return false;
+    if (gameMode !== 'arena' || bossCutsceneT > 0 || playerDead) return false;
+    if (bot.bossSpecialState !== 0 || bot.bossSlamState !== 0) return false;
+    if ((bot.bossSpecialCd || 0) > 0) return false;
+    if (!attacksAllowed()) return false;
+    var sp = bossSpecialConfig(bot);
+    if (!bossSpecialUnlocked(bot, sp)) return false;
+    var dx = playerPos.x - bot.pos.x;
+    var dz = playerPos.z - bot.pos.z;
+    var flatDist = Math.sqrt(dx * dx + dz * dz);
+    if (!bossSpecialReadyToCast(bot, sp, flatDist)) return false;
+    return startBossSpecial(bot, sp.type);
+  }
+
+  function startBossSpecial(bot, type) {
+    if (!bot || !bot.isBoss || !bot.alive) return false;
+    var sp = bossSpecialSpecFor(bot, type);
+    if (!sp) return false;
+    clearBossSpecialVisuals();
+    resetBossSpecialFields(bot);
+    bot.bossSpecialSpec = sp;
+    bot.bossSpecialKind = sp.type;
+    bot.bossSpecialState = 1;
+    bot.bossSpecialElapsed = 0;
+    bot.bossSpecialTimer = Math.max(0.05, (typeof sp.telegraph === 'number') ? sp.telegraph : 0.8);
+    bot.bossSpecialRecoverTimer = Math.max(0, (typeof sp.recover === 'number') ? sp.recover : 0.55);
+    bot.bossSpecialHitPlayer = false;
+    bot.bossSpecialActiveTime = 0;
+    bot.bossSpecialWavesFired = 0;
+    bot.bossSpecialWaveRadius = 0;
+    var bVis = (bot.cls && bot.cls.visual) ? bot.cls.visual : BOSS_DEFAULT_VISUAL;
+    var colHex = bVis.primaryHex || 0xff3355;
+    var floorY = bossSpecialFloorY(bot);
+    bot.bossSpecialOriginX = bot.pos.x;
+    bot.bossSpecialOriginY = bot.pos.y;
+    bot.bossSpecialOriginZ = bot.pos.z;
+    bot.bossSpecialOriginFloorY = floorY;
+    bot.bossSpecialAimX = playerPos.x;
+    bot.bossSpecialAimY = playerPos.y + 0.15;
+    bot.bossSpecialAimZ = playerPos.z;
+    var dx = playerPos.x - bot.pos.x;
+    var dz = playerPos.z - bot.pos.z;
+    var dl = Math.sqrt(dx * dx + dz * dz);
+    if (dl > 0.01) {
+      bot.bossSpecialDirX = dx / dl;
+      bot.bossSpecialDirZ = dz / dl;
+    } else {
+      bot.bossSpecialDirX = Math.sin(bot.group.rotation.y || 0);
+      bot.bossSpecialDirZ = Math.cos(bot.group.rotation.y || 0);
+      if (bot.bossSpecialDirX === 0 && bot.bossSpecialDirZ === 0) bot.bossSpecialDirZ = 1;
+    }
+    if (sp.type === 'charge') {
+      bossChargeBand.material.color.setHex(colHex);
+    } else if (sp.type === 'mortar_volley') {
+      var count = Math.min(bossMortarRings.length, sp.count || 4);
+      var offsets = sp.offsets || BOSS_SPECIAL_DEFAULTS.mortar_volley.offsets;
+      var feetY = playerPos.y - PLAYER_HALF_H;
+      for (var mi = 0; mi < bossMortarRings.length; mi++) {
+        bot.bossSpecialMortarDetonated[mi] = true;
+        bossMortarRings[mi].visible = false;
+      }
+      for (var bi3 = 0; bi3 < count; bi3++) {
+        var off = offsets[bi3] || [0, 0];
+        var tx = playerPos.x + off[0];
+        var tz = playerPos.z + off[1];
+        var lim = ARENA_HALF - 1.5;
+        if (tx > lim) tx = lim; else if (tx < -lim) tx = -lim;
+        if (tz > lim) tz = lim; else if (tz < -lim) tz = -lim;
+        var ty = findDropSurfaceY(tx, tz, feetY + 0.6);
+        bot.bossSpecialMortarX[bi3] = tx;
+        bot.bossSpecialMortarY[bi3] = ty;
+        bot.bossSpecialMortarZ[bi3] = tz;
+        bot.bossSpecialMortarDetonated[bi3] = false;
+        var ring = bossMortarRings[bi3];
+        ring.material.color.setHex(colHex);
+        ring.position.set(tx, ty + 0.1, tz);
+        ring.scale.setScalar(sp.radius || 4.2);
+        ring.material.opacity = 0.45;
+        ring.visible = true;
+      }
+    } else if (sp.type === 'laser_lance') {
+      bossLaserBeam.material.color.setHex(colHex);
+    } else if (sp.type === 'shockwave') {
+      var sr = sp.startRadius || 1.5;
+      bossWaveRing.material.color.setHex(colHex);
+      bossWaveRing.position.set(bot.bossSpecialOriginX, floorY + 0.1, bot.bossSpecialOriginZ);
+      bossWaveRing.scale.setScalar(sr);
+      bossWaveRing.material.opacity = 0.6;
+      bossWaveRing.visible = true;
+    }
+    // Lay out initial telegraph visuals immediately so state() right after the
+    // cast already reports the telegraph meshes.
+    updateBossSpecialTelegraph(bot, sp, bot.bossSpecialTimer);
+    playGameSfx('bossPhase');
+    addKillfeed('BOSS SPECIAL — ' + (sp.name || String(sp.type).toUpperCase()));
+    showToast((sp.name || 'BOSS SPECIAL') + ' — ' + (sp.hint || 'MOVE'));
+    addTrauma(0.15);
+    updateBossHUD();
+    return true;
   }
 
   function bossEscortClass(label, colorHex, cssHex) {
@@ -5911,6 +6772,9 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     bot.bossGrowthStacks = 0;
     bot.bossGrowthTimer = 0;
     bot.bossDmgMul = 1;
+    resetBossSpecialFields(bot);
+    bot.bossAutoSpec = null;
+    if (isBoss) clearBossSpecialVisuals();
     bot.hp = cls.hp;
     bot.maxHp = cls.hp;
     bot.alive = true;
@@ -6182,6 +7046,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     bossBot = null;
     setBossHudVisible(false);
     bossSlamRing.visible = false;
+    clearBossSpecialState(b);
     removeAllAddBots();
     if (bossCutsceneT > 0) {
       bossCutsceneT = 0;
@@ -6941,6 +7806,9 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     bot.bossGrowthStacks = 0;
     bot.bossGrowthTimer = 0;
     bot.bossDmgMul = 1;
+    resetBossSpecialFields(bot);
+    bot.bossAutoSpec = null;
+    if (bot.isBoss) clearBossSpecialVisuals();
     if (bot.group) bot.group.scale.setScalar(bot.cls.scale);
     bot.maxHp = bot.cls.hp;
     bot.hp = bot.maxHp;
@@ -6993,6 +7861,9 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     if (bot.isBoss) {
       setBossHudVisible(false);
       if (bossSlamRing) bossSlamRing.visible = false;
+      // Module 22: abort any telegraphed/active special immediately on death so
+      // no delayed blast or beam fires after the boss is gone.
+      clearBossSpecialState(bot);
       rollBossDrop(bot);
     } else if (bot.isAdd) {
     }
@@ -7309,6 +8180,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
 
   function resetGame() {
     if (bossBot) removeBossBot();
+    clearBossSpecialVisuals();
     removeAllAddBots();
     setBossHudVisible(false);
     if (bossSlamRing) bossSlamRing.visible = false;
@@ -9389,6 +10261,32 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     return m;
   }
 
+  // Shared pooled enemy-bolt spawner (Module 22: also used by fan_barrage so
+  // fan volleys reuse the existing pooled bolt/record path and wall blocking).
+  function spawnPooledBolt(bot, origin, dir, speed, damage) {
+    var cls = bot.cls;
+    var boltMesh = poolAcquire(boltPool, boltFactory);
+    if (!boltMesh) return false;
+    boltMesh.material.color.setHex(cls.color);
+    boltMesh.position.copy(origin);
+    boltMesh.scale.set(1, 1, 2.2);
+    boltMesh.quaternion.setFromUnitVectors(boltZAxisTmp, dir);
+    var boltRec = acquireBoltRecord();
+    boltRec.mesh = boltMesh;
+    boltRec.pos.copy(origin);
+    boltRec.prevPos.copy(origin);
+    boltRec.vel.copy(dir).multiplyScalar(speed);
+    boltRec.life = 2.5;
+    boltRec.damage = damage;
+    boltRec.sourceClass = cls.name.toUpperCase();
+    boltRec.sourceBot = bot;
+    boltRec.sentryRef = null;
+    boltRec.originX = origin.x;
+    boltRec.originZ = origin.z;
+    enemyBolts.push(boltRec);
+    return true;
+  }
+
   function fireBotBolt(bot, now) {
     var cls = bot.cls;
     var muzzle = botMuzzle(bot);
@@ -9404,6 +10302,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     }
     var baseDir = botAimTmp.sub(muzzle).normalize();
     var pellets = cls.pellets || 1;
+    var boltDmg = Math.round(cls.boltDamage * (bot.isBoss ? (bot.bossDmgMul || 1) : 1));
     for (var pp = 0; pp < pellets; pp++) {
       var dir = botPelletDirTmp;
       dir.copy(baseDir);
@@ -9412,25 +10311,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       dir.y += (Math.random() - 0.5) * spreadAmt;
       dir.z += (Math.random() - 0.5) * spreadAmt * 2;
       dir.normalize();
-      var boltMesh = poolAcquire(boltPool, boltFactory);
-      if (!boltMesh) continue;
-      boltMesh.material.color.setHex(cls.color);
-      boltMesh.position.copy(muzzle);
-      boltMesh.scale.set(1, 1, 2.2);
-      boltMesh.quaternion.setFromUnitVectors(boltZAxisTmp, dir);
-      var boltRec = acquireBoltRecord();
-      boltRec.mesh = boltMesh;
-      boltRec.pos.copy(muzzle);
-      boltRec.prevPos.copy(muzzle);
-      boltRec.vel.copy(dir).multiplyScalar(cls.boltSpeed);
-      boltRec.life = 2.5;
-      boltRec.damage = Math.round(cls.boltDamage * (bot.isBoss ? (bot.bossDmgMul || 1) : 1));
-      boltRec.sourceClass = cls.name.toUpperCase();
-      boltRec.sourceBot = bot;
-      boltRec.sentryRef = null;
-      boltRec.originX = muzzle.x;
-      boltRec.originZ = muzzle.z;
-      enemyBolts.push(boltRec);
+      spawnPooledBolt(bot, muzzle, dir, cls.boltSpeed, boltDmg);
     }
     return true;
   }
@@ -10633,6 +11514,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     if (pursuitSavedCourseIdx < 0 && currentCourseIdx !== PURSUIT_ROOM_IDX) pursuitSavedCourseIdx = currentCourseIdx;
     exitTutorialState();
     exitWallride();
+    if (bossBot) clearBossSpecialState(bossBot); else clearBossSpecialVisuals();
     var course = RUN_COURSES[PURSUIT_ROOM_IDX];
     applyArenaVariant('runbase', { forRun: true });
     currentCourseIdx = PURSUIT_ROOM_IDX;
@@ -10890,6 +11772,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     }
     var course = currentCourse();
     // Classic geometry, fresh collider sets, then this course's decks/beams/perches/pads
+    if (bossBot) clearBossSpecialState(bossBot); else clearBossSpecialVisuals();
     applyArenaVariant('runbase', { forRun: true });
     for (var acpi = jumpPads.length - 1; acpi >= 0; acpi--) {
       if (activeCoursePads.indexOf(jumpPads[acpi]) >= 0) jumpPads.splice(acpi, 1);
@@ -11226,6 +12109,7 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
     if (ringBeaconMesh) ringBeaconMesh.visible = false;
     if (gameMode !== 'arena') {
       if (bossBot) removeBossBot();
+      clearBossSpecialVisuals();
       bossCutsceneT = 0;
       setBossCutsceneVisuals(false);
     }
@@ -12584,11 +13468,28 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       var dirZ = flatDist > 0.01 ? toPlayer.z / flatDist : 1;
 
       // Boss 2.0: telegraphed radial slam with per-variant phases/adds/enrage.
+      // Module 22: signature special state machine never overlaps the slam.
       var bossLocked = false;
       if (bot.isBoss) {
         var bProf = bossProfileFor(bot);
         var bAtk = bProf.attack || BOSS_DEFAULT_PROFILE.attack;
-        if (bot.bossSlamState === 0) {
+        var bSpecialActive = (bot.bossSpecialState !== 0);
+        if (bSpecialActive) {
+          bossLocked = true;
+          bot.burstLeft = 0;
+          updateBossSpecial(dt, bot);
+        } else {
+          bot.bossSpecialCd -= dt;
+          if (tryStartAutoBossSpecial(bot)) {
+            bSpecialActive = true;
+            bossLocked = true;
+            bot.burstLeft = 0;
+          }
+        }
+        if (bSpecialActive) {
+          bossLocked = true;
+          bot.burstLeft = 0;
+        } else if (bot.bossSlamState === 0) {
           bot.bossSlamCd -= dt;
           if (bot.bossSlamCd <= 0 && attacksAllowed() && !playerDead && flatDist < bossScaledRadius(bot, bAtk) * 0.95) {
             startBossSlamTelegraph(bot);
@@ -12746,6 +13647,15 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         }
       }
 
+      // Module 22: charge special overrides horizontal velocity (sub-stepped
+      // AABB resolution below still prevents wall clipping and stops on contact).
+      if (bot.isBoss && bot.bossSpecialState === 2 && bot.bossSpecialKind === 'charge' && bot.bossSpecialTimer > 0) {
+        var bChargeSp = bot.bossSpecialSpec || bossSpecialConfig(bot);
+        var bChargeSpeed = bChargeSp.speed || 30;
+        bot.vel.x = bot.bossSpecialDirX * bChargeSpeed;
+        bot.vel.z = bot.bossSpecialDirZ * bChargeSpeed;
+      }
+
       bot.vel.y += ARENA_GRAVITY * dt;
 
       // Random hop
@@ -12819,6 +13729,15 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       }
       bot.group.position.copy(bot.pos);
       bot.group.rotation.y = Math.atan2(dirX, dirZ);
+      if (bot.isBoss && bot.bossSpecialState !== 0) {
+        if (bot.bossSpecialKind === 'charge') {
+          bot.group.rotation.y = Math.atan2(bot.bossSpecialDirX, bot.bossSpecialDirZ);
+        } else if (bot.bossSpecialKind === 'laser_lance' || bot.bossSpecialKind === 'fan_barrage') {
+          var bsFdx = bot.bossSpecialAimX - bot.pos.x;
+          var bsFdz = bot.bossSpecialAimZ - bot.pos.z;
+          if (bsFdx * bsFdx + bsFdz * bsFdz > 0.0001) bot.group.rotation.y = Math.atan2(bsFdx, bsFdz);
+        }
+      }
       if (bot.hullHolder) {
         bot.hullHolder.visible = bot.hp < bot.maxHp;
         if (bot.hullHolder.visible) {
@@ -13127,7 +14046,19 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
           surgeStacks: pursuitSurgeStacks,
           surgeUntil: pursuitSurgeUntil,
           drones: dbgDrones
-        }
+        },
+        bossSpecial: (function () {
+          var spb = bossBot ? bossSpecialConfig(bossBot) : null;
+          return {
+            type: spb ? spb.type : '',
+            kind: bossBot ? (bossBot.bossSpecialKind || '') : '',
+            state: bossBot ? (bossBot.bossSpecialState || 0) : 0,
+            timer: bossBot ? (bossBot.bossSpecialTimer || 0) : 0,
+            cd: bossBot ? (bossBot.bossSpecialCd || 0) : 0,
+            unlocked: bossBot ? bossSpecialUnlocked(bossBot, spb) : false,
+            visualsActive: bossSpecialVisualsActiveCount()
+          };
+        })()
       };
     },
     collisionAudit: function () {
@@ -13233,6 +14164,13 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
         phase: bossBot.bossPhase,
         slamState: bossBot.bossSlamState,
         slamCd: bossBot.bossSlamCd,
+        specialType: (bossSpecialConfig(bossBot) || {}).type || '',
+        specialKind: bossBot.bossSpecialKind || '',
+        specialState: bossBot.bossSpecialState || 0,
+        specialTimer: bossBot.bossSpecialTimer || 0,
+        specialCd: bossBot.bossSpecialCd || 0,
+        specialUnlocked: bossSpecialUnlocked(bossBot, bossSpecialConfig(bossBot)),
+        visualsActive: bossSpecialVisualsActiveCount(),
         growthStacks: bossBot.bossGrowthStacks || 0,
         growthIn: (function () {
           var gg = bossGrowthConfig(bossBot);
@@ -13263,6 +14201,53 @@ var bossBannerSubEl = document.getElementById('bossBannerSub');
       if (!bossBot || !bossBot.alive) return false;
       startBossSlamTelegraph(bossBot);
       return true;
+    },
+    bossSkipCutscene: function () {
+      if (!bossBot || bossCutsceneT <= 0) return false;
+      finishBossCutscene();
+      return true;
+    },
+    bossSpecialNow: function (type) {
+      if (!bossBot || !bossBot.alive || gameMode !== 'arena') return false;
+      if (bossCutsceneT > 0) finishBossCutscene();
+      var sp = bossSpecialSpecFor(bossBot, typeof type === 'string' && type ? type : null);
+      if (!sp) return false;
+      if (bossBot.bossSlamState !== 0) {
+        bossBot.bossSlamState = 0;
+        bossBot.bossSlamTimer = 0;
+        bossSlamRing.visible = false;
+      }
+      startBossSpecial(bossBot, sp.type);
+      return bossBot.bossSpecialState;
+    },
+    bossTryAutoSpecial: function (ignoreCd) {
+      if (!bossBot || !bossBot.alive) return false;
+      if (ignoreCd) bossBot.bossSpecialCd = 0;
+      return tryStartAutoBossSpecial(bossBot);
+    },
+    bossSpecialDebug: function () {
+      var out = {
+        hasBoss: !!bossBot, mode: gameMode, paused: paused, dead: playerDead,
+        cutscene: bossCutsceneT, acted: playerHasActed,
+        sinceSpawn: Math.round((simNow - spawnAtSim) * 100) / 100,
+        attacksAllowed: attacksAllowed(),
+        visualsActive: bossSpecialVisualsActiveCount()
+      };
+      if (!bossBot) return out;
+      var spDbg = bossSpecialConfig(bossBot);
+      var ddx = playerPos.x - bossBot.pos.x;
+      var ddz = playerPos.z - bossBot.pos.z;
+      var flat = Math.sqrt(ddx * ddx + ddz * ddz);
+      var eyeDbg = bossSpecialEye(bossBot, bsVecA);
+      out.state = bossBot.bossSpecialState;
+      out.slamState = bossBot.bossSlamState;
+      out.cd = Math.round((bossBot.bossSpecialCd || 0) * 100) / 100;
+      out.unlocked = bossSpecialUnlocked(bossBot, spDbg);
+      out.type = spDbg.type;
+      out.flatDist = Math.round(flat * 100) / 100;
+      out.rangeOk = bossSpecialReadyToCast(bossBot, spDbg, flat);
+      out.los = hasLOS(eyeDbg, playerPos);
+      return out;
     },
     spawnBossNow: function () {
       if (gameMode !== 'arena') return false;

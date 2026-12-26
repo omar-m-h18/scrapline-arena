@@ -408,6 +408,26 @@
         "dmgMul": 0.12,
         "speedMul": 0.035,
         "scaleMul": 0.055
+      },
+      "special": {
+        "type": "charge",
+        "name": "BULL CHARGE",
+        "hint": "SIDESTEP THE RED LANE",
+        "cooldown": 9,
+        "telegraph": 0.95,
+        "lockFrac": 0.6,
+        "damage": 20,
+        "knockback": 9,
+        "speed": 30,
+        "duration": 0.55,
+        "width": 3.4,
+        "range": 26,
+        "hitRadius": 2.6,
+        "recover": 0.75,
+        "minRange": 4,
+        "maxRange": 38,
+        "unlockPhase": 2,
+        "unlockGrowth": 1
       }
     },
     "terrain": {
@@ -1222,6 +1242,29 @@
         "dmgMul": 0.12,
         "speedMul": 0.03,
         "scaleMul": 0.05
+      },
+      "special": {
+        "type": "mortar_volley",
+        "name": "MOLTEN ERUPTION",
+        "hint": "LEAVE THE MOLTEN CIRCLES",
+        "cooldown": 10,
+        "telegraph": 0.5,
+        "damage": 18,
+        "radius": 4.2,
+        "count": 4,
+        "verticalReach": 4.5,
+        "knockback": 5,
+        "offsets": [
+          [0, 0],
+          [5.2, 0],
+          [0, 5.2],
+          [-4.4, 4.4]
+        ],
+        "delays": [0.95, 1.35, 1.75, 2.15],
+        "recover": 0.6,
+        "maxRange": 34,
+        "unlockPhase": 2,
+        "unlockGrowth": 1
       }
     },
     "terrain": {
@@ -2022,6 +2065,23 @@
         "dmgMul": 0.14,
         "speedMul": 0.04,
         "scaleMul": 0.06
+      },
+      "special": {
+        "type": "laser_lance",
+        "name": "RAIL LANCE",
+        "hint": "BREAK LINE OF SIGHT OR SIDESTEP",
+        "cooldown": 9,
+        "telegraph": 1.15,
+        "lockTail": 0.4,
+        "damage": 22,
+        "radius": 1.1,
+        "range": 70,
+        "activeDur": 0.22,
+        "recover": 0.55,
+        "minRange": 4,
+        "maxRange": 38,
+        "unlockPhase": 2,
+        "unlockGrowth": 1
       }
     },
     "terrain": {
@@ -2503,6 +2563,22 @@
         "dmgMul": 0.12,
         "speedMul": 0.04,
         "scaleMul": 0.055
+      },
+      "special": {
+        "type": "shockwave",
+        "name": "SEISMIC RING",
+        "hint": "JUMP THE RING",
+        "cooldown": 10,
+        "telegraph": 1.0,
+        "damage": 16,
+        "radius": 26,
+        "speed": 17,
+        "startRadius": 1.5,
+        "knockback": 8,
+        "recover": 0.6,
+        "maxRange": 32,
+        "unlockPhase": 2,
+        "unlockGrowth": 1
       }
     },
     "terrain": {
@@ -3066,6 +3142,27 @@
         "dmgMul": 0.13,
         "speedMul": 0.045,
         "scaleMul": 0.06
+      },
+      "special": {
+        "type": "fan_barrage",
+        "name": "MONARCH FAN",
+        "hint": "SIDESTEP THE FAN LINES",
+        "cooldown": 10,
+        "telegraph": 0.85,
+        "lockTail": 0.3,
+        "count": 7,
+        "waves": 2,
+        "waveGap": 0.32,
+        "spreadDeg": 30,
+        "damage": 9,
+        "damageMul": 1.5,
+        "speed": 28,
+        "range": 38,
+        "recover": 0.6,
+        "minRange": 4,
+        "maxRange": 38,
+        "unlockPhase": 2,
+        "unlockGrowth": 1
       }
     },
     "terrain": {

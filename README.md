@@ -74,6 +74,19 @@ and scales its body/slam radius. The boss bar shows `×N`, and a toast/killfeed 
 each escalation. Floor spike patches (orange danger rings, 8 damage + knockback on a short
 tick) are scattered on open floors across all five arenas; bots ignore them.
 
+**Boss signature specials:** every arena boss also has one arena-specific attack on top of
+its radial slam and shotgun bursts. It unlocks once the boss reaches phase 2 (second phase
+bar) **or** its first escalation stack (`×1`), and each cast is announced in the killfeed
+(`BOSS SPECIAL — NAME`), a toast, and the boss bar hint:
+
+| Boss (Arena) | Special | Telegraph and counter |
+| --- | --- | --- |
+| Scrap Tyrant (Salvage Yard) | **Bull Charge** | A red lane band tracks you for ~0.55 s then locks for ~0.4 s; sidestep the lane before the boss dashes down it (~30 m/s for 0.55 s) — walls stop the charge. |
+| Mill Hammer (Steel Mill) | **Molten Eruption** | Four molten rings mark the floor (one on you, three offset around you) and detonate in sequence at 0.95/1.35/1.75/2.15 s; leave the rings (the blast reaches ~4.5 m up). |
+| Rig Warden (Offshore Rig) | **Rail Lance** | A thin tracking beam locks on you for the final ~0.4 s of a 1.15 s wind-up, then fires an instant hitscan line; sidestep the locked line or break line of sight — solid walls stop it. |
+| Quarry Colossus (Quarry Pit) | **Seismic Ring** | A ground ring pulses at the boss's feet for 1 s, then an expanding shockwave rolls outward at 17 m/s to 26 m; jump over it (or stand on a raised deck) — it only hits low targets. |
+| Viaduct Monarch (Viaduct Demolition) | **Monarch Fan** | Three fan lines track you then lock for ~0.3 s, followed by two waves 0.32 s apart of seven pooled bolts in a ±30° horizontal fan; sidestep the fan or use cover. |
+
 ### Arenas
 
 Pick an arena on the overlay before Play (Arena Combat only; Gauntlet Run always uses
